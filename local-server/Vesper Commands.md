@@ -1015,6 +1015,28 @@ roll start, vote and resolution events; inspect the fresh returned state before 
 Refresh Local Context Gateway in ChatGPT if its cached action list does not yet
 accept `loot_roll`. The normal local controller does not depend on that refresh.
 
+## Social gear visibility and complete chat — November 14
+
+Luna's active gameplay view keeps 16 detailed carried stacks. A completed incoming trade did not
+previously guarantee its items appeared in that selection: War Paint Waistband and Burnished Cloak
+were held and eligible, while the social request omitted both. Current human item names/GUIDs/gear-slot
+references and recent confirmed incoming items now receive display priority. Receipt items are joined
+to uniquely present, fresh, currently owned carried GUIDs; a historical receipt alone cannot supply
+ownership or permission. Other inventory and coverage remain bounded. Equipping remains a model choice.
+
+The Full controller's native ordinary replies no longer use the legacy 180-character slice. Replies within the existing
+500-character contract are split into at most 255 UTF-8 bytes per normal chat message, with word/link
+boundaries and the same source-chip metadata. Confirmed pieces enter conversation history; a partial
+or uncertain utterance is not recorded as fully spoken. The local queue checks the original receipt
+before advancing an uncertain piece, never replays it, and cancels unsent text on ownership, pause,
+party/channel/policy changes or expiry. Draining runs only in the autonomous controller loop.
+Standalone Social/SPP behavior and direct MCP packet limits are preserved. No new model call is used to
+deliver a queued continuation, and no server restart or connector refresh was needed for this update.
+
+The saved real inventory replay now includes both belt and cloak, still using 16 of 34 carried rows.
+The update is installed; a fresh live request to wear the gear and an ordinary longer reply remain
+playtests. The operator did not equip items or send game chat during verification.
+
 ## MCP context and direct gameplay
 
 Vesper's body view now has shared readable stat labels and advisory gear guidance.

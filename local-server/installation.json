@@ -247,5 +247,20 @@
     "GatewayVersion": "0.34.2",
     "LiveOutgoingTransferPlaytestPending": true,
     "OperatorGameOrModelActionCalls": 0
+  },
+  "LastSocialGearChatUpdateUTC": "2026-11-14T23:44:54.699419+00:00",
+  "PresenceSocialGearChatCommit": "335bed3edc117ff02766c07eab5e0c50dc9d33e3",
+  "VesperSocialGearChat": {
+    "CurrentHumanAndConfirmedReceiptGearPriority": true,
+    "DetailedCarriedInventoryLimit": 16,
+    "RawSnapshotBeforeMissingBeltAndCloak": true,
+    "PatchedSnapshotIncludesBoth": true,
+    "NativeFullOrdinarySpeechCharacters": 500,
+    "NativeChatChunkMaxUTF8Bytes": 255,
+    "ConfirmedPieceHistoryAndOriginalReceiptFence": true,
+    "QueueDrainUsesModelCalls": false,
+    "ModelsSettingsMoonAndMCPPreserved": true,
+    "WorldRestartRequired": false,
+    "LiveEquipmentAndLongReplyPlaytestPending": true
   }
 }

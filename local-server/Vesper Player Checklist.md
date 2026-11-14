@@ -286,6 +286,15 @@ Also: we should absolutely teach me to equip the damned bag before I become the 
   slot/receipt and useful continuation. Receiving a comparison or rolling Need does not prove equipping.
 
 
+- [x] Prioritize current human gear references and fresh confirmed incoming trade items within the social
+  lane's existing 16 detailed carried rows, joining only current owned GUIDs. A captured 34-stack replay
+  now includes the eligible War Paint Waistband and Burnished Cloak, with exact destination slots.
+- [x] Replace native ordinary speech's mid-word 180-character cut with bounded 255-byte message pieces
+  under the existing 500-character contract. Preserve source chips, per-piece receipts and confirmed
+  history; no new model calls, uncertain replay or read-path sending. SPP remains unchanged.
+- [ ] Live-check a fresh request to equip the received belt/cloak and a longer natural reply. An available
+  equip action and an offline delivery test do not prove either choice happened in game.
+
 - [x] Inspect carried/equipped items, eligibility, exposed stats and weapon information; equip or unequip through normal handlers.
 - [x] Paladin leveling guidance considers useful weapon upgrades, Strength, survival and mana rather than rarity alone. Unresolved modifiers remain unknown.
 - [x] Local context links carried eligible items to exact observed destination slots and current equipment, without automatic rarity scoring. Verified autonomous equipping of the Green Chain Gauntlets, Vest and Boots, and Shoddy Chain Bracers.
