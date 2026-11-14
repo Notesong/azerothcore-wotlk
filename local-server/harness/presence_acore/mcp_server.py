@@ -22,6 +22,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import time
 import uuid
 from typing import Any, BinaryIO
 
@@ -125,6 +126,8 @@ class Inspector:
 
     def live(self, since: int = 0) -> dict[str, Any]:
         try:
+            # Extra read-only pagination must fit the gateway's 15-second call.
+            deadline = time.monotonic() + 12.0
             wait_cursor = None
             try:
                 # Establish the wait baseline first: an event arriving during
@@ -132,8 +135,69 @@ class Inspector:
                 wait_cursor = journal(self.client)["cursor"]
             except (BridgeError, OSError, ValueError, TypeError):
                 pass
-            result = self.client.observe(self.character, after_event_id=since)
-            value = {"available": True, "character": self.character, "observation": _bounded(result)}
+            result, merged, seen, cursor = None, [], {}, since
+            pages, drained, stop_reason, read_error = 0, False, "page_limit", None
+            timeout = getattr(self.client, "timeout", 5.0)
+            timeout = timeout if type(timeout) in (int, float) and 0 < timeout <= 120 else 5.0
+            for attempt in range(4):
+                if attempt and time.monotonic() + timeout > deadline:
+                    stop_reason = "time_budget"
+                    break
+                try:
+                    page = self.client.observe(self.character, after_event_id=cursor)
+                except (BridgeError, OSError, ValueError, TypeError) as exc:
+                    if result is None:
+                        raise
+                    code = getattr(exc, "code", "observation_failed")
+                    read_error = code if isinstance(code, str) and re.fullmatch(r"[a-z0-9_]{1,64}", code) else "observation_failed"
+                    stop_reason = "partial_read_failed"
+                    break
+                pages += 1
+                if not isinstance(page, dict):
+                    if result is None:
+                        raise ValueError("invalid_observation")
+                    stop_reason = "invalid_event_window"
+                    break
+                if result is None and "events" not in page and "event_cursor" not in page:
+                    result, stop_reason = page, "event_window_unavailable"
+                    break
+                entries, end = page.get("events"), page.get("event_cursor")
+                ids = [event.get("id") for event in entries if isinstance(event, dict)] if isinstance(entries, list) else []
+                valid = (isinstance(entries, list) and len(entries) <= 64 and len(ids) == len(entries)
+                    and all(type(identity) is int and since < identity <= 2**64-1 for identity in ids)
+                    and ids == sorted(set(ids)) and type(end) is int and cursor <= end <= 2**64-1
+                    and end == (ids[-1] if ids else cursor)
+                    and all(identity > cursor or identity in seen for identity in ids)
+                    and all(identity not in seen or seen[identity] == event for identity, event in zip(ids, entries)))
+                if not valid:
+                    if result is None:
+                        raise ValueError("invalid_event_window")
+                    stop_reason = "invalid_event_window"
+                    break
+                if entries and end == cursor:
+                    stop_reason = "nonadvancing_cursor"
+                    break
+                result, cursor = page, end
+                for identity, event in zip(ids, entries):
+                    if identity not in seen:
+                        seen[identity] = event
+                        merged.append(event)
+                if len(entries) < 64:
+                    drained, stop_reason = True, "drained"
+                    break
+            result = dict(result)
+            if stop_reason != "event_window_unavailable":
+                result.update(events=merged, event_cursor=cursor)
+            value = {"available": True, "character": self.character, "observation": _bounded(result),
+                "event_history": {"requested_since": since, "pages_read": pages,
+                    "returned_events": len(result["events"]) if isinstance(result.get("events"), list) else None,
+                    "validated_events": len(merged), "drained": drained, "has_more": False if drained else None,
+                    "may_have_more": not drained, "stop_reason": stop_reason,
+                    "history_before_retained_window": "unknown", "ordinary_party_chat_wait_filter": "chat",
+                    "meaning": "Merged retained event pages; world fields come from the last accepted snapshot. "
+                        "A full page does not establish whether more events remain; continue from event_cursor if incomplete."}}
+            if read_error is not None:
+                value["event_history"]["read_error"] = read_error
             if wait_cursor is not None:
                 value["wait_cursor"] = wait_cursor
             else:

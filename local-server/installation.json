@@ -200,5 +200,19 @@
     "LivePreparedRequestsVerified": 5,
     "LiveCompletedShortRepliesVerified": 4,
     "ActualAutonomousEquippingStillPending": true
+  },
+  "LastMCPChatFreshnessUpdateUTC": "2026-11-14T22:07:12.107958+00:00",
+  "MCPChatFreshness": {
+    "HarnessModuleSHA256": "bc579fbfd412f664e8b9963395d1842fd1d465d6b632c13fa7442bf4129acef5",
+    "BoundedEventPaging": true,
+    "LatestSuccessfulWorldSnapshot": true,
+    "OrdinaryPartyWaitFilter": "chat",
+    "OfflineChecks": 44,
+    "LiveDefaultRetainedEvents": 128,
+    "LiveDefaultPages": 3,
+    "GatewaySchemaChanged": false,
+    "ServiceRestartRequired": false,
+    "ControlOwnershipPreserved": true,
+    "FullContextPreserved": true
   }
 }

@@ -1033,12 +1033,23 @@ protection still apply.
 | `wow_act({"control_token":"<token>","operation_id":"<new UUID>","action":{"type":"follow","target_guid":"<observed GUID>","distance":1}})` | Choose a normal native action, using exact observed identities. |
 | `wow_act({"control_token":"<token>","operation_id":"<new UUID>","action":{"type":"loot_roll","roll_id":"<observed roll_id>","choice":"greed"}})` | Record one currently legal Need/Greed/Pass vote; a recorded vote is not proof of winning the item. |
 | `wow_action_result({"operation_id":"<action UUID>"})` | Check the actual result of an accepted action. |
-| `wow_wait({"since":"<wait cursor>","timeout_sec":20,"event_types":["combat_start","directed_chat","directed_emote"]})` | Wait for relevant changes, then receive a fresh snapshot. No model call. |
+| `wow_wait({"since":"<wait cursor>","timeout_sec":20,"event_types":["chat","combat_start","directed_chat","directed_emote"]})` | Wait for relevant changes, then receive a fresh snapshot. No model call. |
 | `wow_control({"action":"hand_back","control_token":"<token>","operation_id":"<new UUID>"})` | End the visit and restore the prior local controller intent. |
 
 `wow_status` optionally accepts `{"chronicle_limit":3}` (0–10; default 3).
 `wow_observe` optionally accepts `{"since":123}`; replace 123 with the event
 cursor returned by a previous observation to request newer events.
+Default observations now page through the retained event window (up to four reads within a bounded
+12-second budget), while world fields come from the latest successful snapshot. `event_history` says
+whether the read drained that window or may have more; continue from the returned event cursor when
+needed. Older events outside retention may be gone. This repairs the case where fresh positions arrived
+with only the oldest half of retained party chat. November 14 verification returned all 128 retained
+events across three reads, including Aurenne's newest party message; 44 isolated checks passed.
+
+For ordinary WoW party chat, include `"chat"` in `event_types`. `directed_chat` alone does not cover
+ordinary party messages. Vesper can read these between navigation steps without you interrupting his
+ChatGPT chat, but messages do not push into a turn while it only searches the web or calculates.
+
 That integer cursor belongs to the legacy observation history. For `wow_wait`,
 use the separate **`wait_cursor`** returned by `wow_observe`, then the `cursor`
 returned by each wait. It contains a server epoch and character sequence. Waits

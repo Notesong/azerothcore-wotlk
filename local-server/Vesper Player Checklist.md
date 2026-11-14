@@ -114,6 +114,10 @@ Aurenne reports substantially better fighting and pickup behavior, drawing his b
   active control, hand-back or invalid/unreadable lease status. Verified released status and the local
   controller running after installation; 71 backend and 33 frontend targeted checks plus lint passed.
 - [x] Bounded MCP event waits with per-character cursors, server epoch/history-gap reporting and a fresh snapshot on wake. No API model calls are needed for MCP inspection or waiting.
+- [x] Repair MCP retained-event paging so default reads include newest party chat alongside fresh world
+  state. Status and wait snapshots share the read path; 44 isolated checks passed. A live default read
+  returned all 128 retained events over three pages, including the newest party message. Ordinary party
+  chat uses the `chat` wait filter; the model still needs to read game tools between other work.
 - [ ] Playtest a complete MCP visit with Vesper: observe → take over → choose actions → wait on meaningful
   changes → inspect results → explicit `hand_back`. Verify ownership is released and the autonomous controller
   resumes if it was running before takeover. A conversation turn ending cannot itself signal hand-back.
