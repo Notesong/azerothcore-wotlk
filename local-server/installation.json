@@ -3,7 +3,7 @@
   "Root": "C:\\Games\\AzerothCore",
   "CoreRepository": "https://github.com/mod-playerbots/azerothcore-wotlk.git",
   "CoreBranch": "feat/vesper-bag-report-2026-11-14",
-  "CoreCommit": "344e0a4dc6e7dc270a5e2f64b4f3a74e0a72d507",
+  "CoreCommit": "049bc5c920c009873eb281b23d0a34b19a9710b0",
   "PlayerbotsCommit": "ecc4a537a3b43056e412fae63fb4a4271849b472",
   "AutoBalanceCommit": "1d707cb61a0962ab01e4123681e2d3b66cc558a2",
   "Configuration": "RelWithDebInfo x64",
@@ -214,5 +214,38 @@
     "ServiceRestartRequired": false,
     "ControlOwnershipPreserved": true,
     "FullContextPreserved": true
+  },
+  "LastNativeOutboundTradeUTC": "2026-11-14T22:30:45.323353+00:00",
+  "NativeOutboundTrade": {
+    "NormalItemMoneyOffersSupported": true,
+    "PartialStackOffersSupported": true,
+    "OwnerHeldRestart": true,
+    "SavedSettingsPreserved": true,
+    "OfflineDatabaseBackupVerified": true,
+    "LiveOutgoingTradePlaytestPending": true,
+    "OfflineChecks": 33,
+    "LiveCapabilitiesVerified": true
+  },
+  "LastVesperOutboundTradeUpdateUTC": "2026-11-14T22:48:08.427337+00:00",
+  "PresenceOutboundTradeCommit": "e3b5ba109339af661521055b25272babf5000b02",
+  "GatewayOutboundTradeCommit": "b628387c874dcc4b2d46878dafbab3f746c9914c",
+  "VesperOutboundTrade": {
+    "ItemCountSlotOffers": true,
+    "AbsoluteCopperOffers": true,
+    "ClearItemOffers": true,
+    "PartialStacksViaNormalHandlers": true,
+    "WholeStacksWithFullBags": true,
+    "CurrentRevisionAndBothConsentsRequired": true,
+    "PersistentOriginalRequestUncertainty": true,
+    "AutomaticGiveawayPolicyAdded": false,
+    "ModelsSettingsMoonAndIndependentLaunchersPreserved": true,
+    "NativeOfflineChecks": 33,
+    "PresenceBroaderChecks": 682,
+    "PresenceFinalFocusedChecks": 317,
+    "HarnessChecks": 167,
+    "GatewaySyntheticChecks": 42,
+    "GatewayVersion": "0.34.2",
+    "LiveOutgoingTransferPlaytestPending": true,
+    "OperatorGameOrModelActionCalls": 0
   }
 }

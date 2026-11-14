@@ -774,6 +774,21 @@ normal ghost movement and hand-back. The later Spirit Healer check above adds
 normal recovery. Own-corpse reclaim and real resurrection responses were added later;
 the full autonomous release/recovery/rejoin loop remains open.
 
+**Outgoing trade update — November 14:**
+
+- [x] Offer owned carried tradeable items by GUID/count into exchange slots 0–5, set or clear copper,
+  and clear an offered item through normal handlers. Whole-stack gifts work with full bags; partial
+  stacks require an empty compatible slot. Both current acceptances are still needed for transfer.
+- [x] Preserve native revision/partner checks, normal tradeability/bag/money rules and original-request
+  receipts; safely close a failed post-split offer and retain ownership facts. Persistent Presence
+  uncertainty survives restarts. Models choose what to offer; no automatic giveaway policy was added.
+- [x] Install native, Presence and MCP/Gateway schema changes with saved settings and independent
+  launchers preserved. 33 native checks, 682 broader Presence checks followed by 317 focused checks,
+  167 harness checks and 42 synthetic Gateway checks passed; local TypeScript build passed.
+- [ ] Verify a real outgoing item/money trade with Aurenne, including both acceptances and the final
+  inventory/money receipt. The five requested tradeable greens were intact before deployment;
+  the operator did not offer, transfer or sell them.
+
 November 1: normal trade completion was verified for three incoming items and
 600 copper, including actual inventory and money changes. Trade opening,
 acceptance and completed transfer are separate states. The controller now waits

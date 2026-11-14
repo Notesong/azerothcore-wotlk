@@ -894,7 +894,7 @@ actual requests used the new ceiling; four completed with 49–83 output tokens 
 This is a ceiling, not an instruction to produce a longer reply. Autonomous equipment choice remains
 an independent playtest; the operator did not manually equip his pants or bracers.
 
-## Giving Vesper gear through trade
+## Trading items and money with Vesper
 
 Updated November 1, 2026. With Presence running and unpaused, initiate WoW's normal
 trade with Vesper. His `trade_begin` choice opens the window; it does not accept
@@ -912,12 +912,36 @@ A real gift of **three items and 600 copper (6 silver)** was verified through
 the server's completed-transfer receipt and before/after inventory and money
 facts. Receiving an item does not establish that he has equipped it.
 
-This first version receives gifts; it does not put Vesper's items or money into
-the window or perform trade-slot services. Its internal actions are
-`trade_begin`, `trade_accept`, `trade_unaccept` and `trade_cancel`, bound to the
-current partner, trade identity and offer revision. These are not slash commands.
-Acceptance alone is distinct from the server's completed-transfer receipt.
-After a server restart, reopen any interrupted trade normally.
+### Outgoing exchange update — November 14, 2026
+
+Vesper can now offer his own carried tradeable items and money. Open a normal trade and ask for the
+specific item/count or amount; offering never accepts an exchange automatically. Both players still
+accept the current contents. A full stack can be offered with full bags; a partial stack needs an
+empty compatible carried slot and may acquire a new GUID through normal splitting. Soulbound,
+equipped and otherwise untradeable items retain normal restrictions. Enchant/service slots are unsupported.
+
+The shared body, active Social and direct MCP action set is:
+
+- `trade_begin`, `trade_accept`, `trade_unaccept`, `trade_cancel`
+- `trade_offer_item`: exact observed `item_guid`, `count` from 1 through the held stack, `trade_slot` 0–5
+- `trade_offer_money`: absolute `amount_copper`, including 0 to clear money; it is not an increment
+- `trade_clear_item`: remove the item from an observed exchange `trade_slot`
+
+Every action also copies the current `target_guid`, `trade_id` and `trade_revision`. Changed contents
+reset both acceptances and advance the revision; use the new snapshot/fence after each change.
+`receive_only` now describes the current offer, while `outbound_supported` reports the capability.
+These are planner/MCP actions, not slash commands. Availability does not automatically give anything away.
+
+Inspect the original UUID receipt after a timeout; never resend an uncertain split, offer or consent
+with a new UUID. Presence persists that uncertainty across restarts. If a normal split succeeds but
+placing it into the offer fails, the bridge closes the trade and reports the newly split stack still
+owned by Vesper. Offering or accepting is distinct from a completed-transfer receipt and actual
+inventory/money changes. After a server restart, reopen interrupted trades normally.
+
+Installed after an incremental native build, clean save/shutdown, verified offline database backup and
+controller/gateway updates. Native, controller and schema checks passed. A live outgoing transfer still
+needs a playtest; the earlier three-item/600-copper example verifies the receiving direction only.
+Refresh Local Context Gateway once in ChatGPT to load its updated `wow_act` action schema.
 
 ## Visible interaction feedback
 
