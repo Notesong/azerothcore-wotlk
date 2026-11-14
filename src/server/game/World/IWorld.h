@@ -25,6 +25,7 @@
 #include "Optional.h"
 #include "SharedDefines.h"
 #include "WorldConfig.h"
+#include <memory>
 #include <unordered_map>
 
 class WorldPacket;
@@ -38,6 +39,8 @@ struct AC_GAME_API CliCommandHolder
     using CommandFinished = void(*)(void*, bool success);
 
     void* m_callbackArg;
+    // Optional ownership for callback state that may outlive the submitting session.
+    std::shared_ptr<void> m_callbackOwner;
     char* m_command;
     Print m_print;
     CommandFinished m_commandFinished;

@@ -28,39 +28,56 @@
 #include "World.h"
 #include <boost/asio/buffer.hpp>
 #include <boost/asio/read_until.hpp>
+#include <future>
 #include <thread>
 
 using boost::asio::ip::tcp;
 
+namespace
+{
+constexpr auto SocketRetryDelay = 10ms;
+}
+
+struct RASession::Command
+{
+    std::promise<void> finished;
+    std::string output;
+};
+
 void RASession::Start()
 {
-    // wait 1 second for active connections to send negotiation request
-    for (int counter = 0; counter < 10 && _socket.available() == 0; counter++)
+    _socket.non_blocking(true);
+
+    // Wait for a possible telnet negotiation without delaying shutdown.
+    for (int counter = 0; counter < 10 && !World::IsStopped() && _socket.available() == 0; ++counter)
         std::this_thread::sleep_for(100ms);
 
-    // Check if there are bytes available, if they are, then the client is requesting the negotiation
+    if (World::IsStopped())
+        return;
+
     if (_socket.available() > 0)
     {
-        // Handle subnegotiation
         char buf[1024] = { };
-        _socket.read_some(boost::asio::buffer(buf));
+        boost::system::error_code error;
+        _socket.read_some(boost::asio::buffer(buf), error);
+        if (error)
+            return;
 
-        // Send the end-of-negotiation packet
-        uint8 const reply[2] = { 0xFF, 0xF0 };
-        _socket.write_some(boost::asio::buffer(reply));
+        if (!Send("\xFF\xF0"))
+            return;
     }
 
-    Send("Authentication Required\r\n");
-    Send("Username: ");
+    if (!Send("Authentication Required\r\nUsername: "))
+        return;
 
     std::string username = ReadString();
-
     if (username.empty())
         return;
 
     LOG_INFO("commands.ra", "Accepting RA connection from user {} (IP: {})", username, GetRemoteIpAddress());
 
-    Send("Password: ");
+    if (!Send("Password: "))
+        return;
 
     std::string password = ReadString();
     if (password.empty())
@@ -69,55 +86,71 @@ void RASession::Start()
     if (!CheckAccessLevel(username) || !CheckPassword(username, password))
     {
         Send("Authentication failed\r\n");
-        _socket.close();
         return;
     }
 
     LOG_INFO("commands.ra", "User {} (IP: {}) authenticated correctly to RA", username, GetRemoteIpAddress());
 
-    // Authentication successful, send the motd
-    Send(std::string(std::string(sMotdMgr->GetMotd(DEFAULT_LOCALE)) + "\r\n").c_str());
+    if (!Send(std::string(sMotdMgr->GetMotd(DEFAULT_LOCALE)) + "\r\n"))
+        return;
 
-    // Read commands
-    for (;;)
+    while (!World::IsStopped())
     {
-        Send("AC>");
+        if (!Send("AC>"))
+            return;
+
         std::string command = ReadString();
-
         if (ProcessCommand(command))
-            break;
+            return;
     }
-
-    _socket.close();
 }
 
-int RASession::Send(std::string_view data)
+bool RASession::Send(std::string_view data)
 {
-    std::ostream os(&_writeBuffer);
-    os << data;
-    std::size_t written = _socket.send(_writeBuffer.data());
-    _writeBuffer.consume(written);
-    return written;
+    while (!data.empty() && !World::IsStopped())
+    {
+        boost::system::error_code error;
+        std::size_t written = _socket.write_some(boost::asio::buffer(data.data(), data.size()), error);
+        if (error == boost::asio::error::would_block || error == boost::asio::error::try_again)
+        {
+            std::this_thread::sleep_for(SocketRetryDelay);
+            continue;
+        }
+
+        if (error || written == 0)
+            return false;
+
+        data.remove_prefix(written);
+    }
+
+    return data.empty();
 }
 
 std::string RASession::ReadString()
 {
-    boost::system::error_code error;
-    std::size_t read = boost::asio::read_until(_socket, _readBuffer, "\r\n", error);
-    if (!read)
+    while (!World::IsStopped())
     {
-        _socket.close();
-        return "";
+        boost::system::error_code error;
+        std::size_t read = boost::asio::read_until(_socket, _readBuffer, "\r\n", error);
+        if (error == boost::asio::error::would_block || error == boost::asio::error::try_again)
+        {
+            std::this_thread::sleep_for(SocketRetryDelay);
+            continue;
+        }
+
+        if (error || read == 0)
+            return "";
+
+        std::string line;
+        std::istream is(&_readBuffer);
+        std::getline(is, line);
+        if (!line.empty() && line.back() == '\r')
+            line.pop_back();
+
+        return line;
     }
 
-    std::string line;
-    std::istream is(&_readBuffer);
-    std::getline(is, line);
-
-    if (*line.rbegin() == '\r')
-        line.erase(line.length() - 1);
-
-    return line;
+    return "";
 }
 
 bool RASession::CheckAccessLevel(std::string const& user)
@@ -193,32 +226,30 @@ bool RASession::ProcessCommand(std::string& command)
         return true;
     }
 
-    // Obtain a new promise per command
-    delete _commandExecuting;
-    _commandExecuting = new std::promise<void>();
+    if (World::IsStopped())
+        return true;
 
-    CliCommandHolder* cmd = new CliCommandHolder(this, command.c_str(), &RASession::CommandPrint, &RASession::CommandFinished);
-    sWorld->QueueCliCommand(cmd);
+    auto pending = std::make_shared<Command>();
+    std::future<void> finished = pending->finished.get_future();
+    auto* holder = new CliCommandHolder(pending.get(), command.c_str(), &RASession::CommandPrint,
+        &RASession::CommandFinished);
+    // The queued command owns its callback state even if shutdown ends this session first.
+    holder->m_callbackOwner = pending;
+    sWorld->QueueCliCommand(holder);
 
-    // Wait for the command to finish
-    _commandExecuting->get_future().wait();
+    while (finished.wait_for(100ms) != std::future_status::ready)
+        if (World::IsStopped())
+            return true;
 
-    return false;
+    return !Send(pending->output);
 }
 
 void RASession::CommandPrint(void* callbackArg, std::string_view text)
 {
-    if (text.empty())
-    {
-        return;
-    }
-
-    RASession* session = static_cast<RASession*>(callbackArg);
-    session->Send(text);
+    static_cast<Command*>(callbackArg)->output.append(text);
 }
 
 void RASession::CommandFinished(void* callbackArg, bool /*success*/)
 {
-    RASession* session = static_cast<RASession*>(callbackArg);
-    session->_commandExecuting->set_value();
+    static_cast<Command*>(callbackArg)->finished.set_value();
 }
