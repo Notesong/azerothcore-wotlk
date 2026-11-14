@@ -139,7 +139,8 @@
     "OwnerHeldRestart": true,
     "SavedSettingsPreserved": true,
     "OfflineDatabaseBackupVerified": true,
-    "LiveBagReportPlaytestPending": true
+    "LiveBagReportPlaytestPending": true,
+    "LiveBasicQuestReportVerified": true
   },
   "LastVesperPaladinRoutineUpdateUTC": "2026-11-14T19:41:15.972607+00:00",
   "PresencePaladinRoutineCommit": "784075277428a139be511d89688e7a65b858ff6a",
@@ -162,7 +163,9 @@
     "PageSize": 4,
     "NativeReadOnly": true,
     "CompletedQuestItemsIncluded": true,
-    "LiveChatPlaytestPending": true
+    "LiveChatPlaytestPending": false,
+    "LiveBasicQuestReportVerified": true,
+    "LiveDetailedInventoryAndPaginationPlaytestPending": true
   },
   "VesperVoiceVersion": "0.1.2",
   "VesperVoicePartyLeaderLabelHidden": true

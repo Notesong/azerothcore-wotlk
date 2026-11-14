@@ -366,7 +366,8 @@ do not call a model. Vesper must be online and in your party.
 ### Carried-item report — installed November 14
 
 **Installed after 235 isolated parser/formatter/authority checks and a clean server restart.**
-Try the commands below; live report delivery and in-game item links still need a playtest.
+Aurenne confirmed on November 14 that `/p Vesper bags quest` displays the item list in chat.
+Pagination, item-link behavior and detailed counts/locations still need live checks.
 
 ```text
 /p Vesper bags

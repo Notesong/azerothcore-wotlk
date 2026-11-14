@@ -253,6 +253,8 @@ Also: we should absolutely teach me to equip the damned bag before I become the 
   Core commit: `344e0a4dc6e7dc270a5e2f64b4f3a74e0a72d507`. Qwen resumed with saved settings.
 - [x] Install VesperVoice 0.1.2 to hide `[Party Leader]` without altering native leader events
   or Qwen/Luna/MCP chips; 28 isolated Lua checks pass. Live display check after `/reload` remains pending.
+- [x] Verify basic quest-item report delivery: Aurenne confirmed on November 14 that
+  `/p Vesper bags quest` displays the item list in chat. This does not verify every count or item link.
 - [ ] Verify the current party leader receives four actual carried stacks per page, correct split-stack
   counts/locations and occupied/free/general-space totals. Exclude gear, equipped bag objects, bank and keyring.
 - [ ] Verify the quest filter retains completed held-quest requirements, quest/source items and quest
