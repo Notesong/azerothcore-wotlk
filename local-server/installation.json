@@ -2,8 +2,8 @@
   "InstalledFor": "Solo play with Playerbots and AutoBalance",
   "Root": "C:\\Games\\AzerothCore",
   "CoreRepository": "https://github.com/mod-playerbots/azerothcore-wotlk.git",
-  "CoreBranch": "fix/ra-shutdown-deadlock-2026-11-14",
-  "CoreCommit": "73da45a99d360d8005372f2f0165edeb11e2833f",
+  "CoreBranch": "feat/vesper-bag-report-2026-11-14",
+  "CoreCommit": "344e0a4dc6e7dc270a5e2f64b4f3a74e0a72d507",
   "PlayerbotsCommit": "ecc4a537a3b43056e412fae63fb4a4271849b472",
   "AutoBalanceCommit": "1d707cb61a0962ab01e4123681e2d3b66cc558a2",
   "Configuration": "RelWithDebInfo x64",
@@ -132,5 +132,38 @@
     "ServerLeftStopped": true,
     "SavedSettingsPreserved": true,
     "RecoveryProgressBackupVerified": true
-  }
+  },
+  "LastNativeBagBridgeUTC": "2026-11-14T19:34:26.865925+00:00",
+  "NativeBagBridge": {
+    "NormalBagInventoryReportSupported": true,
+    "OwnerHeldRestart": true,
+    "SavedSettingsPreserved": true,
+    "OfflineDatabaseBackupVerified": true,
+    "LiveBagReportPlaytestPending": true
+  },
+  "LastVesperPaladinRoutineUpdateUTC": "2026-11-14T19:41:15.972607+00:00",
+  "PresencePaladinRoutineCommit": "784075277428a139be511d89688e7a65b858ff6a",
+  "VesperPaladinRoutine": {
+    "Mode": "model_chosen_adventure",
+    "LearnedAuraSealUpkeep": true,
+    "JudgementOfLightOnChosenVictim": true,
+    "OtherAbilitiesRemainModelChoices": true,
+    "OfflineControllerChecks": 3592,
+    "AuraAndSealLiveVerified": true,
+    "LiveJudgementTimingPlaytestPending": true,
+    "MoonAndTameGuardPreserved": true,
+    "ModelsAndSettingsPreserved": true
+  },
+  "VesperBagCommands": {
+    "Commands": [
+      "/p Vesper bags [page]",
+      "/p Vesper bags quest [page]"
+    ],
+    "PageSize": 4,
+    "NativeReadOnly": true,
+    "CompletedQuestItemsIncluded": true,
+    "LiveChatPlaytestPending": true
+  },
+  "VesperVoiceVersion": "0.1.2",
+  "VesperVoicePartyLeaderLabelHidden": true
 }

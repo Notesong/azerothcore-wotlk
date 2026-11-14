@@ -6,6 +6,10 @@ if CHAT_NOT_IN_LFG_NOTICE == nil and CHAT_NOT_IN_LFG_NOTICE_BN == nil then
     "|Hchannel:CHANNEL:%d|h[%s]|h You must be queued in Looking for Group before joining this channel."
 end
 
+-- Hide the party-leader channel prefix in the normal renderer only.
+-- Keep CHAT_MSG_PARTY_LEADER intact for filters, leader behavior and source attribution.
+CHAT_PARTY_LEADER_GET = "%s: "
+
 local C = VesperVoiceCore
 local A = { contexts = {}, hooks = {}, tips = {}, tipOrder = {}, inWorld = false }
 VesperVoice = A

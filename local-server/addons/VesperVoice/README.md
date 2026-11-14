@@ -21,6 +21,19 @@ Install by copying the `VesperVoice` folder into `Interface/AddOns`, then fully 
 is discovered. Later Lua source updates can use `/reload`. The matching server metadata update must be present first.
 No metadata means normal unlabeled chat.
 
+## Party-leader display preference
+
+Version 0.1.2 hides the entire `[Party Leader]` channel prefix, including its channel hyperlink, by setting only
+`CHAT_PARTY_LEADER_GET` to `%s: `. The normal author link, speech, colors, timestamps, filters and verified
+`[Qwen]` / `[Luna]` / `[MCP]` source chips remain. Ordinary `[Party]`, raid-leader and dungeon-guide labels are
+unchanged. This is a local display preference for all party-leader messages, including Aurenne's own messages.
+
+The original `CHAT_MSG_PARTY_LEADER` event and source-metadata channel `51` remain intact. The addon does not
+change party leadership, event subscriptions, chat routing or gameplay. Another chat addon that replaces the
+format template afterward can override this display preference; no repeated rewriting or format hook is added.
+Disabling VesperVoice and using `/reload` restores the client's default label along with disabling source chips.
+Restoring the backed-up 0.1.1 `VesperVoice.lua` and using `/reload` restores the label while retaining chips.
+
 ## Attribution contract
 
 The server sends a private addon whisper immediately **before** each normal speech packet is enqueued for the same human recipient. The side channel contains no utterance text:
@@ -60,7 +73,7 @@ The implementation was checked against the 3.3.5 client [ChatFrame.lua](https://
 `../tests/test_vesper_voice.lua` runs under Lua 5.1 and checks attribution, UTF-8 checksums, sender/GUID/channel
 binding, TTL, replay, ambiguity, duplicate conflicts, bounded caches, intact rendering parameters, normal filters,
 multiple chat frames, hyperlink behavior, missing LFG notice handling, and preservation of existing localized
-notice text.
+notice text, and party-leader display without changing events or source chips.
 
 Use a Python environment containing `lupa.lua51`, or pass the directory containing an isolated `lupa` package through `--runtime-path` or `VESPERVOICE_LUA51_PATH`. This dependency is not part of the addon. From this addon folder, run:
 

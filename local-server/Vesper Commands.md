@@ -41,7 +41,9 @@ It permits gameplay reports without adding model calls; the November 2 controlle
 update also allows ordinary optional Qwen speech. Settings were preserved and MCP control
 was released. Live Qwen speech and the Luna/Qwen chips are confirmed; MCP labels,
 hover details and typed completion/blocker reports still need playtests.
-See [Vesper Voice.md](Vesper%20Voice.md).
+See [Vesper Voice.md](Vesper%20Voice.md). VesperVoice 0.1.2 also hides the entire
+`[Party Leader]` display prefix while preserving the author, party routing and Qwen/Luna/MCP
+source chips. Use `/reload` after the installed addon update; 28 isolated Lua checks passed.
 
 Learned-ability reports are also installed, without a world restart. After a
 verified training receipt, Qwen may choose a short ordinary-chat report with an
@@ -122,6 +124,43 @@ Saved settings, server processes and model servers were preserved, and Full resu
 Private local checkpoints: Presence `12fd618aa882e04545c48175a6a065996e7c4625` and MCP Gateway
 `7786a3bf97f99c951da6b6916e09947521b92b0f`; neither was pushed.
 The actual installed source is recorded separately from the frozen replay and live playtest results.
+
+### Paladin baseline — installed November 14
+
+**Installed after 3,592 offline checks.** Fresh server snapshots showed Devotion Aura (10290)
+and Seal of Righteousness (21084) active before and after the clean restart. Live Judgement timing
+and longer combat playtests remain pending. This extends a
+model-chosen adventure intention; it is not a new slash command or a second body controller.
+
+While that intention is active, the local controller can maintain learned Devotion Aura and
+Seal of Righteousness during quiet downtime, then use Judgement of Light against Vesper's
+already-chosen current enemy. It uses the highest verified learned Devotion rank; it does not
+replace a different active aura or seal. Ordinary Blessing of Might decisions remain with the model.
+
+Each proposal uses fresh owned-character facts, observed effects, current cooldown/GCD and
+available spell checks. An accepted cast is not proof that its effect applied. Unknown cast
+delivery retains the original request; it is not blindly retried with a new ID. Normal permissions,
+server casting checks and Moon/tame protection remain active. This baseline adds no automatic
+healing, stuns, area attacks or new pulls. The model can change its plan at review or withdraw
+the delegation with follow, stop or movement.
+
+The compact body view keeps representative missing self-aura and seal choices visible ahead
+of repeated recipient-blessing rows. Unknown aura coverage remains unknown. Important pending
+attention can interrupt local continuation even when another event is selected first; sustained
+melee also retains its scheduled model review. Routine GCD/cooldown timing stays local.
+
+The level-13 audit found learned Devotion Aura rank 2 (10290), Seal of Righteousness (21084)
+and Judgement of Light (20271). Two eligible but missing lessons were Blessing of Might rank 2
+(19834) and Judgement of Wisdom (53408), both requiring level 12 with a base price of 10 silver
+each. A fresh trainer offer determines the actual price and purchase eligibility; this audit did
+not train them. Judgement of Wisdom is not added to the automatic baseline.
+
+At the later level-14 audit, three more eligible lessons were missing: Holy Light rank 3 (647,
+20 silver), Blessing of Wisdom rank 1 (19742, 20 silver) and Righteous Defense (31789, 40 silver).
+Together with the two level-12 lessons, the five total 1 gold at base prices; his saved funds were
+64 silver 5 copper. Actual trainer prices and current funds still need a fresh offer. No lesson
+was purchased by this audit; Righteous Defense is a taunt and is not part of the DD baseline.
+
 
 ## Party contact and following
 
@@ -314,13 +353,45 @@ Vesper pickup remains part of the pending live validation.
 
 ## Custom in-game commands
 
-Type these in WoW chat. Both work while Vesper's model controller is paused and
+Type these in WoW chat. These commands work while Vesper's model controller is paused and
 do not call a model. Vesper must be online and in your party.
 
 | Command | What it does | Who can use it |
 | --- | --- | --- |
+| `/p Vesper bags [page]` | Lists actual carried item stacks, counts and bag slots. | The current party leader. |
+| `/p Vesper bags quest [page]` | Lists carried quest/source/required items, including completed objectives. | The current party leader. |
 | `/p Vesper drop quest <quest link or numeric ID>` | Abandons one active quest and reports the result in party chat. | The current party leader. |
 | `/p Vesper clear protection` | Releases Vesper's persistent Moon protection. | Aurenne, as the original person who marked the creature, while in his party. |
+
+### Carried-item report — installed November 14
+
+**Installed after 235 isolated parser/formatter/authority checks and a clean server restart.**
+Try the commands below; live report delivery and in-game item links still need a playtest.
+
+```text
+/p Vesper bags
+/p Vesper bags 2
+/p Vesper bags quest
+/p Vesper bags quest 2
+```
+
+The current party leader can request a deterministic server report, without a model call or
+gameplay takeover. Replies start with `[Vesper bags]`. Use `bags` for all carried stacks or
+`bags quest` for quest-class items, quest starters and source/required items from held quests.
+Completed requirements remain included: an 8/8 stack is still visible, rather than disappearing
+because the objective is complete. The filter does not mean every listed item is still needed.
+
+Each page lists four stacks, with actual counts, item IDs and bag/slot locations. Split stacks
+appear separately. `B0` is the backpack; `B1`–`B4` are equipped bags; slots start at 1.
+The header reports occupied/free slots and distinguishes general free space from specialty
+bag space. Equipped gear, equipped bag objects, bank and keyring are excluded. The report
+does not move, equip, sell, destroy or trade an item.
+
+Use the advertised next-page command and allow two seconds between requests. Queued requests
+expire after 30 seconds and are rechecked against the current leader, party and owned character.
+Very long, unsafe or unresolved item names use bounded plain text with the exact item ID/count
+instead of a misleading hyperlink. These are native read-only commands; the model controller
+need not be running for an online, owned Vesper to answer.
 
 ### Drop a quest
 
@@ -514,6 +585,23 @@ Cast choices stay visible for deliberate decisions and attempted violations
 remain auditable. These new guarded area-aura cases still need a live playtest.
 
 ## Quest dialogs, rewards and bags
+
+### Reward-page and NPC-menu correction — installed November 14
+
+**Installed with the controller update; a fresh live hand-in check is still pending.**
+The earlier Forgotten Rituals snapshot really contained all eight Wavefront Medallions (22674)
+and four free general bag slots. It was stuck at the final reward page, not short of items.
+
+Use the current dialog phase: `quest_complete` opens the turn-in page,
+`quest_request_reward` advances it, and `quest_reward` claims an advertised reward index.
+At `offer_reward`, repeating `quest_complete` reopens an earlier page. A single exact advertised
+claim action is also labeled as the next step in the compact view; multiple reward options
+remain choices. The model still chooses new quests and item rewards.
+
+An accepted questgiver interaction may clear its local menu wait only after a newer fresh
+observation shows a changed matching menu for the same NPC, character and map. That proves
+the UI handoff, not a reward, item transfer or quest completion. Unknown delivery, stale menus,
+other targets and unrelated request results do not supply that proof.
 
 ### Confirmed quest announcements
 

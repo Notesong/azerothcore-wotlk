@@ -58,13 +58,37 @@ checkpoint: `7786a3bf97f99c951da6b6916e09947521b92b0f`. Neither was pushed.
 - [ ] Confirm that a restart requires a fresh intention and that uncertain original requests are
   inspected rather than retried blindly. Record live autonomous results separately from frozen replays.
 
+## Paladin and quest-continuation follow-up — installed November 14
+
+Installed after **3,592 offline controller checks**, with saved settings and models preserved.
+Presence private source checkpoint: `784075277428a139be511d89688e7a65b858ff6a` (not pushed).
+Fresh native snapshots verified Devotion Aura (10290) and Seal of Righteousness (21084) active
+before and after restart; Judgement timing and longer combat playtests remain pending.
+Aurenne reports substantially better fighting and pickup behavior, drawing his blade roughly
+75–85% of the time. This user report is separate from native action receipts and frozen tests.
+
+- [x] Install the learned Paladin baseline for an explicit model-chosen adventure: quiet Devotion
+  Aura/Seal of Righteousness upkeep and Judgement of Light on an already-chosen current enemy.
+  Preserve alternative active auras/seals, normal permissions, fresh cooldown/GCD checks, Moon/tame
+  protection and the original-request fence. Ordinary blessings, heals, utility and new pulls remain choices.
+- [ ] Playtest aura/Seal recovery and Judgement timing during real fights, with continuous melee,
+  useful loot/follow continuation and scheduled reviews rather than a model call per GCD.
+- [ ] Verify representative self-aura/Seal facts remain visible ahead of repeated party Might candidates.
+  Unknown coverage must remain unknown; accepted casting is not proof of an applied effect.
+- [ ] Verify mixed pending attention still reaches the model, and one uncertain cast gets a review
+  without repeated model calls or clearing its original request fence.
+- [x] Install the accepted NPC-menu handoff and exact reward-page guidance. Unknown transactions,
+  stale/mismatched menus and multiple reward choices retain their existing handling.
+- [ ] Verify a chosen held-quest turn-in reaches an actual reward receipt instead of reopening an earlier page.
+
 ## Foundations already available
 
 - [x] Install the native RA shutdown repair (`73da45a99d360d8005372f2f0165edeb11e2833f`).
   The native build and nine isolated actual-method/command-holder checks pass, including a 5.24 MB
   response. Bot settings, Vesper's bridge, Moon protection and launch commands remain unchanged.
-- [ ] Verify a full live shutdown without a stuck RA worker after the backed-up recovery.
-  The repaired server is installed and left off; no live shutdown regression was run during this repair.
+- [x] Verify one full live shutdown without a stuck RA worker after the backed-up recovery.
+  The November 14 bag-command rollout saved and stopped the world, login and database normally,
+  made a hash-verified offline backup, and restarted successfully. No forced close was needed.
 
 - [x] Structured character, surroundings, party, spell, inventory and quest observations; native actions use observed identities and normal game checks.
 - [x] One native Full controller with separate body and social lanes. Party activity, danger, separation and useful results can attract planner attention without forcing a particular response.
@@ -222,6 +246,19 @@ checkpoint: `7786a3bf97f99c951da6b6916e09947521b92b0f`. Neither was pushed.
 
 Also: we should absolutely teach me to equip the damned bag before I become the first paladin in Azeroth defeated by inventory management. XD <3
 
+### Native bag report — installed November 14
+
+- [x] Install `/p Vesper bags [page]` and `/p Vesper bags quest [page]`; 235 isolated
+  parser/formatter/authority checks passed, the module built, and the clean restart completed.
+  Core commit: `344e0a4dc6e7dc270a5e2f64b4f3a74e0a72d507`. Qwen resumed with saved settings.
+- [x] Install VesperVoice 0.1.2 to hide `[Party Leader]` without altering native leader events
+  or Qwen/Luna/MCP chips; 28 isolated Lua checks pass. Live display check after `/reload` remains pending.
+- [ ] Verify the current party leader receives four actual carried stacks per page, correct split-stack
+  counts/locations and occupied/free/general-space totals. Exclude gear, equipped bag objects, bank and keyring.
+- [ ] Verify the quest filter retains completed held-quest requirements, quest/source items and quest
+  starters without claiming every listed item is still needed. Check pagination, unknown-name fallback,
+  rate limits and rejection after leader/party changes. No model call, takeover or item mutation is involved.
+
 ## 6. Gear comparison and equipment — mechanics installed; needs playtest
 
 - [x] Inspect carried/equipped items, eligibility, exposed stats and weapon information; equip or unequip through normal handlers.
@@ -263,6 +300,22 @@ Also: we should absolutely teach me to equip the damned bag before I become the 
 - [ ] Observe the new native trainer class/title fields during the next real trainer encounter. No trainer NPC
   was in the post-restart observation; deployment alone is not a packet-level encounter verification.
 - [ ] Expose talent points, trees and prerequisites; add intentional talent spending and verification. Ordinary bots' talent presets are not Vesper's talent controls.
+
+### Missing eligible lessons — November 14 audit
+
+- [ ] Inspect a fresh Paladin trainer page and deliberately decide whether to buy Blessing of Might
+  rank 2 (19834) and Judgement of Wisdom (53408). At the level-13 audit both were eligible but not
+  learned; the native data lists level 12 and a base cost of 10 silver each. Confirm the actual current
+  offer, price, funds and learned-spell receipt. The audit itself did not train either ability.
+- [ ] Decide when a different Judgement or other utility belongs in the model's chosen combat plan;
+  the installed local baseline uses Judgement of Light only.
+
+At the later level-14 audit, three more eligible lessons were missing: Holy Light rank 3 (647,
+20 silver), Blessing of Wisdom rank 1 (19742, 20 silver) and Righteous Defense (31789, 40 silver).
+Together with the two level-12 lessons, the five total 1 gold at base prices; his saved funds were
+64 silver 5 copper. Actual trainer prices and current funds still need a fresh offer. No lesson
+was purchased by this audit; Righteous Defense is a taunt and is not part of the DD baseline.
+
 
 ## 9. Loot, rolls and confirmations — basic looting installed; remainder incomplete
 

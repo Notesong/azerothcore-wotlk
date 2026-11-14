@@ -373,4 +373,118 @@ test("existing localized LFG notice templates are never replaced", function()
   CHAT_NOT_IN_LFG_NOTICE, CHAT_NOT_IN_LFG_NOTICE_BN = old, oldBN
 end)
 
+-- Use the client's template selection and percent escaping, without loading a game client.
+local function WithChatFormats(fn)
+  local keys = { "CHAT_PARTY_LEADER_GET", "CHAT_PARTY_GET", "CHAT_RAID_LEADER_GET", "CHAT_PARTY_GUIDE_GET" }
+  local saved = {}
+  for _, key in ipairs(keys) do saved[key] = _G[key] end
+  CHAT_PARTY_LEADER_GET = "|Hchannel:PARTY|h[Party Leader]|h %s: "
+  CHAT_PARTY_GET = "|Hchannel:PARTY|h[Party]|h %s: "
+  CHAT_RAID_LEADER_GET = "|Hchannel:RAID|h[Raid Leader]|h %s: "
+  CHAT_PARTY_GUIDE_GET = "|Hchannel:PARTY|h[Dungeon Guide]|h %s: "
+  local ok, err = pcall(fn)
+  for _, key in ipairs(keys) do _G[key] = saved[key] end
+  assert(ok, err)
+end
+
+local function PartyUI()
+  local raw, filtered = {}, false
+  local a = UI(function(f, event, ...)
+    local args = { n = select("#", ...), ... }
+    raw[#raw + 1] = { event = event, args = args }
+    if filtered then return true end
+    local kind = event:sub(10)
+    local player = "|Hplayer:" .. args[2] .. ":" .. args[11] .. ":PARTY|h[" .. args[2] .. "]|h"
+    local escaped = args[1]:gsub("%%", "%%%%")
+    local body = "|cff123456" .. string.format(_G["CHAT_" .. kind .. "_GET"] .. escaped, player)
+    f:AddMessage(body, .2, .3, .4, 7, false, 55, 66)
+    return true, "normal-return"
+  end)
+  return a, raw, function(value) filtered = value end
+end
+
+test("party-leader display changes only its format template", function()
+  WithChatFormats(function()
+    CHAT_PARTY_LEADER_GET = "|Hchannel:PARTY|h[Chef du groupe]|h %s: "
+    UI()
+    eq(CHAT_PARTY_LEADER_GET, "%s: ")
+    eq(CHAT_PARTY_GET, "|Hchannel:PARTY|h[Party]|h %s: ")
+    eq(CHAT_RAID_LEADER_GET, "|Hchannel:RAID|h[Raid Leader]|h %s: ")
+    eq(CHAT_PARTY_GUIDE_GET, "|Hchannel:PARTY|h[Dungeon Guide]|h %s: ")
+  end)
+end)
+
+test("a missing leader format is replaced with a valid author format", function()
+  WithChatFormats(function()
+    CHAT_PARTY_LEADER_GET = nil
+    UI()
+    eq(string.format(CHAT_PARTY_LEADER_GET .. "Hello", "[Aurenne]"), "[Aurenne]: Hello")
+  end)
+end)
+
+test("human leader speech loses only the prefix and never gains a model chip", function()
+  WithChatFormats(function()
+    local _, raw = PartyUI()
+    local text = "[Party Leader] belongs in this sentence, 50% ✨"
+    local one, two = say(ChatFrame1, text, 61, "Aurenne", "CHAT_MSG_PARTY_LEADER", "0x0000000000000067")
+    eq(one, true); eq(two, "normal-return")
+    local output = ChatFrame1.messages[1]
+    eq(output[1], "|cff123456|Hplayer:Aurenne:61:PARTY|h[Aurenne]|h: " .. text)
+    eq(raw[1].event, "CHAT_MSG_PARTY_LEADER"); eq(raw[1].args.n, 12)
+    eq(raw[1].args[1], text); eq(raw[1].args[2], "Aurenne")
+    eq(raw[1].args[11], 61); eq(raw[1].args[12], "0x0000000000000067")
+    eq(output[2], .2); eq(output[3], .3); eq(output[4], .4)
+    eq(output[5], 7); eq(output[6], false); eq(output[7], 55); eq(output[8], 66)
+    assert(not output[1]:find("vespervoice:", 1, true))
+  end)
+end)
+
+test("verified Qwen Luna and MCP chips survive leader-prefix removal", function()
+  WithChatFormats(function()
+    local a, raw = PartyUI()
+    local cases = {
+      { "body", "local", "qwen3.5-4b-action", "Qwen" },
+      { "social", "openai", "gpt-6-luna", "Luna" },
+      { "mcp", "-", "-", "MCP" },
+    }
+    for i, case in ipairs(cases) do
+      local text = "Confirmed " .. i .. ": 75% ✨"
+      receive(a.state, wire(i, text, case[1], case[2], case[3], 51))
+      say(ChatFrame1, text, 70 + i, "Vesper", "CHAT_MSG_PARTY_LEADER")
+      local output = ChatFrame1.messages[i][1]
+      assert(output:find("|h[" .. case[4] .. "]|h", 1, true))
+      assert(output:find("|Hplayer:Vesper:" .. (70 + i) .. ":PARTY|h[Vesper]|h: " .. text, 1, true))
+      assert(not output:find("|Hchannel:PARTY|h[Party Leader]|h", 1, true))
+      eq(raw[i].event, "CHAT_MSG_PARTY_LEADER"); eq(raw[i].args[1], text)
+      eq(raw[i].args[12], "0x" .. GUID)
+    end
+  end)
+end)
+
+test("ordinary party messages retain the Party label and verified source chip", function()
+  WithChatFormats(function()
+    local a, raw = PartyUI()
+    receive(a.state, wire(1, "Ordinary party", "social", "openai", "gpt-6-luna", 2))
+    say(ChatFrame1, "Ordinary party", 81)
+    local output = ChatFrame1.messages[1][1]
+    assert(output:find("|Hchannel:PARTY|h[Party]|h ", 1, true))
+    assert(output:find("|h[Luna]|h", 1, true))
+    eq(raw[1].event, "CHAT_MSG_PARTY")
+  end)
+end)
+
+test("display preference cannot bypass leader filters or invent source metadata", function()
+  WithChatFormats(function()
+    local a, raw, filter = PartyUI()
+    receive(a.state, wire(1, "Filtered leader", "body", "local", "qwen3.5-4b-action", 51))
+    filter(true)
+    say(ChatFrame1, "Filtered leader", 91, "Vesper", "CHAT_MSG_PARTY_LEADER")
+    eq(#ChatFrame1.messages, 0); eq(#raw, 1); eq(a.contexts[ChatFrame1], nil)
+    filter(false)
+    say(ChatFrame1, "No metadata", 92, "Vesper", "CHAT_MSG_PARTY_LEADER")
+    assert(not ChatFrame1.messages[1][1]:find("vespervoice:", 1, true))
+    assert(not ChatFrame1.messages[1][1]:find("[Party Leader]", 1, true))
+  end)
+end)
+
 print("VesperVoice Lua 5.1: " .. total .. " checks passed")
