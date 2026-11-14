@@ -274,6 +274,10 @@ Also: we should absolutely teach me to equip the damned bag before I become the 
   Fresh native receipt confirmed Pass on Pattern: Green Woolen Bag (4292), without an operator vote.
 - [x] Verify a real body request contains Grizzly Pants of Shadow Wrath versus worn Shoddy Chain Pants,
   +23 base armor and exact equip action. Initial full suite: 3,678 checks; final focused regressions: 212.
+- [x] Give local structured decisions a 512-token output ceiling while keeping thinking/reasoning off.
+  The bounded ledger showed seven length-truncated 256-token decisions during separation, not equip
+  rejections. Follow-up: 299 focused checks; actual new requests used 512 with four valid short replies.
+  API limits, action validation and parser safety remain unchanged. Equipment judgment is still separate.
 - [ ] Verify the model autonomously equips a suitable carried upgrade, then confirm the changed worn
   slot/receipt and useful continuation. Receiving a comparison or rolling Need does not prove equipping.
 

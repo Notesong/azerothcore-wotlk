@@ -886,6 +886,14 @@ a separate playtest. A fresh server receipt also confirmed Pass on Pattern: Gree
 (item 4292); it recorded a vote, not an item award. Models/settings were preserved and Qwen resumed
 without restarting the game server. No manual equip, loot-vote or provider call was made for verification.
 
+The local body response ceiling is now 512 output tokens, after seven retained decisions hit the old
+256-token limit and produced incomplete JSON. Those failures occurred during separation handling;
+they do not prove why he deferred equipment. Reasoning remains disabled in both the model server
+and requests, and API model limits are unchanged. The follow-up passed 299 focused checks. Five
+actual requests used the new ceiling; four completed with 49–83 output tokens and valid decisions.
+This is a ceiling, not an instruction to produce a longer reply. Autonomous equipment choice remains
+an independent playtest; the operator did not manually equip his pants or bracers.
+
 ## Giving Vesper gear through trade
 
 Updated November 1, 2026. With Presence running and unpaused, initiate WoW's normal

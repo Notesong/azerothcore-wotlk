@@ -186,5 +186,19 @@
     "LivePassVoteVerified": true,
     "LiveAutonomousEquipPlaytestPending": true,
     "ModelsSettingsAndWorldProcessesPreserved": true
+  },
+  "PresenceLocalOutputHeadroomCommit": "a25fa243d97af4c0288805cfd8ce407a52c44b7b",
+  "LastLocalOutputHeadroomUpdateUTC": "2026-11-14T21:05:02.770708+00:00",
+  "VesperLocalOutputHeadroom": {
+    "LocalNativeBodyMaxOutputTokens": 512,
+    "Reasoning": "none",
+    "ThinkingEnabled": false,
+    "ApiLimitsUnchanged": true,
+    "InputBudgetUnchanged": true,
+    "ParserAndRetryPolicyUnchanged": true,
+    "FocusedChecks": 299,
+    "LivePreparedRequestsVerified": 5,
+    "LiveCompletedShortRepliesVerified": 4,
+    "ActualAutonomousEquippingStillPending": true
   }
 }
