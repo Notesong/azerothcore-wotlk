@@ -2,8 +2,8 @@
   "InstalledFor": "Solo play with Playerbots and AutoBalance",
   "Root": "C:\\Games\\AzerothCore",
   "CoreRepository": "https://github.com/mod-playerbots/azerothcore-wotlk.git",
-  "CoreBranch": "fix/vesper-quest-exploration-2026-11-13",
-  "CoreCommit": "79c2c3759f7604237ece38e4431eb829cef8fd4c",
+  "CoreBranch": "fix/ra-shutdown-deadlock-2026-11-14",
+  "CoreCommit": "73da45a99d360d8005372f2f0165edeb11e2833f",
   "PlayerbotsCommit": "ecc4a537a3b43056e412fae63fb4a4271849b472",
   "AutoBalanceCommit": "1d707cb61a0962ab01e4123681e2d3b66cc558a2",
   "Configuration": "RelWithDebInfo x64",
@@ -120,5 +120,17 @@
     },
     "ModelsAndSettingsPreserved": true,
     "NativePlayerbotBehaviorChanged": false
+  },
+  "LastNativeShutdownRepairUTC": "2026-11-14T07:28:11.542472+00:00",
+  "NativeShutdownRepair": {
+    "StackConfirmedRemoteAdminWaitDeadlock": true,
+    "ShutdownAwareRemoteAdminIOAndCommandWaits": true,
+    "OwnedQueuedCallbackState": true,
+    "OfflineProtocolChecksPassed": 9,
+    "FullLiveShutdownPlaytestPending": true,
+    "InstalledWithoutRestartingGame": true,
+    "ServerLeftStopped": true,
+    "SavedSettingsPreserved": true,
+    "RecoveryProgressBackupVerified": true
   }
 }

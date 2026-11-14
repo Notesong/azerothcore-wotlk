@@ -36,6 +36,19 @@ Ordinary Playerbots, AutoBalance and Auction House Bot remain separate upstream
 modules. This backup records their pinned versions; their unmodified source is
 not vendored into this folder. Normal Playerbots do not make model API calls.
 
+## Shutdown recovery — installed; live check pending
+
+The November 14 shutdown stall was traced to an RA command waiting while the world thread
+joined its I/O worker. After a verified database backup, only the hung world process was
+force-closed; the controller, login server and database stopped normally.
+
+The native repair is installed from `73da45a99d360d8005372f2f0165edeb11e2833f`: RA I/O can stop
+with the world, and queued command callbacks keep shared ownership of their response state.
+Nine isolated checks pass, including the actual command holder and a 5.24 MB response.
+The native build passed and the repaired binary is installed. A full live shutdown regression
+remains pending. Existing bot settings, Vesper's bridge, Moon protection and launch commands
+are preserved.
+
 ## Presence and Local Context Gateway
 
 The Presence model controller/frontend and the Local Context Gateway are separate

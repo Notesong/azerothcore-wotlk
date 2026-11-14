@@ -60,6 +60,12 @@ checkpoint: `7786a3bf97f99c951da6b6916e09947521b92b0f`. Neither was pushed.
 
 ## Foundations already available
 
+- [x] Install the native RA shutdown repair (`73da45a99d360d8005372f2f0165edeb11e2833f`).
+  The native build and nine isolated actual-method/command-holder checks pass, including a 5.24 MB
+  response. Bot settings, Vesper's bridge, Moon protection and launch commands remain unchanged.
+- [ ] Verify a full live shutdown without a stuck RA worker after the backed-up recovery.
+  The repaired server is installed and left off; no live shutdown regression was run during this repair.
+
 - [x] Structured character, surroundings, party, spell, inventory and quest observations; native actions use observed identities and normal game checks.
 - [x] One native Full controller with separate body and social lanes. Party activity, danger, separation and useful results can attract planner attention without forcing a particular response.
 - [x] Persistent follow, movement and melee execution between decisions; bounded action history and transient notes distinguish fresh facts from old proposals.
