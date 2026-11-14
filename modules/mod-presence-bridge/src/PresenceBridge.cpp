@@ -44,6 +44,7 @@
 #include "PresenceLootRollPolicy.h"
 #include "PresenceQuestCommand.h"
 #include "PresenceQuestLifecyclePolicy.h"
+#include "PresenceQuestExplorationPolicy.h"
 #include "PresenceResurrectionPolicy.h"
 #include "PresenceProtectionPolicy.h"
 #include "PresencePickupPolicy.h"
@@ -1085,6 +1086,7 @@ struct Actor
     std::string resurrectionRequest;
     uint64 resurrectionRevision = 0;
     std::chrono::steady_clock::time_point resurrectionDeadline;
+    QuestAreaTriggerEpisodes questAreaTriggers;
 };
 
 struct ResurrectionOfferFrame
@@ -1826,6 +1828,7 @@ public:
                                 {"required", quest->RequiredItemCount[index]}});
                 quests[id] = {{"status", uint32(player->GetQuestStatus(id))},
                     {"objectives", std::move(objectives)}, {"item_objectives", std::move(questItems)}};
+                quests[id]["exploration_or_event"] = QuestCompletionFacts(player, id).at("exploration_or_event");
             }
         if (actor.journalDetailsReady)
         {
@@ -2321,14 +2324,95 @@ public:
         return Response(request, Text(saved.receipt, "status") != "failed", saved.receipt);
     }
 
+    bool QuestAreaTriggerPlayerReady(Actor const& actor, Player* player)
+    {
+        if (actor.phase != "ready" || !player || player->GetSession() != actor.session.get()
+            || !actor.session->IsHeadless() || !player->IsInWorld() || !player->IsAlive()
+            || player->IsInFlight() || player->HasUnitFlag(UNIT_FLAG_TAXI_FLIGHT)
+            || player->IsBeingTeleportedFar() || player->IsBeingTeleportedNear()
+            || player->GetTransport() || player->GetVehicle())
+            return false;
+        auto currentActor = _actors.find(player->GetName());
+        if (currentActor == _actors.end() || currentActor->second.get() != &actor)
+            return false;
+        std::lock_guard<std::mutex> lock(_eventMutex);
+        auto owned = _ownedCharacters.find(actor.session.get());
+        return owned != _ownedCharacters.end() && owned->second == player->GetGUID();
+    }
+
+    bool ProcessQuestAreaTriggers(Actor& actor, Player*& player)
+    {
+        if (!QuestAreaTriggerPlayerReady(actor, player))
+        {
+            actor.questAreaTriggers.Reset();
+            return player != nullptr;
+        }
+        ObjectGuid actorGuid = player->GetGUID();
+        uint32 map = player->GetMapId();
+        uint32 instance = player->GetInstanceId();
+        if (!actor.questAreaTriggers.BeginSample(EmoteMilliseconds(), map, instance))
+            return true;
+        // Copy IDs, not ObjectMgr iterators or pointers, across script callbacks.
+        std::vector<std::pair<uint32, uint32>> candidates;
+        for (auto const& relation : sObjectMgr->GetQuestAreaTriggerStore())
+            candidates.emplace_back(relation.first, relation.second);
+        std::set<uint32> observed;
+        for (auto const& [triggerId, expectedQuest] : candidates)
+        {
+            observed.insert(triggerId);
+            uint32 questId = sObjectMgr->GetQuestForAreaTrigger(triggerId);
+            AreaTrigger const* area = sObjectMgr->GetAreaTrigger(triggerId);
+            Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
+            auto const& statuses = player->getQuestStatusMap();
+            auto status = statuses.find(questId);
+            QuestAreaTriggerFacts facts;
+            facts.ownedReady = QuestAreaTriggerPlayerReady(actor, player);
+            facts.triggerKnown = area != nullptr;
+            facts.linkedQuestKnown = quest && questId && questId == expectedQuest;
+            facts.questStatusKnown = status != statuses.end();
+            facts.questIncomplete = player->GetQuestStatus(questId) == QUEST_STATUS_INCOMPLETE;
+            facts.explorationRequired = quest && quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_EXPLORATION_OR_EVENT);
+            facts.explorationRecorded = status != statuses.end() && status->second.Explored;
+            bool eligible = QuestAreaTriggerEligible(facts);
+            bool inside = eligible && player->IsInAreaTriggerRadius(area);
+            if (!actor.questAreaTriggers.Observe(triggerId, questId, eligible, inside))
+                continue;
+            // This replaces the client's proximity notification only. The normal
+            // handler rechecks map/geometry, scripts and held quest state; it owns credit.
+            WorldPacket packet(CMSG_AREATRIGGER, 4);
+            packet << triggerId;
+            actor.session->HandleAreaTriggerOpcode(packet);
+            player = actor.session->GetPlayer();
+            if (!QuestAreaTriggerPlayerReady(actor, player) || player->GetGUID() != actorGuid
+                || player->GetMapId() != map || player->GetInstanceId() != instance)
+            {
+                actor.questAreaTriggers.Reset();
+                return false;
+            }
+        }
+        actor.questAreaTriggers.Retain(observed);
+        return true;
+    }
+
     void Update()
     {
         // World::Update calls this after MapMgr::Update has joined its workers.
         PruneQuestLootGenerations();
         ProcessQuestLootQueries();
-        for (auto const& [name, actor] : _actors)
+        // Normal handlers/scripts may detach actors; retain stable owners and iteration.
+        auto const actors = _actors;
+        for (auto const& [name, actor] : actors)
         {
+            auto registered = [this, &name, &actor]()
+            {
+                auto current = _actors.find(name);
+                return current != _actors.end() && current->second == actor;
+            };
+            if (!registered())
+                continue;
             actor->session->ProcessQueryCallbacks();
+            if (!registered())
+                continue;
             if (actor->phase == "loading" && std::chrono::steady_clock::now() > actor->loginDeadline)
             {
                 // The eventual callback checks this flag before loading a Player.
@@ -2353,6 +2437,8 @@ public:
             if (player->IsBeingTeleportedFar())
             {
                 actor->session->HandleMoveWorldportAck();
+                if (!registered())
+                    continue;
                 player = actor->session->GetPlayer();
                 if (!player)
                     continue;
@@ -2362,12 +2448,16 @@ public:
                 WorldPacket packet(MSG_MOVE_TELEPORT_ACK, 20);
                 packet << player->GetPackGUID() << uint32(0) << uint32(0);
                 actor->session->HandleMoveTeleportAck(packet);
+                if (!registered())
+                    continue;
                 player = actor->session->GetPlayer();
                 if (!player)
                     continue;
             }
             if (actor->phase == "ready")
             {
+                if (!ProcessQuestAreaTriggers(*actor, player))
+                    continue;
                 ProcessResurrectionResponse(*actor, player);
                 RefreshResurrectionOffer(player);
                 RefreshQuestLifecycleBaseline(player);
@@ -3639,6 +3729,28 @@ public:
             {"turn_in_quest_ids", std::move(turnIns)}};
     }
 
+    Json::object QuestCompletionFacts(Player* player, uint32 questId)
+    {
+        Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
+        bool inLog = player->FindQuestSlot(questId) < MAX_QUEST_LOG_SIZE;
+        Json::value required = nullptr;
+        Json::value completed = nullptr;
+        Json::value canComplete = nullptr;
+        if (quest)
+        {
+            bool needsExploration = quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_EXPLORATION_OR_EVENT);
+            required = needsExploration;
+            auto const& statuses = player->getQuestStatusMap();
+            auto found = statuses.find(questId);
+            if (needsExploration && found != statuses.end())
+                completed = found->second.Explored;
+            canComplete = player->GetQuestStatus(questId) == QUEST_STATUS_COMPLETE
+                || player->CanCompleteQuest(questId);
+        }
+        return {{"in_log", inLog}, {"can_complete", canComplete},
+            {"exploration_or_event", Json::object{{"required", required}, {"completed", completed}}}};
+    }
+
     Json::value QuestDialogSnapshot(Player* player)
     {
         auto frame = CurrentQuestFrame(player->GetSession(), true);
@@ -3654,6 +3766,10 @@ public:
         result["revision"] = frame->revision;
         result["quest_status"] = uint32(player->GetQuestStatus(frame->quest));
         result["quest_status_name"] = QuestStatusName(player->GetQuestStatus(frame->quest));
+        for (auto const& field : QuestCompletionFacts(player, frame->quest))
+            // The dialog's can_complete is the actual packet phase flag, not the log's readiness.
+            if (field.key() != "can_complete" || !result.contains("can_complete"))
+                result[field.key()] = field.value();
         for (char const* key : {"choice_rewards", "fixed_rewards"})
         {
             Json::array enriched;
@@ -3701,6 +3817,17 @@ public:
             row["quest_status_name"] = QuestStatusName(player->GetQuestStatus(quest));
             row["relation"] = start ? (turnIn ? "both" : "start") : (turnIn ? "turn_in" : "none");
             row["available"] = available;
+            Json::object completion = QuestCompletionFacts(player, quest);
+            for (auto const& field : completion)
+                row[field.key()] = field.value();
+            Quest const* info = sObjectMgr->GetQuestTemplate(quest);
+            bool inLog = completion.at("in_log").as_bool();
+            bool ready = completion.at("can_complete").is_bool()
+                && completion.at("can_complete").as_bool();
+            row["can_accept"] = available && start && info && !inLog && !player->IsActiveQuest(quest)
+                && player->CanTakeQuest(info, false) && player->CanAddQuest(info, false);
+            // Readiness to open this involved source's normal turn-in dialog, not a reward guarantee.
+            row["can_turn_in"] = available && turnIn && info && inLog && ready;
             result.emplace_back(std::move(row));
         }
         return result;
@@ -6539,6 +6666,8 @@ private:
                 {"objectives", std::move(objectives)},
                 {"item_objectives", std::move(itemObjectives)}, {"details", quest ? quest->GetDetails() : ""},
                 {"objective_text", quest ? quest->GetObjectives() : ""}});
+            for (auto const& field : QuestCompletionFacts(player, id))
+                quests.back().as_object()[field.key()] = field.value();
         }
         result["quests"] = std::move(quests);
         Json::array inventory;
@@ -7067,6 +7196,11 @@ private:
         if ((type == "query_quest" && !starting && !involved) || (type == "accept_quest" && !starting)
             || (type != "query_quest" && type != "accept_quest" && !involved))
             return Error(request, "questgiver_mismatch", "The current questgiver does not offer this quest operation");
+        bool beforeActive = player->IsActiveQuest(questId);
+        bool beforeInLog = player->FindQuestSlot(questId) < MAX_QUEST_LOG_SIZE;
+        if (type == "accept_quest" && (beforeActive || beforeInLog))
+            return Error(request, "quest_already_accepted",
+                "This quest is already active; no second acceptance was sent");
         auto dialog = CurrentQuestFrame(actor.session.get(), true);
         bool matching = dialog && dialog->source == source->GetGUID() && dialog->quest == questId
             && QuestFrameAvailable(player, *dialog);
@@ -7103,11 +7237,6 @@ private:
         }
         uint32 beforeMoney = player->GetMoney();
         uint32 beforeStatus = uint32(player->GetQuestStatus(questId));
-        bool beforeActive = player->IsActiveQuest(questId);
-        bool beforeInLog = player->FindQuestSlot(questId) < MAX_QUEST_LOG_SIZE;
-        if (type == "accept_quest" && (beforeActive || beforeInLog))
-            return Error(request, "quest_already_accepted",
-                "This quest is already active; no second acceptance was sent");
         std::map<uint32, uint32> beforeItems;
         if (type == "reward_quest")
         {

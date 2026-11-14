@@ -844,6 +844,8 @@ public:
 
     [[nodiscard]] QuestMap const& GetQuestTemplates() const { return _questTemplates; }
 
+    [[nodiscard]] auto const& GetQuestAreaTriggerStore() const { return _questAreaTriggerStore; }
+
     [[nodiscard]] uint32 GetQuestForAreaTrigger(uint32 Trigger_ID) const
     {
         QuestAreaTriggerContainer::const_iterator itr = _questAreaTriggerStore.find(Trigger_ID);
