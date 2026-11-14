@@ -168,5 +168,23 @@
     "LiveDetailedInventoryAndPaginationPlaytestPending": true
   },
   "VesperVoiceVersion": "0.1.2",
-  "VesperVoicePartyLeaderLabelHidden": true
+  "VesperVoicePartyLeaderLabelHidden": true,
+  "LastVesperEquipmentReviewUpdateUTC": "2026-11-14T20:50:08.230224+00:00",
+  "PresenceEquipmentReviewCommit": "1554641a3882742cffeddd0d4ee21bd7f6a1910a",
+  "VesperEquipmentReview": {
+    "QuietCandidateCurrentComparisons": true,
+    "DisplayPositiveBaseOpportunitiesFirst": true,
+    "LatestHumanNameFocus": true,
+    "WholeLeanCardBudgetFallback": true,
+    "PriorityLootPaladinRoleAdvisory": true,
+    "EquipErrorsAndRelatedTwoHandedContext": true,
+    "ExplicitRolesPreserved": true,
+    "AutomaticEquippingOrVotingAdded": false,
+    "FullControllerChecks": 3678,
+    "FinalFocusedChecks": 212,
+    "LivePantsComparisonVerified": true,
+    "LivePassVoteVerified": true,
+    "LiveAutonomousEquipPlaytestPending": true,
+    "ModelsSettingsAndWorldProcessesPreserved": true
+  }
 }

@@ -854,6 +854,38 @@ November 2 play, with a normal 99-copper fare. New-point discovery, cross-map
 flights and consistent future travel still need checks. Hearthstones, inn
 binding and mount management are separate work.
 
+### Equipment review — installed November 14
+
+During quiet reviews, the body can see up to two carried-item comparisons with the currently worn
+item, exact equip/inspect actions, observed armor/stats and native eligibility. Useful positive base
+comparisons come before old legal gear, including with low bag space or an open service page.
+A name in the latest human message or a matching completed inspection can focus a specific item.
+Older human wording does not keep an obsolete item at the front after a newer instruction.
+
+Equal/worse old items do not appear as routine quiet opportunities. Other legal choices remain
+available through inspection and explicit requests. This is display focus, not automatic equipping
+or a total gear score. Bonuses that the bridge has not resolved stay unknown; color alone is not
+an upgrade. An explicit different role overrides the Paladin damage/support default.
+
+If the detailed card will not fit the body context budget, one smaller complete comparison can
+retain names, identities, stats/labels, base deltas, unknown modifiers and exact actions. It marks
+omitted details and keeps inspection available. Recovery, combat, trade, active quest work and
+loot deadlines retain priority. Extreme context load can still omit optional gear explicitly.
+Equip/inspect preserves an active adventure intention; the model chooses whether to use it.
+
+The dedicated Need/Greed/Pass prompt now also receives Paladin gear advice, native equip errors
+and a verified two-handed main hand when relevant to off-hand loot. Normal Group Loot can offer
+Need on an unusable item: permission to roll is separate from whether it suits the character.
+A shield cannot be equipped with a two-handed weapon; changing to a one-handed setup is a separate
+choice. Vesper was wearing Farstrider Sword, with both held shields reporting that exact conflict.
+
+The initial update passed 3,678 isolated controller checks. Final focused context/body/quest/roll
+regressions passed 212 checks. A real body request showed Grizzly Pants of Shadow Wrath versus
+Shoddy Chain Pants (+23 base armor) and the exact equip action; actual autonomous equipping remains
+a separate playtest. A fresh server receipt also confirmed Pass on Pattern: Green Woolen Bag
+(item 4292); it recorded a vote, not an item award. Models/settings were preserved and Qwen resumed
+without restarting the game server. No manual equip, loot-vote or provider call was made for verification.
+
 ## Giving Vesper gear through trade
 
 Updated November 1, 2026. With Presence running and unpaused, initiate WoW's normal

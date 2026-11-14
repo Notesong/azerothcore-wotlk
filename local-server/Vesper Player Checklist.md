@@ -263,6 +263,21 @@ Also: we should absolutely teach me to equip the damned bag before I become the 
 
 ## 6. Gear comparison and equipment — mechanics installed; needs playtest
 
+- [x] Restore bounded candidate/current-item gear facts and exact equip/inspect actions in quiet body
+  reviews. Positive base opportunities survive old bag prefixes, low free space and service-page views;
+  latest human naming can deliberately focus another item. Equal/downgrade boots do not create routine swaps.
+- [x] Keep a whole smaller comparison when its detailed card would otherwise be omitted; preserve
+  complete displayed stats/labels, identities, native permissions and unknown bonuses. Critical tasks
+  retain priority and oversized optional information remains explicitly omitted.
+- [x] Deliver the Paladin damage/support advisory to actual priority loot-roll requests; explicit roles
+  prevail. Include equip-error facts and a verified two-handed main hand for off-hand comparisons.
+  Fresh native receipt confirmed Pass on Pattern: Green Woolen Bag (4292), without an operator vote.
+- [x] Verify a real body request contains Grizzly Pants of Shadow Wrath versus worn Shoddy Chain Pants,
+  +23 base armor and exact equip action. Initial full suite: 3,678 checks; final focused regressions: 212.
+- [ ] Verify the model autonomously equips a suitable carried upgrade, then confirm the changed worn
+  slot/receipt and useful continuation. Receiving a comparison or rolling Need does not prove equipping.
+
+
 - [x] Inspect carried/equipped items, eligibility, exposed stats and weapon information; equip or unequip through normal handlers.
 - [x] Paladin leveling guidance considers useful weapon upgrades, Strength, survival and mana rather than rarity alone. Unresolved modifiers remain unknown.
 - [x] Local context links carried eligible items to exact observed destination slots and current equipment, without automatic rarity scoring. Verified autonomous equipping of the Green Chain Gauntlets, Vest and Boots, and Shoddy Chain Bracers.
