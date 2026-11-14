@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <limits>
 #include <map>
+#include <optional>
 #include <set>
 
 namespace Presence
@@ -24,6 +25,24 @@ inline bool QuestAreaTriggerEligible(QuestAreaTriggerFacts const& facts)
 {
     return facts.ownedReady && facts.triggerKnown && facts.linkedQuestKnown && facts.questStatusKnown
         && facts.questIncomplete && facts.explorationRequired && !facts.explorationRecorded;
+}
+
+inline std::optional<bool> QuestAcceptMenuEligibility(bool basicEligible, bool freeLogSlot, bool sourceItem)
+{
+    if (!basicEligible || !freeLogSlot)
+        return false;
+    // Normal CanAddQuest can emit inventory errors even with msg=false.
+    // Storage eligibility stays unknown until the actual acceptance attempt.
+    if (sourceItem)
+        return std::nullopt;
+    return true;
+}
+
+inline bool QuestTurnInDialogReady(bool accessible, bool involved, bool templateKnown,
+    bool completionReady, bool held, bool unheldAutoCompleteVisible)
+{
+    return accessible && involved && templateKnown && completionReady
+        && (held || unheldAutoCompleteVisible);
 }
 
 class QuestAreaTriggerEpisodes

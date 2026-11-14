@@ -3824,10 +3824,17 @@ public:
             bool inLog = completion.at("in_log").as_bool();
             bool ready = completion.at("can_complete").is_bool()
                 && completion.at("can_complete").as_bool();
-            row["can_accept"] = available && start && info && !inLog && !player->IsActiveQuest(quest)
-                && player->CanTakeQuest(info, false) && player->CanAddQuest(info, false);
+            auto canAccept = QuestAcceptMenuEligibility(
+                available && start && info && !inLog && !player->IsActiveQuest(quest)
+                    && player->CanTakeQuest(info, false),
+                player->FindQuestSlot(0) < MAX_QUEST_LOG_SIZE, info && info->GetSrcItemId());
+            row["can_accept"] = canAccept ? Json::value(*canAccept) : Json::value(nullptr);
+            bool unheldAutoCompleteVisible = info && !inLog
+                && (info->IsAutoComplete() || !info->GetQuestMethod()) && player->CanSeeStartQuest(info);
             // Readiness to open this involved source's normal turn-in dialog, not a reward guarantee.
-            row["can_turn_in"] = available && turnIn && info && inLog && ready;
+            // Method-0/auto-complete quests can legitimately open without entering the quest log.
+            row["can_turn_in"] = QuestTurnInDialogReady(available, turnIn, info != nullptr,
+                ready, inLog, unheldAutoCompleteVisible);
             result.emplace_back(std::move(row));
         }
         return result;

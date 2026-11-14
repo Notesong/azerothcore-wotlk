@@ -39,6 +39,36 @@ int main()
     Check(!QuestAreaTriggerEligible(facts), "already recorded investigation never sends another notification");
     Check(!QuestAreaTriggerEligible({}), "unknown facts are not evidence of eligibility");
 
+    Check(QuestAcceptMenuEligibility(true, true, false) == true,
+        "eligible unheld ordinary offer with space has a positive accept hint");
+    Check(QuestAcceptMenuEligibility(false, true, false) == false,
+        "stale/held/not-starting/basic-ineligible offer has a negative accept hint");
+    Check(QuestAcceptMenuEligibility(true, false, false) == false,
+        "full quest log is a known acceptance blocker");
+    Check(!QuestAcceptMenuEligibility(true, true, true).has_value(),
+        "a source item leaves untested storage eligibility unknown without invoking CanAddQuest");
+    Check(QuestAcceptMenuEligibility(false, true, true) == false,
+        "a known held/basic blocker remains false even for a source-item quest");
+    Check(QuestAcceptMenuEligibility(true, false, true) == false,
+        "a known full log remains false without testing source-item storage");
+
+    Check(QuestTurnInDialogReady(true, true, true, true, true, false),
+        "held completed ordinary quest may open its turn-in dialog");
+    Check(QuestTurnInDialogReady(true, true, true, true, false, true),
+        "visible unheld auto-complete/method-zero quest may open its normal dialog");
+    Check(!QuestTurnInDialogReady(true, true, true, true, false, false),
+        "unheld ordinary quest is not a turn-in-ready offer");
+    Check(!QuestTurnInDialogReady(false, true, true, true, false, true),
+        "auto-complete does not revive a stale or inaccessible menu");
+    Check(!QuestTurnInDialogReady(true, false, true, true, false, true),
+        "auto-complete does not turn a starting-only NPC into an involved source");
+    Check(!QuestTurnInDialogReady(true, true, false, true, false, true),
+        "a missing template never has a turn-in-ready fact");
+    Check(!QuestTurnInDialogReady(true, true, true, false, true, false),
+        "held unfinished exploration stays incomplete despite filled kill counters");
+    Check(!QuestTurnInDialogReady(true, true, true, false, false, true),
+        "unheld repeatable/auto-complete still needs observed completion readiness");
+
     QuestAreaTriggerEpisodes episodes;
     Check(episodes.BeginSample(1000, 530, 0), "first observation is sampled");
     Check(!episodes.BeginSample(1499, 530, 0), "heartbeat noise is bounded to 500ms");
