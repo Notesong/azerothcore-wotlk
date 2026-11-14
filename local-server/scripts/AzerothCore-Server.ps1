@@ -24,9 +24,10 @@ $WorldConfig = Join-Path $ServerDirectory 'configs\worldserver.conf'
 function Start-IndependentProcess([string]$Executable, [string]$Arguments, [string]$Directory) {
     Assert-Files @($Executable)
     # WMI creates the process outside the calling application's process tree.
-    # BREAKAWAY also avoids the WMI provider's quota job; DETACHED avoids console ownership.
+    # BREAKAWAY avoids the WMI provider's quota job. A hidden private console supplies
+    # valid standard I/O handles without tying the server to ChatGPT's console.
     $startup = New-CimInstance -ClassName Win32_ProcessStartup -Namespace root/cimv2 -ClientOnly -Property @{
-        CreateFlags = [uint32]0x01000008
+        CreateFlags = [uint32]0x01000010
         ShowWindow = [uint16]0
     }
     $commandLine = '"' + $Executable + '" ' + $Arguments
