@@ -2,8 +2,8 @@
   "InstalledFor": "Solo play with Playerbots and AutoBalance",
   "Root": "C:\\Games\\AzerothCore",
   "CoreRepository": "https://github.com/mod-playerbots/azerothcore-wotlk.git",
-  "CoreBranch": "update/vesper-2026-11-13",
-  "CoreCommit": "99f67ae32b46a1e614dc8bd0f618c7b6c3c2a5cd",
+  "CoreBranch": "fix/vesper-quest-exploration-2026-11-13",
+  "CoreCommit": "79c2c3759f7604237ece38e4431eb829cef8fd4c",
   "PlayerbotsCommit": "ecc4a537a3b43056e412fae63fb4a4271849b472",
   "AutoBalanceCommit": "1d707cb61a0962ab01e4123681e2d3b66cc558a2",
   "Configuration": "RelWithDebInfo x64",
@@ -84,5 +84,13 @@
   },
   "LastVesperChestLOSUpdateUTC": "2026-10-31T23:26:31.380025+00:00",
   "PresenceChestLOSCommit": "a276ea80607420d93dbb9768b057a9892a8a72f5",
-  "BuildDirectory": "C:\\Games\\AzerothCore\\build-upstream-2026-11-13"
+  "BuildDirectory": "C:\\Games\\AzerothCore\\build-upstream-2026-11-13",
+  "LastVesperQuestExplorationUpdateUTC": "2026-11-14T03:35:06.133742+00:00",
+  "PresenceQuestExplorationCommit": "e83cab379966de3210a9e8efef9c5017090e57f6",
+  "VesperQuestExploration": {
+    "NormalQuestLinkedAreaEntryNotifications": true,
+    "ExplorationAndReadinessFacts": true,
+    "DirectCreditGrants": false,
+    "AreaEntryAndTurnInPlaytestPending": true
+  }
 }

@@ -1,6 +1,6 @@
 # Vesper player checklist
 
-Status checked: **November 2, 2026**. This is the development and playtest list for Vesper's
+Status checked: **November 13, 2026**. This is the development and playtest list for Vesper's
 Presence-controlled Blood Elf Paladin.
 
 **Expose grounded facts and exact legal actions; let Vesper's model choose.** The controller should execute chosen persistent intentions, notice meaningful changes, invalidate stale claims, and keep latency and token use reasonable. Available mechanics are not proof of good autonomous play. Preserve his agency while enforcing the standing Moon protection rule.
@@ -71,6 +71,18 @@ models selected at those times; behavior still needs playtesting.
   replays without executing game actions. Direct MCP reward of quest 9254 and Qwen's prepatch acceptance of
   quest 8487 do not establish autonomous turn-in with the new guide.
 - [ ] Playtest autonomous NPC acceptance and reward claiming under Moon without reopening an earlier dialog phase.
+
+- [x] Expose explicit quest-log membership, normal completion readiness and required/recorded exploration
+  or event credit. Keep current menu availability separate from acceptance and turn-in eligibility;
+  unknown starter-item storage remains unknown until normal acceptance. An already-held quest is not a new offer.
+- [x] Notify the normal quest area-trigger handler for an eligible bridge-owned headless character physically
+  inside a supported quest-linked area. Normal geometry, quest and script checks still own credit;
+  no forced completion or hardcoded quest grant was added.
+- [x] November 13 update passed 47 native policy checks and 402 focused Presence checks and was built,
+  installed and restarted. Fresh quest 9160 facts correctly showed 12/12 spies, investigation
+  `required: true, completed: false` and `can_complete: false`; this verifies diagnosis, not earned credit.
+- [ ] Playtest actual An'daroth area entry, observe investigation credit/readiness, then finish the normal
+  dialog and verify a real reward receipt. All kill/item counters being full is not sufficient proof.
 
 - [x] Query an observed offer, accept an eligible quest, recognize explicit quest status/readiness, and open the correct observed NPC's normal turn-in dialog.
 - [x] November 1 direct MCP acceptance of Swift Discipline (9066) at Instructor Antheol:

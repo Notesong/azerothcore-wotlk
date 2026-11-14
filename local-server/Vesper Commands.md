@@ -484,6 +484,33 @@ WoW slash commands. Normal quest handlers still check eligibility, objectives,
 required items, money and inventory capacity. Querying a quest can trigger the
 game's ordinary auto-accept behavior, so it is not a read-only MCP operation.
 
+### Investigation and event objectives
+
+Full kill/item counters do not always mean a quest is ready. **Investigate
+An'daroth (9160)** needs the camp investigation as well as 12 Sentinel Spies.
+
+The quest log now reports `in_log`, `can_complete` and
+`exploration_or_event: {required, completed}`. When exploration/event credit is
+required but `completed` is false, Vesper still needs that objective; repeatedly
+accepting the held quest or opening the reward dialog will not supply it.
+A `null` value means unknown or not applicable, not success.
+
+Installed November 13: for supported quest-linked area triggers, the headless
+bridge sends the normal client entry notification when Vesper is actually inside
+the area. Normal map, geometry, quest and script checks decide whether he earns
+credit. This adds no quest-completion command and does not replace arbitrary
+scripted event mechanics.
+
+A menu's `available` means that its source/menu is currently accessible.
+`can_accept` is separate eligibility; it can be unknown when a granted starter
+item still needs a storage check. `can_turn_in` means the normal turn-in dialog
+can be opened, not that a reward has been claimed. Continue through the current
+dialog phase and verify the actual reward receipt.
+
+The fresh An'daroth check showed 12/12 spies but missing investigation credit,
+with `can_complete: false`. Real area-entry credit and the subsequent hand-in
+remain to be playtested.
+
 ### NPC quest acceptance
 
 For a new NPC quest, `interact` opens a fresh menu, `quest_query` reads the exact

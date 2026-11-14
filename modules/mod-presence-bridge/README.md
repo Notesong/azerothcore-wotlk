@@ -348,6 +348,40 @@ units/objects expose their normal quest status and related IDs from Vesper's own
 quest log; the bridge does not discover questgivers elsewhere in the world.
 Logged objectives include their known creature/game-object entry, type and text.
 
+Quest-log and menu facts expose `in_log`, nullable `can_complete` and
+`exploration_or_event: {required, completed}`. Log/menu `can_complete` is true
+when the stored status is COMPLETE or the normal completion check currently
+succeeds; it is not a reward guarantee. A required exploration/event objective
+reports its actual stored completion flag. Non-required completion is `null`;
+missing templates/status stay unknown rather than inventing credit. A dialog's
+existing packet `can_complete` flag retains its phase-specific meaning.
+
+Menu `available` describes the accessible menu, while `can_accept` and
+`can_turn_in` describe separate normal eligibility. Acceptance is unknown
+(`null`) when an otherwise eligible quest grants a starter item whose storage
+must be checked during the actual accept handler. Observation does not call the
+error-emitting inventory eligibility check. `can_turn_in` means readiness to
+open this involved source's normal turn-in dialog, including eligible method-0
+or auto-complete cases, not permission to skip later requirements or claim a reward.
+
+### Headless quest area entry
+
+For eligible incomplete quests with an unrecorded exploration/event objective,
+the bridge samples native quest-linked area triggers at a nominal 500 ms interval.
+An owned, ready, alive headless character actually inside the core's trigger
+geometry sends one ordinary `CMSG_AREATRIGGER` notification per entry episode.
+The normal handler rechecks map/geometry, held quest state and scripts and owns
+all resulting credit. A script-handled or declined notification is not retried
+unchanged while the character remains inside. Flight, teleport, transport,
+vehicle and detached/not-ready contexts do not dispatch these notifications.
+
+This replaces missing client proximity notifications only. It does not expose
+a quest-credit action, invent routes or complete arbitrary scripted event
+objectives. Kill/item totals alone cannot establish overall quest readiness.
+The November 13 installed update passed 47 native policy and 402 focused backend
+checks. A fresh quest 9160 observation correctly retained missing investigation
+credit; actual area-entry credit and reward remain to be verified in play.
+
 `bag_capacity` reports the backpack and all four equipped bag positions, including
 empty bag slots, with total/used/free space. `general_free_slots` excludes specialty
 bags, whose free slots cannot hold arbitrary rewards. Item facts identify bags,
