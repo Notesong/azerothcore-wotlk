@@ -35,6 +35,7 @@
 #include "PathGenerator.h"
 #include "Player.h"
 #include "PlayerScript.h"
+#include "PresenceBagCommand.h"
 #include "PresenceCommercePolicy.h"
 #include "PresenceEmotePolicy.h"
 #include "PresenceEventJournal.h"
@@ -1356,6 +1357,16 @@ struct QuestAbandonCommand
     std::chrono::steady_clock::time_point received;
 };
 
+struct BagReportCommand
+{
+    ObjectGuid sender;
+    ObjectGuid group;
+    ObjectGuid character;
+    std::string name;
+    BagReportInput input;
+    std::chrono::steady_clock::time_point received;
+};
+
 struct QuestLootQuery
 {
     ObjectGuid requester;
@@ -2461,6 +2472,7 @@ public:
                 ProcessResurrectionResponse(*actor, player);
                 RefreshResurrectionOffer(player);
                 RefreshQuestLifecycleBaseline(player);
+                ProcessBagReportCommands(*actor, player);
                 ProcessTaxi(*actor, player);
                 if (player->IsInFlight() || player->HasUnitFlag(UNIT_FLAG_TAXI_FLIGHT))
                 {
@@ -4495,6 +4507,7 @@ public:
             case SMSG_GM_MESSAGECHAT:
                 event = ChatEvent(packet);
                 CaptureQuestAbandonCommand(session, event);
+                CaptureBagReportCommand(session, event);
                 CaptureProtectionClear(session, event);
                 break;
             case MSG_RAID_TARGET_UPDATE:
@@ -5628,6 +5641,8 @@ private:
         _questShares.erase(session);
         _questAbandons.erase(session);
         _lastQuestAbandon.erase(session);
+        _bagReports.erase(session);
+        _lastBagReport.erase(session);
         _markerChanges.erase(session);
         _vendorMenus.erase(session);
         _trainerMenus.erase(session);
@@ -6108,6 +6123,195 @@ private:
         if (type == "trade_accept")
             result["trade_receipt"] = std::move(receipt);
         return Response(request, true, std::move(result));
+    }
+
+    void CaptureBagReportCommand(WorldSession* session, Json::object& event)
+    {
+        if (Text(event, "type") != "chat" || event.if_contains("decode_error"))
+            return;
+        uint32 chatType = Unsigned(event, "chat_type", MAX_CHAT_MSG_TYPE);
+        if (chatType != CHAT_MSG_PARTY && chatType != CHAT_MSG_PARTY_LEADER)
+            return;
+        Player* player = session->GetPlayer();
+        if (!player)
+            return;
+        BagReportInput input = ParseBagReportCommand(Text(event, "text"), player->GetName());
+        if (!input.addressed)
+            return;
+        std::string senderText = Text(event, "sender_guid");
+        uint64 senderRaw = 0;
+        auto [end, error] = std::from_chars(senderText.data(), senderText.data() + senderText.size(), senderRaw);
+        if (error != std::errc() || end != senderText.data() + senderText.size() || !senderRaw)
+            return;
+        ObjectGuid sender(senderRaw);
+        if (sender == player->GetGUID())
+            return;
+        event["type"] = "bag_report_command";
+        event["page"] = input.page;
+        event["filter"] = input.questOnly ? "quest" : "all";
+        Group* group = player->GetGroup();
+        Player* issuer = ObjectAccessor::FindPlayer(sender);
+        if (!group || !issuer || !issuer->IsInWorld() || issuer->GetGroup() != group || !group->IsLeader(sender))
+        {
+            event["status"] = "denied";
+            event["reason"] = "not_party_leader";
+            return;
+        }
+        auto now = std::chrono::steady_clock::now();
+        std::lock_guard<std::mutex> lock(_eventMutex);
+        if (!_ownedSessions.contains(session))
+            return;
+        auto previous = _lastBagReport.find(session);
+        if (previous != _lastBagReport.end() && now - previous->second < std::chrono::seconds(2))
+        {
+            event["status"] = "rate_limited";
+            return;
+        }
+        auto& pending = _bagReports[session];
+        if (!pending.empty())
+        {
+            event["status"] = "queue_full";
+            return;
+        }
+        _lastBagReport[session] = now;
+        pending.push_back({sender, group->GetGUID(), player->GetGUID(), player->GetName(), input, now});
+        event["status"] = "queued";
+    }
+
+    std::vector<BagReportItem> CarriedBagReportItems(Player* player)
+    {
+        // Held quest templates retain completed item objectives; HasQuestForItem alone can hide 8/8 items.
+        std::set<uint32> heldQuestItems;
+        for (uint16 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
+            if (uint32 questId = player->GetQuestSlotQuestId(slot))
+                if (Quest const* quest = sObjectMgr->GetQuestTemplate(questId))
+                {
+                    for (uint32 itemId : quest->RequiredItemId)
+                        if (itemId)
+                            heldQuestItems.insert(itemId);
+                    if (quest->GetSrcItemId())
+                        heldQuestItems.insert(quest->GetSrcItemId());
+                }
+        std::vector<BagReportItem> items;
+        auto add = [&](Item* item, uint32 bag, uint32 slot)
+        {
+            if (!item)
+                return;
+            BagReportItem row;
+            row.id = item->GetEntry();
+            row.count = item->GetCount();
+            row.bag = bag;
+            row.slot = slot;
+            row.property = item->GetItemRandomPropertyId();
+            row.suffix = item->GetItemSuffixFactor();
+            row.enchantment = item->GetEnchantmentId(PERM_ENCHANTMENT_SLOT);
+            row.level = player->GetLevel();
+            for (std::size_t index = 0; index < MAX_GEM_SOCKETS && index < row.gemEnchantments.size(); ++index)
+                row.gemEnchantments[index] = item->GetEnchantmentId(
+                    EnchantmentSlot(SOCK_ENCHANTMENT_SLOT + uint8(index)));
+            ItemTemplate const* info = item->GetTemplate();
+            row.questItem = BagReportQuestItem(info && info->Class == ITEM_CLASS_QUEST,
+                info && info->StartQuest != 0, heldQuestItems.contains(row.id));
+            if (info)
+            {
+                row.name = info->Name1;
+                if (info->Quality < MAX_ITEM_QUALITY)
+                {
+                    row.color = ItemQualityColors[info->Quality];
+                    row.linkAvailable = true;
+                }
+            }
+            char const* suffix = nullptr;
+            if (row.property > 0)
+            {
+                if (ItemRandomPropertiesEntry const* property =
+                    sItemRandomPropertiesStore.LookupEntry(uint32(row.property)))
+                    suffix = property->Name[0];
+            }
+            else if (row.property < 0)
+                if (ItemRandomSuffixEntry const* property =
+                    sItemRandomSuffixStore.LookupEntry(uint32(-int64(row.property))))
+                    suffix = property->Name[0];
+            if (suffix && *suffix)
+                row.name += " " + std::string(suffix);
+            else if (row.property)
+                row.linkAvailable = false;
+            items.push_back(std::move(row));
+        };
+        // Deliberately exclude equipment, equipped bag objects, bank and keyring.
+        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+            add(player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot), 0, slot - INVENTORY_SLOT_ITEM_START + 1);
+        for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
+            if (Bag* container = player->GetBagByPos(bag))
+                for (uint32 slot = 0; slot < std::min(container->GetBagSize(), uint32(MAX_BAG_SIZE)); ++slot)
+                    add(container->GetItemByPos(uint8(slot)), bag - INVENTORY_SLOT_BAG_START + 1, slot + 1);
+        return items;
+    }
+
+    void ProcessBagReportCommands(Actor& actor, Player* player)
+    {
+        std::deque<BagReportCommand> commands;
+        bool owned = false;
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            auto pending = _bagReports.find(actor.session.get());
+            if (pending == _bagReports.end())
+                return;
+            commands.swap(pending->second);
+            _bagReports.erase(pending);
+            owned = _ownedSessions.contains(actor.session.get());
+        }
+        for (BagReportCommand const& command : commands)
+        {
+            Player* sender = ObjectAccessor::FindPlayer(command.sender);
+            Group* group = player->GetGroup();
+            bool sameParty = group && group->GetGUID() == command.group && sender
+                && sender->IsInWorld() && sender->GetGroup() == group;
+            bool leader = sameParty && group->IsLeader(command.sender);
+            bool sameCharacter = player->GetGUID() == command.character && player->GetName() == command.name
+                && actor.session->IsHeadless() && player->IsInWorld();
+            bool fresh = std::chrono::steady_clock::now() - command.received <= std::chrono::seconds(30);
+            BagReportPage page;
+            std::string reason;
+            if (!BagReportAuthorized(owned, sameParty, leader, sameCharacter, fresh))
+            {
+                reason = !sameParty || !leader ? "not_current_party_leader" : !sameCharacter || !owned
+                    ? "character_changed_or_not_ready" : "command_expired";
+                page.lines.push_back(BagReportPrefix(player->GetName())
+                    + " That request is no longer valid; my current party leader can retry.");
+            }
+            else
+            {
+                Json::object capacity = BagCapacity(player);
+                page = FormatBagReportPage(CarriedBagReportItems(player),
+                    {uint32(Unsigned(capacity, "total_slots")), uint32(Unsigned(capacity, "used_slots")),
+                        uint32(Unsigned(capacity, "free_slots")), uint32(Unsigned(capacity, "general_free_slots"))},
+                    command.input, player->GetName());
+                reason = page.valid ? "reported" : !command.input.valid ? "usage" : "page_out_of_range";
+            }
+            uint32 submitted = 0;
+            for (std::string const& line : page.lines)
+            {
+                // A party change must never redirect the old party's inventory response to a new audience.
+                if (!sameParty || player->GetGroup() != group || sender->GetGroup() != group
+                    || !group->IsLeader(command.sender))
+                    break;
+                Language language = player->GetTeamId() == TEAM_ALLIANCE ? LANG_COMMON : LANG_ORCISH;
+                WorldPacket reply(CMSG_MESSAGECHAT, line.size() + 9);
+                reply << uint32(CHAT_MSG_PARTY) << uint32(language) << line;
+                actor.session->HandleMessagechatOpcode(reply);
+                ++submitted;
+            }
+            if (page.valid && submitted != page.lines.size())
+                reason = "party_changed_before_reply";
+            RecordEvent(actor.session.get(), {{"type", "bag_report_result"}, {"source", "server"},
+                {"sender_guid", std::to_string(command.sender.GetRawValue())},
+                {"filter", command.input.questOnly ? "quest" : "all"}, {"page", command.input.page},
+                {"total_pages", page.pages}, {"matching_stacks", page.matchingStacks},
+                {"listed_stacks", page.listedStacks},
+                {"status", page.valid && submitted == page.lines.size() ? "submitted" : "rejected"},
+                {"reason", reason}, {"reply_lines_submitted", submitted}});
+        }
     }
 
     void CaptureQuestAbandonCommand(WorldSession* session, Json::object& event)
@@ -8745,6 +8949,8 @@ private:
     std::map<WorldSession*, SharedQuestOffer> _questShares;
     std::map<WorldSession*, std::deque<QuestAbandonCommand>> _questAbandons;
     std::map<WorldSession*, std::pair<std::string, std::chrono::steady_clock::time_point>> _lastQuestAbandon;
+    std::map<WorldSession*, std::deque<BagReportCommand>> _bagReports;
+    std::map<WorldSession*, std::chrono::steady_clock::time_point> _lastBagReport;
     std::map<ObjectGuid, TameAttempt> _tameAttempts;
     std::map<ObjectGuid, ProtectionBinding> _protections;
     std::map<WorldSession*, std::deque<MarkerChange>> _markerChanges;
