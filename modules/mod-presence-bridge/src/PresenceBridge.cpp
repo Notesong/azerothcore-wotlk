@@ -50,6 +50,7 @@
 #include "PresenceProtectionPolicy.h"
 #include "PresencePickupPolicy.h"
 #include "PresenceTaxiPolicy.h"
+#include "PresenceTradePolicy.h"
 #include "QuestDef.h"
 #include "QuestPackets.h"
 #include "ScriptMgr.h"
@@ -1481,7 +1482,8 @@ public:
                         "gossip_select",
                         "spirit_healer_activate", "reclaim_corpse", "taxi_list", "taxi_start",
                         "resurrection_respond",
-                        "vendor_buyback", "trade_begin", "trade_accept", "trade_unaccept", "trade_cancel"}},
+                        "vendor_buyback", "trade_begin", "trade_accept", "trade_unaccept", "trade_cancel",
+                        "trade_offer_item", "trade_offer_money", "trade_clear_item"}},
                     {"loot", Json::object{{"target_types", Json::array{"creature_corpse", "gameobject_chest"}},
                         {"operation", "open_loot"}, {"async_opening", true}}},
                     {"loot_roll", Json::object{{"required", Json::array{"type", "roll_id", "choice"}},
@@ -5681,7 +5683,8 @@ private:
                 facts["trade_slot"] = slot;
                 facts["owner_guid"] = std::to_string(item->GetOwnerGUID().GetRawValue());
                 facts["wrapped"] = item->IsWrapped();
-                facts["tradeable_to_recipient"] = item->CanBeTraded(false, true) && !item->IsBindedNotWith(viewer);
+                facts["tradeable_to_recipient"] = item->CanBeTraded(false, true)
+                    && !item->IsBindedNotWith(data->GetTrader());
                 if (slot == TRADE_SLOT_NONTRADED)
                     service = std::move(facts);
                 else
@@ -5731,32 +5734,37 @@ private:
 
     Json::object TradeInventoryState(Player* player, Player* partner, Json::object const& approved)
     {
-        Json::array items;
-        auto offer = approved.if_contains("partner_offer");
-        auto rows = offer && offer->is_object() ? offer->as_object().if_contains("items") : nullptr;
-        if (rows && rows->is_array())
-            for (auto const& row : rows->as_array())
-            {
-                if (!row.is_object())
-                    continue;
-                auto const& item = row.as_object();
-                ObjectGuid guid(GuidNumber(item, "guid"));
-                uint32 entry = Unsigned(item, "item_id");
-                Item* ownItem = player->GetItemByGuid(guid);
-                Item* partnerItem = partner ? partner->GetItemByGuid(guid) : nullptr;
-                Json::object fact{{"source_guid", Text(item, "guid")}, {"item_id", entry},
-                    {"offered_count", Unsigned(item, "count")},
-                    {"self_guid_count", ownItem ? ownItem->GetCount() : 0},
-                    {"self_entry_count", player->GetItemCount(entry, false)}};
-                fact["partner_guid_count"] = partner
-                    ? Json::value(partnerItem ? partnerItem->GetCount() : 0) : Json::value(nullptr);
-                fact["partner_entry_count"] = partner
-                    ? Json::value(partner->GetItemCount(entry, false)) : Json::value(nullptr);
-                items.emplace_back(std::move(fact));
-            }
+        auto inventory = [player, partner, &approved](char const* side)
+        {
+            Json::array items;
+            auto offer = approved.if_contains(side);
+            auto rows = offer && offer->is_object() ? offer->as_object().if_contains("items") : nullptr;
+            if (rows && rows->is_array())
+                for (auto const& row : rows->as_array())
+                {
+                    if (!row.is_object())
+                        continue;
+                    auto const& item = row.as_object();
+                    ObjectGuid guid(GuidNumber(item, "guid"));
+                    uint32 entry = Unsigned(item, "item_id");
+                    Item* ownItem = player->GetItemByGuid(guid);
+                    Item* partnerItem = partner ? partner->GetItemByGuid(guid) : nullptr;
+                    Json::object fact{{"source_guid", Text(item, "guid")}, {"item_id", entry},
+                        {"offered_count", Unsigned(item, "count")},
+                        {"self_guid_count", ownItem ? ownItem->GetCount() : 0},
+                        {"self_entry_count", player->GetItemCount(entry, false)}};
+                    fact["partner_guid_count"] = partner
+                        ? Json::value(partnerItem ? partnerItem->GetCount() : 0) : Json::value(nullptr);
+                    fact["partner_entry_count"] = partner
+                        ? Json::value(partner->GetItemCount(entry, false)) : Json::value(nullptr);
+                    items.emplace_back(std::move(fact));
+                }
+            return items;
+        };
         return {{"self_money", player->GetMoney()},
             {"partner_money", partner ? Json::value(partner->GetMoney()) : Json::value(nullptr)},
-            {"items", std::move(items)}, {"timestamp", Timestamp()},
+            {"items", inventory("partner_offer")}, {"outgoing_items", inventory("self_offer")},
+            {"timestamp", Timestamp()},
             {"count_note", "Stacks may merge and lose their source GUID; entry totals include other copies."}};
     }
 
@@ -5930,46 +5938,113 @@ private:
             RecordEvent(session, std::move(event));
     }
 
-    std::string ReceiveOnlyTradeReason(Player* player, Player* partner, TradeData* mine, TradeData* theirs,
-        bool& receiveOnly, bool& canStore, uint32& inventoryResult, uint32& limited)
+    bool TradeableCarriedItem(Player* player, Player* partner, Item* item)
     {
-        receiveOnly = mine->GetMoney() == 0 && !mine->GetSpell() && !theirs->GetSpell()
-            && !mine->HasSpellCastItem() && !theirs->HasSpellCastItem()
-            && !theirs->GetItem(TRADE_SLOT_NONTRADED);
-        for (uint8 slot = 0; slot < TRADE_SLOT_COUNT; ++slot)
-            if (mine->GetItem(TradeSlots(slot)))
-                receiveOnly = false;
-        Item* incoming[TRADE_SLOT_TRADED_COUNT] = {};
-        bool hasOffer = theirs->GetMoney() > 0;
-        bool tradeable = true;
-        for (uint8 slot = 0; slot < TRADE_SLOT_TRADED_COUNT; ++slot)
-            if (Item* item = theirs->GetItem(TradeSlots(slot)))
-            {
-                incoming[slot] = item;
-                hasOffer = true;
-                tradeable = tradeable && item->CanBeTraded(false, true) && !item->IsBindedNotWith(player);
-            }
-        inventoryResult = uint32(player->CanStoreItems(incoming, TRADE_SLOT_TRADED_COUNT, &limited));
-        canStore = inventoryResult == EQUIP_ERR_OK;
-        if (!receiveOnly)
-            return "receive_only_no_outgoing_items_money_or_services";
+        return CarriedItem(player, item) && Player::IsInventoryPos(item->GetPos())
+            && !Player::IsEquipmentPos(item->GetPos()) && item->GetCount()
+            && item->CanBeTraded(false, true) && !item->IsBindedNotWith(partner);
+    }
+
+    std::string TradeModifyReason(Player* player, Player* partner, TradeData* mine, TradeData* theirs)
+    {
         if (!player->IsAlive() || !partner->IsAlive())
             return "trader_dead";
         if (!player->IsWithinDistInMap(partner, TRADE_DISTANCE, false))
             return "trader_out_of_range";
         if (player->GetSession()->IsLoggingOut() || partner->GetSession()->IsLoggingOut())
             return "trader_logging_out";
+        if (mine->IsInAcceptProcess() || theirs->IsInAcceptProcess())
+            return "trade_accept_in_progress";
+        return "";
+    }
+
+    std::string TradeAcceptReason(Player* player, Player* partner, TradeData* mine, TradeData* theirs,
+        bool& receiveOnly, bool& canStore, uint32& inventoryResult, uint32& limited)
+    {
+        bool service = mine->GetSpell() || theirs->GetSpell() || mine->HasSpellCastItem()
+            || theirs->HasSpellCastItem() || mine->GetItem(TRADE_SLOT_NONTRADED)
+            || theirs->GetItem(TRADE_SLOT_NONTRADED);
+        receiveOnly = !mine->GetMoney() && !service;
+        Item* incoming[TRADE_SLOT_TRADED_COUNT] = {};
+        bool outgoingItems = false;
+        bool hasOffer = theirs->GetMoney() || mine->GetMoney();
+        bool incomingTradeable = true;
+        bool outgoingTradeable = true;
+        for (uint8 slot = 0; slot < TRADE_SLOT_TRADED_COUNT; ++slot)
+        {
+            if (Item* item = mine->GetItem(TradeSlots(slot)))
+            {
+                receiveOnly = false;
+                outgoingItems = true;
+                hasOffer = true;
+                outgoingTradeable = outgoingTradeable && TradeableCarriedItem(player, partner, item);
+            }
+            if (Item* item = theirs->GetItem(TradeSlots(slot)))
+            {
+                incoming[slot] = item;
+                hasOffer = true;
+                incomingTradeable = incomingTradeable && item->CanBeTraded(false, true)
+                    && !item->IsBindedNotWith(player);
+            }
+        }
+        inventoryResult = uint32(player->CanStoreItems(incoming, TRADE_SLOT_TRADED_COUNT, &limited));
+        canStore = inventoryResult == EQUIP_ERR_OK;
+        if (service)
+            return "trade_services_not_supported";
+        if (std::string reason = TradeModifyReason(player, partner, mine, theirs); !reason.empty())
+            return reason;
         if (!hasOffer)
-            return "empty_incoming_offer";
-        if (!tradeable)
+            return "empty_trade_offer";
+        if (!outgoingTradeable)
+            return "outgoing_item_not_tradeable_to_recipient";
+        if (!incomingTradeable)
             return "incoming_item_not_tradeable_to_recipient";
-        if (!canStore)
+        // The normal accept handler accounts for slots vacated by outgoing
+        // items. This read-only preflight has not set their in-trade flags.
+        if (!canStore && !outgoingItems)
             return "incoming_items_cannot_be_stored";
+        if (!player->HasEnoughMoney(mine->GetMoney()))
+            return "self_lacks_offered_money";
         if (!partner->HasEnoughMoney(theirs->GetMoney()))
             return "partner_lacks_offered_money";
         if (player->GetMoney() >= MAX_MONEY_AMOUNT - theirs->GetMoney())
             return "recipient_money_cap";
+        if (partner->GetMoney() >= MAX_MONEY_AMOUNT - mine->GetMoney())
+            return "partner_money_cap";
         return "";
+    }
+
+    std::optional<uint32> TradeActionNumber(Json::object const& action, char const* key, uint32 maximum)
+    {
+        auto value = action.if_contains(key);
+        if (!value || (!value->is_uint64() && !value->is_int64())
+            || (value->is_int64() && value->as_int64() < 0))
+            return std::nullopt;
+        uint64 number = value->to_number<uint64>();
+        return number <= maximum ? std::optional<uint32>(uint32(number)) : std::nullopt;
+    }
+
+    std::optional<uint16> TradeSplitDestination(Player* player, Item* source, uint32 count)
+    {
+        auto fits = [player, source, count](uint8 bag, uint8 slot)
+        {
+            if (player->GetItemByPos(bag, slot))
+                return false;
+            ItemPosCountVec destination;
+            uint16 position = (uint16(bag) << 8) | slot;
+            return player->CanStoreItem(bag, slot, destination, source->GetEntry(), count, source) == EQUIP_ERR_OK
+                && destination.size() == 1 && destination.front().pos == position
+                && destination.front().count == count;
+        };
+        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+            if (fits(INVENTORY_SLOT_BAG_0, slot))
+                return (uint16(INVENTORY_SLOT_BAG_0) << 8) | slot;
+        for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
+            if (Bag* container = player->GetBagByPos(bag))
+                for (uint32 slot = 0; slot < std::min(container->GetBagSize(), uint32(MAX_BAG_SIZE)); ++slot)
+                    if (fits(bag, uint8(slot)))
+                        return (uint16(bag) << 8) | uint8(slot);
+        return std::nullopt;
     }
 
     Json::value TradeSnapshot(Player* player)
@@ -5992,7 +6067,7 @@ private:
         bool canStore = false;
         uint32 inventoryResult = 0;
         uint32 limited = 0;
-        std::string reason = ReceiveOnlyTradeReason(player, partner, mine, theirs,
+        std::string reason = TradeAcceptReason(player, partner, mine, theirs,
             receiveOnly, canStore, inventoryResult, limited);
         if (reason.empty() && !frame.open)
             reason = "trade_window_not_open";
@@ -6010,6 +6085,55 @@ private:
                 {"target_guid", std::to_string(frame.partner.GetRawValue())},
                 {"trade_id", std::to_string(frame.id)}, {"trade_revision", frame.revision}};
         }
+        std::string modifyReason = TradeModifyReason(player, partner, mine, theirs);
+        if (modifyReason.empty() && !frame.open)
+            modifyReason = "trade_window_not_open";
+        Json::array outgoing;
+        if (modifyReason.empty())
+        {
+            uint8 freeSlot = 0;
+            while (freeSlot < TRADE_SLOT_TRADED_COUNT && mine->GetItem(TradeSlots(freeSlot)))
+                ++freeSlot;
+            if (freeSlot == TRADE_SLOT_TRADED_COUNT)
+                freeSlot = 0;
+            auto offerAction = [&frame](char const* type)
+            {
+                return Json::object{{"type", type}, {"trade_id", std::to_string(frame.id)},
+                    {"trade_revision", frame.revision},
+                    {"target_guid", std::to_string(frame.partner.GetRawValue())}};
+            };
+            auto candidate = [this, player, partner, mine, freeSlot, &outgoing, &offerAction](Item* item)
+            {
+                if (!TradeableCarriedItem(player, partner, item) || mine->HasItem(item->GetGUID()))
+                    return;
+                Json::object facts = ItemFacts(player, item->GetTemplate(), item);
+                facts["tradeable_to_recipient"] = true;
+                Json::object action = offerAction("trade_offer_item");
+                action["item_guid"] = std::to_string(item->GetGUID().GetRawValue());
+                action["count"] = item->GetCount();
+                action["trade_slot"] = freeSlot;
+                facts["offer_action"] = std::move(action);
+                outgoing.emplace_back(std::move(facts));
+            };
+            for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+                candidate(player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
+            for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
+                if (Bag* container = player->GetBagByPos(bag))
+                    for (uint32 slot = 0; slot < std::min(container->GetBagSize(), uint32(MAX_BAG_SIZE)); ++slot)
+                        candidate(container->GetItemByPos(uint8(slot)));
+            Json::object money = offerAction("trade_offer_money");
+            money["amount_copper"] = mine->GetMoney();
+            actions["offer_money"] = std::move(money);
+            Json::array clearItems;
+            for (uint8 slot = 0; slot < TRADE_SLOT_TRADED_COUNT; ++slot)
+                if (mine->GetItem(TradeSlots(slot)))
+                {
+                    Json::object clear = offerAction("trade_clear_item");
+                    clear["trade_slot"] = slot;
+                    clearItems.emplace_back(std::move(clear));
+                }
+            actions["clear_items"] = std::move(clearItems);
+        }
         return Json::object{{"trade_id", std::to_string(frame.id)}, {"revision", frame.revision},
             {"target_guid", std::to_string(frame.partner.GetRawValue())},
             {"partner", Json::object{{"guid", std::to_string(frame.partner.GetRawValue())},
@@ -6017,11 +6141,173 @@ private:
             {"phase", frame.open ? "open" : "requested"},
             {"self_accepted", mine->IsAccepted()}, {"partner_accepted", theirs->IsAccepted()},
             {"self_offer", TradeOffer(player, mine)}, {"partner_offer", TradeOffer(player, theirs)},
-            {"receive_only", receiveOnly}, {"can_store", canStore}, {"inventory_result", inventoryResult},
+            {"receive_only", receiveOnly}, {"outbound_supported", true}, {"services_supported", false},
+            {"outgoing_items", std::move(outgoing)}, {"money_available", player->GetMoney()},
+            {"money_max", uint32(MAX_MONEY_AMOUNT)}, {"can_modify_offer", modifyReason.empty()},
+            {"modify_blocked_reason", modifyReason}, {"exchange_slots", uint32(TRADE_SLOT_TRADED_COUNT)},
+            {"offer_parameter_rules", "Use a fresh fence; count 1..stack count, trade_slot 0..5, money 0..available. "
+                "Partial stacks require an empty compatible carried slot; replacing a trade slot is allowed. "
+                "Observe after every mutation; offering never accepts or transfers."},
+            {"can_store", canStore}, {"storage_check", "advisory_current_inventory; normal_accept_checks_both_sides"},
+            {"inventory_result", inventoryResult},
             {"limited_item_id", limited}, {"can_accept", reason.empty()}, {"blocked_reason", reason},
             {"last_trade_status", frame.lastStatus}, {"last_inventory_result", frame.inventoryResult},
             {"last_is_target_result", frame.targetResult}, {"last_limited_item_id", frame.limitedItem},
             {"actions", std::move(actions)}};
+    }
+
+    Json::object ChangeTradeOffer(Json::object const& request, Json::object const& action,
+        Actor& actor, Player* player, Json::object const& state)
+    {
+        if (!state.at("can_modify_offer").as_bool())
+            return Error(request, "trade_not_modifiable", Text(state, "modify_blocked_reason"));
+        TradeData* mine = player->GetTradeData();
+        Player* partner = mine->GetTrader();
+        std::string type = Text(action, "type");
+        std::optional<uint32> slot;
+        std::optional<uint32> count;
+        std::optional<uint32> money;
+        ObjectGuid originalGuid;
+        ObjectGuid offeredGuid;
+        uint32 beforeCount = 0;
+        uint32 itemEntry = 0;
+        uint8 sourceBag = 0;
+        uint8 sourceSlot = 0;
+        std::optional<uint16> splitDestination;
+        if (type == "trade_offer_money")
+        {
+            money = TradeActionNumber(action, "amount_copper", MAX_MONEY_AMOUNT);
+            if (!money || !TradeMoneyOffer(*money, player->GetMoney(), MAX_MONEY_AMOUNT))
+                return Error(request, "invalid_trade_money", "amount_copper must be an integer within owned funds");
+        }
+        else
+        {
+            slot = TradeActionNumber(action, "trade_slot", TRADE_SLOT_TRADED_COUNT - 1);
+            if (!slot || !TradeExchangeSlot(*slot))
+                return Error(request, "invalid_trade_slot", "trade_slot must be an exchange slot from 0 through 5");
+            if (type == "trade_offer_item")
+            {
+                originalGuid = ObjectGuid(GuidNumber(action, "item_guid"));
+                Item* item = player->GetItemByGuid(originalGuid);
+                if (!TradeableCarriedItem(player, partner, item))
+                    return Error(request, "item_not_tradeable", "Select an owned, unequipped carried tradeable item");
+                if (mine->HasItem(originalGuid))
+                    return Error(request, "item_already_offered",
+                        "Clear its current trade slot before offering it again");
+                count = TradeActionNumber(action, "count", std::numeric_limits<uint32>::max());
+                if (!count || !TradeOfferQuantity(item->GetCount(), *count))
+                    return Error(request, "invalid_trade_count",
+                        "count must be an integer from 1 to the current stack count");
+                beforeCount = item->GetCount();
+                itemEntry = item->GetEntry();
+                sourceBag = item->GetBagSlot();
+                sourceSlot = item->GetSlot();
+                offeredGuid = originalGuid;
+                if (*count < beforeCount)
+                {
+                    splitDestination = TradeSplitDestination(player, item, *count);
+                    if (!splitDestination)
+                        return Error(request, "no_split_space",
+                            "A partial offer needs an empty compatible carried slot");
+                }
+            }
+        }
+        ClearCosmeticEmote(actor, player);
+        std::string beforeFingerprint = TradeFingerprint(mine, partner->GetTradeData());
+        bool splitPerformed = false;
+        bool success = true;
+        WorldPacket packet;
+        if (splitDestination)
+        {
+            WorldPackets::Item::SplitItem split{WorldPacket(CMSG_SPLIT_ITEM, 8)};
+            split.SourceBag = sourceBag;
+            split.SourceSlot = sourceSlot;
+            split.DestinationBag = uint8(*splitDestination >> 8);
+            split.DestinationSlot = uint8(*splitDestination & 255);
+            split.Count = *count;
+            actor.session->HandleSplitItemOpcode(split);
+            Item* original = player->GetItemByGuid(originalGuid);
+            Item* offered = player->GetItemByPos(split.DestinationBag, split.DestinationSlot);
+            splitPerformed = offered && offered->GetGUID() != originalGuid && offered->GetEntry() == itemEntry
+                && offered->GetOwnerGUID() == player->GetGUID();
+            success = splitPerformed && original
+                && TradeSplitCountsMatch(beforeCount, *count, original->GetCount(), offered->GetCount())
+                && TradeableCarriedItem(player, partner, offered);
+            if (splitPerformed)
+                offeredGuid = offered->GetGUID();
+        }
+        if (success && type == "trade_offer_item")
+        {
+            Item* item = player->GetItemByGuid(offeredGuid);
+            packet << uint8(*slot) << item->GetBagSlot() << item->GetSlot();
+            actor.session->HandleSetTradeItemOpcode(packet);
+        }
+        else if (type == "trade_offer_money")
+        {
+            packet << uint32(*money);
+            actor.session->HandleSetTradeGoldOpcode(packet);
+        }
+        else if (type == "trade_clear_item")
+        {
+            packet << uint8(*slot);
+            actor.session->HandleClearTradeItemOpcode(packet);
+        }
+        mine = player->GetTradeData();
+        TradeData* theirs = mine && mine->GetTrader() == partner ? partner->GetTradeData() : nullptr;
+        success = success && theirs && theirs->GetTrader() == player;
+        if (success && type == "trade_offer_item")
+        {
+            Item* offered = mine->GetItem(TradeSlots(*slot));
+            success = offered && offered->GetGUID() == offeredGuid && offered->GetCount() == *count;
+        }
+        else if (success && type == "trade_offer_money")
+            success = mine->GetMoney() == *money;
+        else if (success && type == "trade_clear_item")
+            success = !mine->GetItem(TradeSlots(*slot));
+        bool changed = success && beforeFingerprint != TradeFingerprint(mine, theirs);
+        if (changed && (mine->IsAccepted() || theirs->IsAccepted()))
+            success = false;
+        // A rejected opcode (especially after splitting) must never retain
+        // consent or leave a stale trade fence usable for another split.
+        if (!success && player->GetTradeData())
+        {
+            WorldPacket cancel;
+            actor.session->HandleCancelTradeOpcode(cancel);
+        }
+        Json::value after = TradeSnapshot(player);
+        uint32 finalRevision = after.is_object()
+            ? Unsigned(after.as_object(), "revision") : Unsigned(state, "revision");
+        Json::object result{{"status", success ? "completed" : "failed"}, {"request_id", Text(request, "id")},
+            {"outcome", success ? (changed ? "offer_updated" : "offer_unchanged") : "offer_rejected_trade_cancelled"},
+            {"trade_id", Text(state, "trade_id")}, {"trade_revision", finalRevision},
+            {"previous_trade_revision", Unsigned(state, "revision")}, {"trade_closed", !after.is_object()},
+            {"target_guid", Text(state, "target_guid")}, {"transfer_completed", false},
+            {"consent_reset", (changed && success) || !after.is_object()}, {"split_performed", splitPerformed},
+            {"trade", std::move(after)}, {"source", "normal_trade_offer_handler"}};
+        if (slot)
+            result["trade_slot"] = *slot;
+        if (money)
+            result["amount_copper"] = *money;
+        if (originalGuid)
+        {
+            Item* original = player->GetItemByGuid(originalGuid);
+            Item* offered = player->GetItemByGuid(offeredGuid);
+            result["source_item_guid"] = std::to_string(originalGuid.GetRawValue());
+            result["source_count_before"] = beforeCount;
+            result["source_count_after"] = original ? original->GetCount() : 0;
+            result["offered_item_guid"] = std::to_string(offeredGuid.GetRawValue());
+            result["offered_item_count"] = offered ? offered->GetCount() : 0;
+            result["offered_count"] = *count;
+            result["offered_item_still_owned"] = CarriedItem(player, offered);
+        }
+        if (!success)
+        {
+            result["error_code"] = "trade_offer_failed";
+            result["reason"] = "Normal handler rejected offer; observe before a new action";
+        }
+        // Processed failures retain their terminal receipt through transports
+        // that treat a protocol-level error as a failed request without result.
+        return Response(request, true, std::move(result));
     }
 
     Json::object RespondToTrade(Json::object const& request, Json::object const& action, Actor& actor, Player* player)
@@ -6038,6 +6324,8 @@ private:
             || revision->to_number<uint64>() != Unsigned(state, "revision"))
             return Error(request, "trade_changed", "Observe current partner, trade_id and revision before choosing");
         std::string type = Text(action, "type");
+        if (type == "trade_offer_item" || type == "trade_offer_money" || type == "trade_clear_item")
+            return ChangeTradeOffer(request, action, actor, player, state);
         if (type == "trade_accept" && !state.at("can_accept").as_bool())
             return Error(request, "trade_not_acceptable", Text(state, "blocked_reason"));
         TradeData* mine = player->GetTradeData();
@@ -8056,7 +8344,8 @@ private:
         }
         if (type == "party_accept" || type == "party_decline")
             return RespondToPartyInvite(request, action, actor, player);
-        if (type == "trade_begin" || type == "trade_accept" || type == "trade_unaccept" || type == "trade_cancel")
+        if (type == "trade_begin" || type == "trade_accept" || type == "trade_unaccept" || type == "trade_cancel"
+            || type == "trade_offer_item" || type == "trade_offer_money" || type == "trade_clear_item")
             return RespondToTrade(request, action, actor, player);
         if ((actor.protectionMode == "evading" || actor.protectionMode == "stopped_no_safe_path"
             || ProtectionUncertain(player)) && (type == "attack" || type == "move_to" || type == "follow"))
