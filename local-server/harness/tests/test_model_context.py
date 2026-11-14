@@ -223,6 +223,43 @@ class ModelContextTests(unittest.TestCase):
         self.assertEqual(self.client.observations, [])
 
 
+    def test_compact_decision_scope_coverage_and_legacy_party_attention_remain_exact(self):
+        record = capture()
+        record['context'].update(decision_scope='combat', coverage={
+            'view': 'native_task_context/v1', 'max_bytes': 12288,
+            'collections': {'quests': {'visible_source': 12, 'included': 1, 'omitted': 11}},
+            'budget_omitted_sections': [], 'byte_length': 2845},
+            current_party_attention={'lead': {'guid': '103'}, 'party_combat_targets': [
+                {'guid': '501', 'attackable': True, 'friendly': False,
+                 'optional_attack_action': {'type': 'attack', 'target_guid': '501'}}]})
+        self.write('runtime-game-player-context-body.json', record)
+        value = self.inspector.model_context()
+        self.assertTrue(value['available'])
+        self.assertEqual(value['capture']['context'], record['context'])
+        self.assertTrue(value['capture']['exactness']['copied_values_exact'])
+        self.assertNotIn('transport_truncated', value)
+        self.assertNotEqual(value.get('exact_dynamic_context'), False)
+        self.assertEqual(self.client.observations, [])
+
+    def test_new_context_roots_still_apply_recursive_privacy_filters_and_mark_redaction(self):
+        record = capture()
+        record['context'].update(decision_scope='adventure',
+            coverage={'view': 'native_task_context/v1', 'api_key': 'DO-NOT-ECHO',
+                      'nested': {'password': 'DO-NOT-ECHO', 'included': 2}},
+            current_party_attention={'lead': {'guid': '103', 'persona_private': 'DO-NOT-ECHO'}},
+            unrecognized_context_root={'anything': 'DO-NOT-ECHO'})
+        self.write('runtime-game-player-context-body.json', record)
+        value = self.inspector.model_context()
+        self.assertEqual(value['capture']['context']['decision_scope'], 'adventure')
+        self.assertEqual(value['capture']['context']['coverage']['nested']['included'], 2)
+        self.assertTrue(value['transport_truncated'])
+        self.assertFalse(value['exact_dynamic_context'])
+        self.assertFalse(value['capture']['exactness']['copied_values_exact'])
+        self.assertNotIn('unrecognized_context_root', value['capture']['context'])
+        self.assertNotIn('DO-NOT-ECHO', json.dumps(value))
+        self.assertEqual(self.client.observations, [])
+
+
 class ProjectionLoaderTests(unittest.TestCase):
     CONTEXT = """\
 from tools.game_player_native_gear import stamp, LOAD_TOKEN
@@ -475,7 +512,8 @@ def stamp(number):
             self.skipTest("Presence gear projection source is not installed")
         for target in (self.context, self.helper):
             target.write_bytes((source_directory / target.name).read_bytes())
-        for suffix in ('attention', 'focus', 'buffs', 'quest_items', 'combat', 'pickup_surroundings', 'item_use'):
+        for suffix in ('attention', 'focus', 'buffs', 'quest_items', 'combat', 'pickup_surroundings', 'item_use',
+                       'loot_rolls', 'taxi', 'quest_notices', 'resurrection'):
             dependency = source_directory / ('game_player_native_' + suffix + '.py')
             if dependency.is_file():
                 (self.tools / dependency.name).write_bytes(dependency.read_bytes())

@@ -1,6 +1,6 @@
 # Vesper player checklist
 
-Status checked: **November 13, 2026**. This is the development and playtest list for Vesper's
+Status checked: **November 14, 2026**. This is the development and playtest list for Vesper's
 Presence-controlled Blood Elf Paladin.
 
 **Expose grounded facts and exact legal actions; let Vesper's model choose.** The controller should execute chosen persistent intentions, notice meaningful changes, invalidate stale claims, and keep latency and token use reasonable. Available mechanics are not proof of good autonomous play. Preserve his agency while enforcing the standing Moon protection rule.
@@ -13,6 +13,50 @@ The body is back on local **Qwen3.5-4B** (`qwen3.5-4b-action`); the social lane 
 **GPT-6 Luna** (`gpt-6-luna`). Both use reasoning `none`, with Qwen thinking disabled.
 This is the November 1 cost choice. Dated receipts and replays below describe the
 models selected at those times; behavior still needs playtesting.
+
+## Current controller cleanup — installed; partial live check
+
+This pass focuses on one useful adventure workflow: small grounded body decisions plus local
+continuation of an intention Vesper chose. Social and MCP retain their existing context/control paths.
+Installed November 14 without restarting the world server; saved settings were preserved.
+The initial frozen source passed **3,399 offline checks**. The language-only replay passed **7/7 cases**,
+median **1,889 input tokens / 2.204 seconds**, and executed no game actions. The earlier live cohort
+(23,212.5 tokens / 9.31 seconds) had different scenes/history, so it is not a matched benchmark.
+The first two post-install idle calls reported **2,845 / 2,949 tokens** and **2.219 / 2.390 seconds**.
+Installation plan: `ee3be52a939ebb36dc6f0601d6d159e050f367ac43291e693b3bfa293ca9a429`.
+A first live check recorded adventure chosen at 06:06:53 UTC, local attack dispatch accepted at
+06:07:18, and completed corpse loot at 06:07:28 for **4 copper and no items**, followed by local follow.
+The receipt does not prove an attack hit. At 06:08:03 Qwen chose ordinary follow, ending the adventure.
+Continuous adventure, quest-item pickup and quest-flow outcomes still need playtests.
+A follow-up explanation of review choices is installed after **3,407 offline checks**, with settings,
+server processes and model servers preserved and Full resumed. Plan:
+`ed28b6bcd3227d448d15c5c2ab30dccbbb90c46ccb5fac4336cde7a541572fa8`.
+At 06:26:08 UTC Qwen chose adventure and reaffirmed it at three scheduled quiet reviews:
+06:26:43, 06:27:17 and 06:27:51. The observed goal remained active and locally continuing. The latest
+observed call reported **3,225 tokens / 2.562 seconds**. Longer combat, quest-item and quest-flow tests
+remain open.
+Private local Presence checkpoint: `12fd618aa882e04545c48175a6a065996e7c4625`; MCP Gateway
+checkpoint: `7786a3bf97f99c951da6b6916e09947521b92b0f`. Neither was pushed.
+
+- [x] Install the reviewed compact Full body profile and fresh body-only redundant-upkeep check.
+  Saved models/settings and source-backed Moon/tame/MCP guards were preserved; offline checks and
+  recorded post-install requests are separate from the live behavior tests below.
+- [x] Explain review choices in the model's instructions and current action cards: `adventure` reaffirms,
+  `wait` retains, and plain `follow` replaces adventure with follow-only tracking. Execution semantics remain
+  unchanged. Three scheduled quiet live reviews reaffirmed adventure; broader behavior tests remain below.
+- [ ] Verify a model-chosen internal `adventure(target_guid, follow_distance)` intention keeps normal
+  following and deliberate party assistance running between decisions, using the saved one-yard spacing.
+  Being chased, taking damage or selecting a target alone must not initiate an assist.
+- [x] Observe an accepted local assist dispatch and completed corpse coin loot after a model-chosen
+  adventure. This verifies dispatch and a 4-copper receipt, not an attack hit or quest-item pickup.
+- [ ] Playtest nearby corpse/needed-quest-chest pickup without repeated prompting, using current bag,
+  threat and separation facts. The local pickup scope is eight yards while the lead is paused nearby.
+- [ ] Playtest continuation of a model-chosen held-quest turn-in through its normal unambiguous phases.
+  Keep new quest acceptance and item-reward selection as model choices; verify actual receipts.
+- [ ] Verify new lead chat/directed emotes get attention, explicit movement choices replace the goal,
+  protocol waits avoid needless model calls, and death/Pause/MCP takeover cancel local continuation.
+- [ ] Confirm that a restart requires a fresh intention and that uncertain original requests are
+  inspected rather than retried blindly. Record live autonomous results separately from frozen replays.
 
 ## Foundations already available
 

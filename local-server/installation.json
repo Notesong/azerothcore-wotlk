@@ -26,7 +26,7 @@
   "PresenceBackend": "azerothcore",
   "PresenceRuntime": "C:/Files/Programs/Codex/Presence/working",
   "MCPGateway": "C:/Files/Programs/Codex/ChatGPT-Scratchpad",
-  "MCPGatewayVersion": "0.29.0",
+  "MCPGatewayVersion": "0.34.1",
   "MCPTools": [
     "wow_status",
     "wow_observe",
@@ -92,5 +92,33 @@
     "ExplorationAndReadinessFacts": true,
     "DirectCreditGrants": false,
     "AreaEntryAndTurnInPlaytestPending": true
+  },
+  "LastVesperBodyCleanupUpdateUTC": "2026-11-14T06:29:42.774638+00:00",
+  "PresenceBodyCleanupCommit": "8152df7e9e506293fdebf85f0a0a0cbe28461a85",
+  "PresenceAdventureReviewCommit": "12fd618aa882e04545c48175a6a065996e7c4625",
+  "GatewayBodyContextCommit": "7786a3bf97f99c951da6b6916e09947521b92b0f",
+  "VesperBodyController": {
+    "TaskContextLimitBytes": 12288,
+    "ModelChosenPersistentAdventure": true,
+    "GroundedFreshActionValidation": true,
+    "LocalFollowAssistAndNearbyLoot": true,
+    "LocalLootRadiusYards": 8,
+    "RedundantBodyUpkeepCheck": true,
+    "MoonAndTameProtectionPreserved": true,
+    "FullSocialAndMCPContextPreserved": true,
+    "PrivateSourceCheckpointsPushed": false,
+    "CoreRebuildRequired": false,
+    "OfflineChecksPassed": 3407,
+    "LanguageOnlyReplayCasesPassed": 7,
+    "LiveVerification": {
+      "AssistDispatchAccepted": true,
+      "AttackHitConfirmed": false,
+      "CorpseCopperCollected": 4,
+      "QuietAdventureReviewRenewalsObserved": 3,
+      "QuestItemPickupPlaytestPending": true,
+      "SustainedCombatPlaytestPending": true
+    },
+    "ModelsAndSettingsPreserved": true,
+    "NativePlayerbotBehaviorChanged": false
   }
 }

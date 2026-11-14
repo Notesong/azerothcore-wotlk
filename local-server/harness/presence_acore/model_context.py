@@ -45,7 +45,8 @@ _NESTED_FIELDS = {
                   "max_capture_bytes", "unavailable_reason"},
     "outcome": {"state", "provider_read_confirmed", "at", "http_status", "error_type"},
 }
-_CONTEXT_FIELDS = {"planner_mode", "session_state", "recent_chat_transcript", "allowed_actions", "extra_context"}
+_CONTEXT_FIELDS = {"planner_mode", "decision_scope", "session_state", "recent_chat_transcript", "allowed_actions",
+                   "extra_context", "coverage", "current_party_attention"}
 _EXTRA_FIELDS = {"game_backend", "observation_source", "observation_fresh", "native_observation",
                  "image_context", "native_image_context", "planning_reason", "trigger_reason", "gameplay_decision",
                  "accepted_gameplay_decision", "gameplay_execution", "observed_lead_chat", "scene_ledger"}

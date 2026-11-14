@@ -1,6 +1,6 @@
 # Vesper command reference
 
-Current AzerothCore setup — November 2, 2026.
+Current AzerothCore setup — November 14, 2026.
 
 Feature progress and remaining playtests: [Vesper Player Checklist.md](Vesper%20Player%20Checklist.md).
 
@@ -56,6 +56,72 @@ Earlier receipts verified Hammer of Justice (853), Purify (1152) and Parry (3127
 The new report/link and shared Social history still need an in-game playtest.
 See the learned-abilities section in [Vesper Voice.md](Vesper%20Voice.md) for the
 exact identity rules and limits.
+
+## Controller cleanup: adventure alongside Aurenne
+
+**Installed November 14, 2026.** The Full controller was restored with saved settings preserved; no world-server restart was needed.
+
+The Full controller gives the body model a small current task view and an internal
+`adventure(target_guid, follow_distance)` action. This is a deliberate model choice, not a WoW
+slash command. Ordinary party chat such as the following can request that intention:
+
+```text
+/p Vesper, adventure with me. Help with our fights and collect what you need nearby.
+```
+
+He chooses whether to commit. While that intention is active, the existing single executor can:
+
+- Keep following the currently observed lead using the saved one-yard-beside spacing preference.
+- Assist a fresh, deliberate party engagement through normal attack and melee continuation.
+  Incoming damage, a combat flag or target inspection alone does not establish an engagement.
+- Collect nearby loot while the group is paused and his bags have room. Automatic pickup candidates
+  stay within eight yards; chests must be relevant to a held quest. Current threat, visibility and
+  separation checks can defer the pickup to the model.
+- Continue unambiguous dialog phases for a held quest whose turn-in the model already chose.
+  New quest acceptance and item-reward selection remain model choices. A no-choice reward page
+  can advance through its normal handler; attempts still need a real receipt.
+
+The body model reviews meaningful changes and periodic goal reviews instead of choosing every
+follow, attack or pickup step separately. New lead speech and directed emotes request a review.
+At review, `adventure` reaffirms the goal and `wait` keeps it. Plain `follow` means follow-only tracking,
+replacing standing assistance and loot collection. `stop` and `move_to` also replace adventure.
+Trades, party invitations, recovery, flight and loot-roll decisions retain their existing attention
+and receipt handling. Death, loss of ownership, Pause and MCP takeover cancel the local goal.
+
+The goal is held in the running controller's memory. A controller restart requires a fresh model
+choice. Uncertain actions retain their original-request handling; the skill does not blindly repeat
+them under a new request ID. Normal action permissions, execution policies, dry-run settings,
+server checks and the existing Moon/tame guard remain in force.
+
+A fresh body-only check also catches a redundant known upkeep recast, such as Might that still has
+ample time remaining, and returns that evidence to the next body decision. It does not add a global
+cast ban or change direct Social/MCP choices. The Social lane and direct MCP retain their existing
+context and control paths; the small task view applies to the autonomous Full body profile.
+
+The initial frozen source passed **3,399 offline checks**. A separate language-only replay selected the
+expected choices in **7/7 cases**, with median **1,889 input tokens** and **2.204 seconds** per response.
+Those frozen scenes executed no game actions. The earlier live cohort had medians of 23,212.5 input
+tokens and 9.31 seconds, with different scenes/history; this is not a matched benchmark.
+
+The first two observed post-install idle calls reported **2,845 / 2,949 input tokens** and
+**2.219 / 2.390 seconds**. The first live continuation check on November 14 recorded a model-chosen
+adventure, an accepted local attack dispatch, completed corpse loot for **4 copper and no items**, then
+local following. That proves the assist dispatch and coin-loot path; it does not verify a hit or quest-item
+pickup. At the next 30-second review Qwen chose ordinary follow and ended the adventure. Continuous
+adventure, item pickup and quest-flow playtests remain **pending**.
+Installation receipt: `body-install-result.json`, plan
+`ee3be52a939ebb36dc6f0601d6d159e050f367ac43291e693b3bfa293ca9a429`.
+A follow-up clarification is also **installed November 14**, after **3,407 offline checks**. It explains
+reaffirm/wait/follow effects in the body instructions and current action cards; it does not reinterpret
+Qwen's choices or silently turn follow into adventure. At 06:26:08 UTC Qwen chose adventure, then
+reaffirmed it at the three scheduled quiet reviews at 06:26:43, 06:27:17 and 06:27:51. The observed goal
+remained active and locally continuing; longer combat, quest-item and quest-flow tests remain pending.
+The latest observed request reported **3,225 input tokens / 2.562 seconds**. Follow-up installation plan:
+`ed28b6bcd3227d448d15c5c2ab30dccbbb90c46ccb5fac4336cde7a541572fa8`.
+Saved settings, server processes and model servers were preserved, and Full resumed.
+Private local checkpoints: Presence `12fd618aa882e04545c48175a6a065996e7c4625` and MCP Gateway
+`7786a3bf97f99c951da6b6916e09947521b92b0f`; neither was pushed.
+The actual installed source is recorded separately from the frozen replay and live playtest results.
 
 ## Party contact and following
 
