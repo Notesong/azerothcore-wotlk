@@ -295,6 +295,17 @@ Also: we should absolutely teach me to equip the damned bag before I become the 
 - [x] Aurenne confirmed that the selected 5.6 Sol equipped the received waist, chest and cloak;
   native state confirmed War Paint Waistband and Burnished Cloak worn. A longer reply arrived as two
   complete native packets (253 and 12 UTF-8 bytes), preserving its final word.
+- [x] Install native Full Social request chaining through the existing provider/action authority:
+  initial decision plus up to four continuations, owned output outcomes before a fresh next decision,
+  bounded receipt waits and early endings. No forced five calls or second controller.
+- [x] Preserve Body handoff, native mechanics, Moon/tame, normal permissions/cooldowns and original
+  UUID fences; record per-step capture/usage and expose visit state through existing MCP status.
+- [x] Treat current weapon-name references (including “green sword”) as display salience while
+  retaining current ownership/eligibility and the existing detailed inventory budget.
+- [x] Live one-message Social flight chain: open route list, then start Tranquillien flight in
+  two decisions; matched native UUID and `in_flight` state, with user confirmation.
+- [ ] Continue live multi-step equipment and quest-dialog playtests.
+
 - [x] Show precomputed qualified base weapon DPS in ordinary gear views and full MCP observations,
   using one shared calculator. Invalid/unknown inputs remain unknown; no gear policy or action change.
   Live values: Raider Shortsword of Strength 8.158, Stung 6.000, Farstrider Sword 5.758.

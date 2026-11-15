@@ -1015,6 +1015,47 @@ roll start, vote and resolution events; inspect the fresh returned state before 
 Refresh Local Context Gateway in ChatGPT if its cached action list does not yet
 accept `loot_roll`. The normal local controller does not depend on that refresh.
 
+## Bounded Social request chains — November 14
+
+An active native Full-mode Social visit can now make up to **five model decisions total**, including
+its initial reply. This uses the selected Social provider/model and the existing API/action path.
+No separate agent SDK or competing autonomous controller is added. It is a limit, not five mandatory
+calls: ordinary conversation may finish immediately.
+
+The temporary native Social response includes `continuation: continue|done|wait`. `continue` asks
+for a fresh next step after this step's own outputs are resolved. Optional speech blocked before
+dispatch by a normal cooldown can be recorded as `not_sent` while a confirmed mechanical action
+continues. Saying
+“I'll equip it” is narration, not an equipment change. The model may speak and act in one decision,
+or narrate and then issue a validated action in the next. Missing/invalid continuation ends the
+visit after its otherwise valid first action, preserving compatibility.
+
+Each continuation uses a fresh observation and a small verified receipt ledger. Exact pending UI
+operations wait locally for their original receipt or the existing matching native dialog proof;
+opening a menu is not completion of a quest. Definite safe failures can inform another choice,
+while repeated no-gain, explicit done/wait, budget/deadline, new human input, Pause/Stop, changed
+ownership/configuration or new danger end the visit. Unknown actions retain their original native
+fences and are never replayed with a new request ID. Long movement/flight yields to existing native
+continuation instead of spending model calls polling it.
+
+Body planning and housekeeping yield during the visit; normal native movement/combat mechanics
+remain available. Body planning resumes afterward. Existing Moon/tame, permissions, cooldowns and
+fresh action validation still apply to every action. The bounded chain does not infer commands
+from prose or force an equipment choice.
+
+Visit state, used steps and budget, actual capture IDs, original native UUIDs, measured request
+usage/timing and the ending reason are recorded. MCP can inspect the runtime visit under
+`wow_status` -> `presence.full.native_shared_control.social_visit`; exact recorded request captures
+remain unchanged. Current human weapon references such as “green sword” also make held weapons
+salient in the Social view, including the DPS field.
+
+Installed without a world/gateway restart or connector refresh. Offline controller tests cover
+multi-item equipment, narration followed by action, current UI/receipt phases, the five-decision
+limit and handoff/preemption. A user-initiated live flight request also passed: Social opened the
+flight list, continued on fresh state and started the route to Tranquillien in two decisions from
+one message. The matching native receipt reported `in_flight`; the user confirmed it worked.
+Other multi-step workflows remain playtest cases. The operator issued no game or model actions.
+
 ## Precomputed weapon DPS — November 14
 
 Weapon item views now include `base_component_dps` beside the raw damage range and `delay_ms`.

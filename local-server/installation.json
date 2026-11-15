@@ -292,5 +292,24 @@
     "WorldOrGatewayRestartRequired": false,
     "ModelsSettingsPreserved": true,
     "OperatorGameplayOrModelCalls": 0
+  },
+  "LastNativeSocialVisitUpdateUTC": "2026-11-15T01:32:06.949091+00:00",
+  "PresenceNativeSocialVisitCommit": "02eb1375151e18d9850701b760b17bc44b31fdca",
+  "VesperNativeSocialVisit": {
+    "MaximumDecisionsInclusive": 5,
+    "ExistingSelectedProviderAndActionAuthority": true,
+    "StructuredContinuation": true,
+    "FreshResultAndObservationBetweenSteps": true,
+    "NoUncertainReplay": true,
+    "BodyPlanningYieldsAndResumes": true,
+    "NativeMechanicsAndMoonPreserved": true,
+    "WeaponNameFocusAliases": true,
+    "ActualCaptureAndUsageTelemetry": true,
+    "WorldAndGatewayRestartRequired": false,
+    "ModelsSettingsPreserved": true,
+    "LiveMultiStepVisitPlaytestPending": false,
+    "LiveConfirmedWorkflow": "taxi_list then taxi_start in two decisions from one human message; in_flight and user confirmed",
+    "FurtherEquipmentAndQuestDialogPlaytestsPending": true,
+    "OperatorGameOrModelCalls": 0
   }
 }
