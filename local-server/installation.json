@@ -261,6 +261,36 @@
     "QueueDrainUsesModelCalls": false,
     "ModelsSettingsMoonAndMCPPreserved": true,
     "WorldRestartRequired": false,
-    "LiveEquipmentAndLongReplyPlaytestPending": true
+    "LiveEquipmentAndLongReplyPlaytestPending": false,
+    "UserConfirmedSolGearEquipping": true,
+    "LiveLongReplyChunkingObserved": true,
+    "ObservedPacketUTF8Bytes": [
+      253,
+      12
+    ]
+  },
+  "LastWeaponDPSUpdateUTC": "2026-11-15T00:47:07.360977+00:00",
+  "PresenceWeaponDPSCommit": "1d936e680cadb5d1130194e6d719b7e9d47cc294",
+  "VesperWeaponDPS": {
+    "Field": "base_component_dps",
+    "FirstTemplateDamageComponentOnly": true,
+    "SharedCalculator": true,
+    "AllGearViewsAndFullMCP": true,
+    "NativeModelClientUnchanged": true,
+    "ExactRecordedRequestsUnchanged": true,
+    "HarnessModuleSHA256": "67b6363505227e0b47ac22ad412b989275793368ddc758b0aa1d4443c58c855b",
+    "SharedMetricsSHA256": "3c6833b395bc1fca3038e8b60a9a0e8126d597a2906bef34ac6ab3b1a50879c8",
+    "LiveValuesVerified": {
+      "Raider Shortsword of Strength": 8.158,
+      "Stung": 6.0,
+      "Farstrider Sword": 5.758
+    },
+    "PresenceRelatedChecks": 318,
+    "PresenceFinalGearChecks": 66,
+    "HarnessChecks": 85,
+    "HarnessSubtests": 21,
+    "WorldOrGatewayRestartRequired": false,
+    "ModelsSettingsPreserved": true,
+    "OperatorGameplayOrModelCalls": 0
   }
 }

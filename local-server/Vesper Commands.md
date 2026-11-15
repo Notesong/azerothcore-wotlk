@@ -1015,6 +1015,27 @@ roll start, vote and resolution events; inspect the fresh returned state before 
 Refresh Local Context Gateway in ChatGPT if its cached action list does not yet
 accept `loot_roll`. The normal local controller does not depend on that refresh.
 
+## Precomputed weapon DPS — November 14
+
+Weapon item views now include `base_component_dps` beside the raw damage range and `delay_ms`.
+The same guarded calculator is used by body/social gear views and fresh full MCP observations,
+including equipped/carried items, inspection, vendors, buyback, quest rewards, loot rolls and trade
+item views. Equipment comparisons retain current/candidate values and their signed difference.
+Invalid or missing inputs stay unknown; armor does not receive a fake zero DPS.
+
+This is the first exposed item-template damage component per second, not a combat meter or total
+character damage. Other damage components, attack power, ammunition, buffs, enchants, procs and
+hit/crit/mitigation are excluded. Existing stats, eligibility, role guidance and equipment choices
+are unchanged. Exact historical request captures are not rewritten to add the metric.
+
+Live MCP verification: Raider Shortsword of Strength **8.158**, Stung **6.000**, Farstrider Sword
+**5.758**. The Raider sword was actually equipped at the read. The update needed no world or gateway
+restart and preserves the selected `gpt-5.6-sol` social model and disabled reasoning.
+
+Follow-up on the previous gear/chat fix: Aurenne confirmed Sol equipped the received waist, chest
+and cloak, and the server confirmed the belt/cloak worn. The later longer sword reply also arrived
+as two complete native chat packets (253 and 12 UTF-8 bytes), including its final word.
+
 ## Social gear visibility and complete chat — November 14
 
 Luna's active gameplay view keeps 16 detailed carried stacks. A completed incoming trade did not
@@ -1034,8 +1055,8 @@ Standalone Social/SPP behavior and direct MCP packet limits are preserved. No ne
 deliver a queued continuation, and no server restart or connector refresh was needed for this update.
 
 The saved real inventory replay now includes both belt and cloak, still using 16 of 34 carried rows.
-The update is installed; a fresh live request to wear the gear and an ordinary longer reply remain
-playtests. The operator did not equip items or send game chat during verification.
+Aurenne subsequently confirmed the gear choices, and native chat showed a complete longer reply
+over two safe packets. Further interruption/uncertainty cases remain covered by offline checks. The operator did not equip items or send game chat during verification.
 
 ## MCP context and direct gameplay
 

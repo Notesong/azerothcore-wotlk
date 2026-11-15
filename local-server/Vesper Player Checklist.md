@@ -292,8 +292,13 @@ Also: we should absolutely teach me to equip the damned bag before I become the 
 - [x] Replace native ordinary speech's mid-word 180-character cut with bounded 255-byte message pieces
   under the existing 500-character contract. Preserve source chips, per-piece receipts and confirmed
   history; no new model calls, uncertain replay or read-path sending. SPP remains unchanged.
-- [ ] Live-check a fresh request to equip the received belt/cloak and a longer natural reply. An available
-  equip action and an offline delivery test do not prove either choice happened in game.
+- [x] Aurenne confirmed that the selected 5.6 Sol equipped the received waist, chest and cloak;
+  native state confirmed War Paint Waistband and Burnished Cloak worn. A longer reply arrived as two
+  complete native packets (253 and 12 UTF-8 bytes), preserving its final word.
+- [x] Show precomputed qualified base weapon DPS in ordinary gear views and full MCP observations,
+  using one shared calculator. Invalid/unknown inputs remain unknown; no gear policy or action change.
+  Live values: Raider Shortsword of Strength 8.158, Stung 6.000, Farstrider Sword 5.758.
+  Presence checks: 318 related plus 66 final gear; Harness: 85 checks plus 21 subtests; rollout: 13 fault checks.
 
 - [x] Inspect carried/equipped items, eligibility, exposed stats and weapon information; equip or unequip through normal handlers.
 - [x] Paladin leveling guidance considers useful weapon upgrades, Strength, survival and mana rather than rarity alone. Unresolved modifiers remain unknown.

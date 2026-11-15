@@ -30,6 +30,7 @@ from .client import BridgeError, Client
 from .model_context import inspect_model_context
 from .full_context import read_full_context
 from .event_wait import FILTERS, journal, wait_events
+from .item_metrics import enrich_item_metrics
 
 
 PROTOCOL_VERSION = "2025-06-18"
@@ -188,6 +189,7 @@ class Inspector:
             result = dict(result)
             if stop_reason != "event_window_unavailable":
                 result.update(events=merged, event_cursor=cursor)
+            result = enrich_item_metrics(result)
             value = {"available": True, "character": self.character, "observation": _bounded(result),
                 "event_history": {"requested_since": since, "pages_read": pages,
                     "returned_events": len(result["events"]) if isinstance(result.get("events"), list) else None,
