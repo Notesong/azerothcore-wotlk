@@ -77,7 +77,9 @@ priority; unavailable or omitted contents remain unknown.
 
 Installed with a reversible Presence-controller update; no world/gateway/model-server restart.
 Offline checks cover full bags, stacking/copper/partial outcomes, cooldowns, uncertain delivery and
-context pressure. A post-install full-bag quest-stack pickup remains a live playtest. New equipment,
+context pressure. The live full-bag test passed: two local adventure loot receipts stored one
+Crystallized Mana Essence each, advancing his stack from 4 to 6 of 8 while all 36 slots stayed occupied.
+The user confirmed pickup; no operator gameplay/model actions were used. New equipment,
 extra inventory slots and trips to a vendor are separate normal gameplay choices. The current Social
 model can help with selling gray junk when asked, through ordinary vendor actions.
 

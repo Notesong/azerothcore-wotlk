@@ -324,7 +324,20 @@
     "AutomaticDiscardOrSale": false,
     "WorldGatewayModelRestartRequired": false,
     "SavedModelsSettingsPreserved": true,
-    "LiveFullBagStackPickupPlaytestPending": true,
-    "OperatorGameOrModelCalls": 0
+    "LiveFullBagStackPickupPlaytestPending": false,
+    "OperatorGameOrModelCalls": 0,
+    "LiveConfirmedLocalCorpseLootReceipts": 2,
+    "LiveQuestItemID": 22580,
+    "LiveQuestStackBefore": 4,
+    "LiveQuestStackAfter": 6,
+    "LiveGeneralFreeSlots": 0,
+    "LiveUserConfirmed": true,
+    "ModelsAtVerifiedRelease": {
+      "model": "qwen3.5-4b-action",
+      "social_model": "gpt-6.1-terra",
+      "social_provider": "openai",
+      "reasoning_effort": "none",
+      "social_reasoning_effort": "none"
+    }
   }
 }
