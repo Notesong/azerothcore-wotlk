@@ -59,6 +59,24 @@ The new report/link and shared Social history still need an in-game playtest.
 See the learned-abilities section in [Vesper Voice.md](Vesper%20Voice.md) for the
 exact identity rules and limits.
 
+## Homepoint / hearthstone bind location - November 14
+
+Vesper can now read `home_bind` in Body, Social and MCP observations. It reports the player's actual
+current saved home bind: area/map IDs, DBC enUS area/map names and XYZ coordinates. The area label
+is not a guessed inn or innkeeper. It is independent of his current location and hearthstone possession.
+Missing or invalid native data is explicitly unavailable; models do not infer it from old plans,
+quest text, the visible area or inventory. This observation does not add a hearthstone or bind action.
+
+MCP paths: `wow_observe.observation.home_bind` and `wow_status.live.observation.home_bind`.
+The existing connector passes the new fact through without a refresh. Both current model lanes
+retain it within the existing Body context budget, including combat/recovery views.
+
+Installed after a clean save/shutdown, hash-verified offline database backup and incremental core
+build. Live MCP and both installed model projections agreed: **Sunstrider Isle**, area 3431 on
+native map 530. This is the verified location at installation; a later ordinary home-bind change
+will update the current snapshot. Server settings and model choices were preserved, and the
+services remain independent of ChatGPT.
+
 ## Full bags and nearby corpse loot - November 14
 
 The local adventure routine now still permits a bounded normal loot attempt on a safe nearby

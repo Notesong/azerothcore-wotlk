@@ -14,6 +14,15 @@ The body is back on local **Qwen3.5-4B** (`qwen3.5-4b-action`); the social lane 
 This is the current saved selection verified November 14. Dated receipts and replays below describe the
 models selected at those times; behavior still needs playtesting.
 
+## Homepoint observation - installed and live-verified
+
+- [x] Expose authoritative current Player home bind with map/area IDs, DBC names and finite coordinates.
+  Explicit unknown when unavailable; no guessing an inn or using current location as a substitute.
+- [x] Retain the read-only fact in Body, Social and the existing MCP observe/status paths, independently
+  of hearthstone possession. Existing Body context budget and loot behavior remain.
+- [x] Live MCP, Social projection and Body projection agree on Sunstrider Isle (area3431/map530),
+  while the character's current area differs. Settings restored after clean backed-up core restart.
+
 ## Loot recovery with full bags - installed; quest-stack live check passed
 
 - [x] Permit safe nearby corpse loot with known zero empty slots, preserving ordinary native stack,
