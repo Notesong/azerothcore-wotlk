@@ -3,7 +3,7 @@
   "Root": "C:\\Games\\AzerothCore",
   "CoreRepository": "https://github.com/mod-playerbots/azerothcore-wotlk.git",
   "CoreBranch": "feat/vesper-bag-report-2026-11-14",
-  "CoreCommit": "b2d270a9f204ba582bb8548663ea5bc5021f4600",
+  "CoreCommit": "bea1e0df67a171c2fee560e5e62860ca76b494a6",
   "PlayerbotsCommit": "ecc4a537a3b43056e412fae63fb4a4271849b472",
   "AutoBalanceCommit": "1d707cb61a0962ab01e4123681e2d3b66cc558a2",
   "Configuration": "RelWithDebInfo x64",
@@ -359,5 +359,26 @@
     "OperatorGameOrModelCalls": 0
   },
   "LastVesperHomeBindUpdateUTC": "2026-11-15T03:40:11.091052+00:00",
-  "PresenceHomeBindCommit": "b7dbc878634dd470ddc9438f77ccac82e209790f"
+  "PresenceHomeBindCommit": "b7dbc878634dd470ddc9438f77ccac82e209790f",
+  "LastNativeInnBindUTC": "2026-11-15T04:30:33.946068+00:00",
+  "NativeInnBinding": {
+    "ExistingExactCurrentGossipOption": true,
+    "NormalConfirmationAndActivation": true,
+    "MatchingTypedUpdateAndCurrentHomeBindRequired": true,
+    "OriginalUUIDAndUnknownOutcomePreserved": true,
+    "OwnerHeldRestart": true,
+    "SavedSettingsPreserved": true,
+    "OfflineDatabaseBackupVerified": true,
+    "LiveBindPlaytestPending": false,
+    "LiveReplyRestoredVerified": true,
+    "NormalNPCMenuHandoffVerified": true,
+    "BodyLocalIntentQuietSettlingPreserved": true,
+    "ConnectorRefreshRequired": false,
+    "OperatorGameOrModelCalls": 0,
+    "LiveBindingConfirmed": true,
+    "BoundAreaAtVerification": "Tranquillien",
+    "BoundAreaIDAtVerification": 3488
+  },
+  "LastVesperInnBindUpdateUTC": "2026-11-15T04:38:37.036548+00:00",
+  "PresenceInnBindRecoveryCommit": "fc9636089a03d4a217cc571ca12d0639b3ab4718"
 }

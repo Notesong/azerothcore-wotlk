@@ -59,13 +59,38 @@ The new report/link and shared Social history still need an in-game playtest.
 See the learned-abilities section in [Vesper Voice.md](Vesper%20Voice.md) for the
 exact identity rules and limits.
 
+## Set homepoint through an innkeeper - November 14
+
+You can ask in party chat, for example: `Vesper, make this inn your home with Kalarin, then tell me
+where it is set.` He must use the current ordinary innkeeper menu and its advertised noncoded
+`Make this inn your home` option. Opening a menu is only a menu handoff, not a changed homepoint.
+
+The existing `gossip_select(target_guid, menu_id, option_id)` now completes that selected innkeeper
+choice through the normal server confirmation and activation handlers. It requires the exact typed
+confirmation for that player/session/NPC/original request, fresh normal eligibility and a one-time
+activation reservation. Only the typed bindpoint update plus the matching actual current home bind
+can confirm completion. Unexpected post-selection results, including handler exceptions, remain
+unknown under the original request UUID; they are not automatically replayed with another ID.
+Other gossip options retain their existing behavior. No connector refresh or new action name is needed.
+
+Social reply settling also now survives confirmed local wait/adventure intentions that dispatch no
+native action. Real/uncertain actions and fresh danger checks still invalidate delivery as before.
+Validated accepted original receipts report submission without claiming completion. A fresh exact
+ordinary NPC menu can resolve an originally accepted interaction handoff, just as questgiver UI did.
+This preserves action uncertainty while allowing fresh party questions to receive an answer.
+
+The user confirmed replies resumed. The core update was applied after a clean backed-up shutdown;
+settings, model choices and independent launchers were preserved.
+
+Live inn binding is confirmed: the native receipt and current snapshot agree on **Tranquillien**.
+
 ## Homepoint / hearthstone bind location - November 14
 
 Vesper can now read `home_bind` in Body, Social and MCP observations. It reports the player's actual
 current saved home bind: area/map IDs, DBC enUS area/map names and XYZ coordinates. The area label
 is not a guessed inn or innkeeper. It is independent of his current location and hearthstone possession.
 Missing or invalid native data is explicitly unavailable; models do not infer it from old plans,
-quest text, the visible area or inventory. This observation does not add a hearthstone or bind action.
+quest text, the visible area or inventory. Changing the bind uses the ordinary innkeeper flow above; hearthstone use is a separate capability.
 
 MCP paths: `wow_observe.observation.home_bind` and `wow_status.live.observation.home_bind`.
 The existing connector passes the new fact through without a refresh. Both current model lanes

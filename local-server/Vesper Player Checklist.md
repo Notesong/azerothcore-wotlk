@@ -14,6 +14,17 @@ The body is back on local **Qwen3.5-4B** (`qwen3.5-4b-action`); the social lane 
 This is the current saved selection verified November 14. Dated receipts and replays below describe the
 models selected at those times; behavior still needs playtesting.
 
+## Ordinary NPC interaction, Social replies and inn binding - installed
+
+- [x] Validated accepted original receipts truthfully indicate submission while remaining pending.
+- [x] Allow exact fresh ordinary-NPC gossip handoff from an originally accepted interaction; preserve
+  questgiver phases, original IDs and unknown/error/mismatch fences. Handoff is not binding success.
+- [x] Prevent confirmed non-dispatched local wait/adventure decisions from indefinitely resetting
+  Social quiet settling. Actual Full-loop tests reproduce the old bug; user confirmed replies resumed.
+- [x] Complete an explicitly selected current innkeeper option through normal typed confirmation,
+  one activation under the original UUID and verified actual homepoint update. No direct bind/SQL shortcut.
+- [x] Live user-requested inn binding confirmed by native receipt and current homepoint.
+
 ## Homepoint observation - installed and live-verified
 
 - [x] Expose authoritative current Player home bind with map/area IDs, DBC names and finite coordinates.
