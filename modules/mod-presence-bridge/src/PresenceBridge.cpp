@@ -42,6 +42,7 @@
 #include "Random.h"
 #include "PresenceGuardTelemetry.h"
 #include "PresenceItemUsePolicy.h"
+#include "PresenceInnBindPolicy.h"
 #include "PresenceLootRollPolicy.h"
 #include "PresenceQuestCommand.h"
 #include "PresenceQuestLifecyclePolicy.h"
@@ -1222,6 +1223,27 @@ public:
 
 private:
     GuardActionContext* _previous;
+};
+
+struct InnBindPacketContext
+{
+    WorldSession* session;
+    InnBindProtocol protocol;
+    std::chrono::steady_clock::time_point expires;
+};
+
+thread_local InnBindPacketContext* CurrentInnBindPacket = nullptr;
+
+struct InnBindPacketScope
+{
+    explicit InnBindPacketScope(InnBindPacketContext& context) : previous(CurrentInnBindPacket)
+    {
+        CurrentInnBindPacket = &context;
+    }
+
+    ~InnBindPacketScope() { CurrentInnBindPacket = previous; }
+
+    InnBindPacketContext* previous;
 };
 
 std::optional<Json::object> SpeechProvenance(Json::object const& request)
@@ -4471,6 +4493,7 @@ public:
         Player* player = session->GetPlayer();
         if (!player || !session->IsHeadless())
             return;
+        CaptureInnBindPacket(session, packet);
         CaptureResurrectionOffer(session, packet);
         if (CurrentTaxiPacket && CurrentTaxiPacket->session == session)
         {
@@ -7392,6 +7415,111 @@ private:
         }
     }
 
+    void CaptureInnBindPacket(WorldSession* session, WorldPacket const& packet)
+    {
+        InnBindPacketContext* context = CurrentInnBindPacket;
+        Player* player = session->GetPlayer();
+        if (!context || context->session != session || !player || !CurrentGuardAction
+            || CurrentGuardAction->action != "gossip_select"
+            || !context->protocol.Matches(CurrentGuardAction->owner.GetRawValue(), CurrentGuardAction->request)
+            || player->GetGUID().GetRawValue() != context->protocol.owner
+            || std::chrono::steady_clock::now() > context->expires)
+            return;
+        WorldPacket copy(packet);
+        if (packet.GetOpcode() == SMSG_BINDER_CONFIRM && packet.size() == 8)
+        {
+            ObjectGuid target;
+            copy >> target;
+            context->protocol.Confirm(player->GetGUID().GetRawValue(), CurrentGuardAction->request,
+                target.GetRawValue());
+        }
+        else if (packet.GetOpcode() == SMSG_BINDPOINTUPDATE && packet.size() == 20)
+        {
+            InnBindPoint observed;
+            copy >> observed.x >> observed.y >> observed.z >> observed.map >> observed.area;
+            InnBindPoint current{player->m_homebindMapId, player->m_homebindAreaId,
+                player->m_homebindX, player->m_homebindY, player->m_homebindZ};
+            context->protocol.ObserveUpdate(player->GetGUID().GetRawValue(), CurrentGuardAction->request,
+                observed, current);
+        }
+    }
+
+    Json::object InnBindGossipAction(Json::object const& request, Actor& actor, Player* player,
+        ObjectGuid target, uint32 menuId, uint32 optionId, uint32 beforeMoney)
+    {
+        if (CurrentInnBindPacket || !CommerceNpc(player, target, UNIT_NPC_FLAG_INNKEEPER)
+            || player->GetMap()->Instanceable() || !player->PlayerTalkClass->GetGossipMenu().GetItemData(optionId))
+            return Error(request, "invalid_innkeeper", "Binding requires the current ordinary innkeeper option");
+        uint32 map = player->GetMapId();
+        uint32 instance = player->GetInstanceId();
+        InnBindPacketContext context{actor.session.get(),
+            {player->GetGUID().GetRawValue(), target.GetRawValue(), Text(request, "id")},
+            std::chrono::steady_clock::now() + std::chrono::seconds(5)};
+        InnBindPacketScope scope(context);
+        auto outcome = [&](char const* status, char const* phase, char const* reason)
+        {
+            Json::object result{{"status", status}, {"phase", phase}, {"operation", "inn_bind"},
+                {"target_guid", std::to_string(target.GetRawValue())}, {"menu_id", menuId}, {"option_id", optionId},
+                {"confirmation_observed", context.protocol.confirmed},
+                {"activation_submitted", context.protocol.activated},
+                {"bindpoint_update_observed", context.protocol.updated},
+                {"outcome_uncertain", std::string_view(status) == "unknown"},
+                {"pending", false}, {"terminal", true}, {"reason", reason}};
+            Player* current = actor.session->GetPlayer();
+            if (current && current->GetGUID().GetRawValue() == context.protocol.owner)
+            {
+                result["home_bind"] = HomeBindSnapshot(current);
+                return CommerceResult(request, current, beforeMoney, std::move(result));
+            }
+            result["request_id"] = context.protocol.request;
+            result["home_bind"] = nullptr;
+            return Response(request, true, std::move(result));
+        };
+        // Only this exact selected option may produce an activatable confirmation.
+        WorldPacket select(CMSG_GOSSIP_SELECT_OPTION, 16);
+        select << target << menuId << optionId;
+        try
+        {
+            actor.session->HandleGossipSelectOptionOpcode(select);
+            if (!context.protocol.confirmed)
+                return outcome("unknown", "confirmation_missing", "inn_bind_confirmation_not_observed");
+            Player* current = actor.session->GetPlayer();
+            bool eligible = current && current->GetGUID().GetRawValue() == context.protocol.owner
+                && current->IsInWorld() && current->IsAlive() && !current->IsBeingTeleported()
+                && current->GetMapId() == map && current->GetInstanceId() == instance
+                && !current->GetMap()->Instanceable() && CommerceNpc(current, target, UNIT_NPC_FLAG_INNKEEPER)
+                && current->PlayerTalkClass;
+            if (eligible)
+            {
+                GossipMenu const& menu = current->PlayerTalkClass->GetGossipMenu();
+                GossipMenuItem const* option = menu.GetItem(optionId);
+                eligible = !menu.GetSenderGUID() && menu.GetMenuId() == menuId && option && !option->IsCoded
+                    && option->OptionType == GOSSIP_OPTION_INNKEEPER && menu.GetItemData(optionId)
+                    && std::chrono::steady_clock::now() <= context.expires;
+            }
+            WorldPacket activate(CMSG_BINDER_ACTIVATE, 8);
+            activate << target;
+            if (!context.protocol.ReserveActivation(eligible))
+                return outcome("unknown", "cancelled_before_activation", "inn_bind_context_changed_or_expired");
+            // Reserve immediately before dispatch; packet hooks only observe.
+            actor.session->HandleBinderActivateOpcode(activate);
+            current = actor.session->GetPlayer();
+            if (!context.protocol.updated || !current || current->GetGUID().GetRawValue() != context.protocol.owner)
+                return outcome("unknown", "result_unconfirmed", "inn_bind_result_unconfirmed");
+            InnBindPoint home{current->m_homebindMapId, current->m_homebindAreaId,
+                current->m_homebindX, current->m_homebindY, current->m_homebindZ};
+            if (home.map != map || !InnBindPointMatches(context.protocol.updatePoint, home)
+                || !MapMgr::IsValidMapCoord(home.map, home.x, home.y, home.z))
+                return outcome("unknown", "result_unconfirmed", "inn_bind_current_point_not_verified");
+            return outcome("completed", "bindpoint_updated", "");
+        }
+        catch (...)
+        {
+            // A dispatched handler may have changed state before throwing. Cache uncertainty under this UUID.
+            return outcome("unknown", "handler_exception", "inn_bind_handler_result_unconfirmed");
+        }
+    }
+
     std::optional<Json::object> CommerceAction(Json::object const& request, Json::object const& action,
         Actor& actor, Player* player, std::string const& type)
     {
@@ -7476,6 +7604,8 @@ private:
             GossipMenuItem const* option = menu.GetItem(optionId);
             if (menu.GetSenderGUID() != target || menu.GetMenuId() != menuId || !option || option->IsCoded)
                 return Error(request, "stale_gossip", "Choose a current advertised non-coded gossip option");
+            if (option->OptionType == GOSSIP_OPTION_INNKEEPER)
+                return InnBindGossipAction(request, actor, player, target, menuId, optionId, beforeMoney);
             WorldPacket packet(CMSG_GOSSIP_SELECT_OPTION, 16);
             packet << target << menuId << optionId;
             actor.session->HandleGossipSelectOptionOpcode(packet);
