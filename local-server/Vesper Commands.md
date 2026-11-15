@@ -59,6 +59,28 @@ The new report/link and shared Social history still need an in-game playtest.
 See the learned-abilities section in [Vesper Voice.md](Vesper%20Voice.md) for the
 exact identity rules and limits.
 
+## Full bags and nearby corpse loot - November 14
+
+The local adventure routine now still permits a bounded normal loot attempt on a safe nearby
+corpse when it observes zero general free bag slots. Existing item stacks and copper can still fit;
+zero empty slots does not prove every pickup is impossible. Normal server inventory validation
+remains authoritative. New items requiring an empty slot can still be left behind, and actual
+`partial`, `skipped_slots`, stored item counts and copper are exposed when the receipt reports them.
+This does not destroy, discard or sell anything automatically.
+
+The usual eight-yard scope, stationary nearby party lead, sight, observed danger, Moon/tame
+protection, per-corpse cooldown and original uncertain-request fences remain. Full-capacity chests
+remain excluded from this automatic routine. Unknown/invalid capacity does not authorize a pickup.
+In a quiet adventure, the compact Body view prioritizes one offered loot card ahead of lower-priority
+housekeeping, within its existing 12,288-byte bound. Required safety and current protocol facts keep
+priority; unavailable or omitted contents remain unknown.
+
+Installed with a reversible Presence-controller update; no world/gateway/model-server restart.
+Offline checks cover full bags, stacking/copper/partial outcomes, cooldowns, uncertain delivery and
+context pressure. A post-install full-bag quest-stack pickup remains a live playtest. New equipment,
+extra inventory slots and trips to a vendor are separate normal gameplay choices. The current Social
+model can help with selling gray junk when asked, through ordinary vendor actions.
+
 ## Controller cleanup: adventure alongside Aurenne
 
 **Installed November 14, 2026.** The Full controller was restored with saved settings preserved; no world-server restart was needed.

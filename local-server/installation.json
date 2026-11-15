@@ -311,5 +311,20 @@
     "LiveConfirmedWorkflow": "taxi_list then taxi_start in two decisions from one human message; in_flight and user confirmed",
     "FurtherEquipmentAndQuestDialogPlaytestsPending": true,
     "OperatorGameOrModelCalls": 0
+  },
+  "LastNativeLootRecoveryUpdateUTC": "2026-11-15T02:23:58.566225+00:00",
+  "PresenceNativeLootRecoveryCommit": "7b136cdaf83e3a0633ade824e69d2cd7a50a75f5",
+  "VesperNativeLootRecovery": {
+    "KnownZeroSlotsPermitBoundedCorpseAttempt": true,
+    "NativeStackCopperAndPartialValidation": true,
+    "FullCapacityChestsRemainExcluded": true,
+    "DangerMoonLeadRangeAndUncertaintyPreserved": true,
+    "OneGroundedLootCardRetainedWithinExistingContextBound": true,
+    "BoundedActualPartialLootReceiptFacts": true,
+    "AutomaticDiscardOrSale": false,
+    "WorldGatewayModelRestartRequired": false,
+    "SavedModelsSettingsPreserved": true,
+    "LiveFullBagStackPickupPlaytestPending": true,
+    "OperatorGameOrModelCalls": 0
   }
 }

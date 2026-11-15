@@ -10,9 +10,20 @@ Presence-controlled Blood Elf Paladin.
 For commands and operation, see [Vesper Commands.md](Vesper%20Commands.md). For ordinary Playerbots, custom alts, dungeon companions and the addon, see [Bot Guide.md](Bot%20Guide.md). Their commands and automation do not automatically apply to Vesper.
 
 The body is back on local **Qwen3.5-4B** (`qwen3.5-4b-action`); the social lane uses
-**GPT-6 Luna** (`gpt-6-luna`). Both use reasoning `none`, with Qwen thinking disabled.
-This is the November 1 cost choice. Dated receipts and replays below describe the
+**GPT-5.6 Sol** (`gpt-5.6-sol`). Both use reasoning `none`, with Qwen thinking disabled.
+This is the current saved selection verified November 14. Dated receipts and replays below describe the
 models selected at those times; behavior still needs playtesting.
+
+## Loot recovery with full bags - installed; live check pending
+
+- [x] Permit safe nearby corpse loot with known zero empty slots, preserving ordinary native stack,
+  copper and partial-loot handling. Keep automatic full-capacity chests excluded.
+- [x] Preserve danger/separation, Moon/tame, range, per-target cooldown and original-UUID uncertainty
+  safeguards. No automatic item destruction or additional model requests.
+- [x] Prioritize one grounded current loot card under quiet/adventure Body context pressure and expose bounded
+  exact native partial/skipped/storage receipt facts without inventing unseen contents.
+- [ ] Playtest a needed quest item stacking into full bags without another loot instruction.
+- [ ] Playtest refusal of a new-slot item, with partial pickup facts available to explain it.
 
 ## Current controller cleanup — installed; partial live check
 
