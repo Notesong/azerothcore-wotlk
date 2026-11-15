@@ -175,6 +175,28 @@ Json::object PositionOf(WorldObject const* object)
         {"z", object->GetPositionZ()}, {"orientation", object->GetOrientation()}};
 }
 
+Json::object HomeBindSnapshot(Player const* player)
+{
+    uint32 mapId = player->m_homebindMapId;
+    uint32 areaId = player->m_homebindAreaId;
+    MapEntry const* map = sMapStore.LookupEntry(mapId);
+    AreaTableEntry const* area = sAreaTableStore.LookupEntry(areaId);
+    char const* mapName = map ? map->name[0] : nullptr;
+    char const* areaName = area && area->mapid == mapId ? area->area_name[0] : nullptr;
+    bool finite = std::isfinite(player->m_homebindX) && std::isfinite(player->m_homebindY)
+        && std::isfinite(player->m_homebindZ);
+    bool available = finite && map && MapMgr::IsValidMapCoord(mapId,
+        player->m_homebindX, player->m_homebindY, player->m_homebindZ);
+    // The current homebind may name an area, not the individual inn or innkeeper.
+    return {{"source", "player_homebind"}, {"available", available}, {"map_id", mapId}, {"area_id", areaId},
+        {"x", std::isfinite(player->m_homebindX) ? Json::value(player->m_homebindX) : Json::value(nullptr)},
+        {"y", std::isfinite(player->m_homebindY) ? Json::value(player->m_homebindY) : Json::value(nullptr)},
+        {"z", std::isfinite(player->m_homebindZ) ? Json::value(player->m_homebindZ) : Json::value(nullptr)},
+        {"map_name", mapName && *mapName ? Json::value(mapName) : Json::value(nullptr)},
+        {"area_name", areaName && *areaName ? Json::value(areaName) : Json::value(nullptr)},
+        {"names_source", "dbc_enUS"}};
+}
+
 bool IsReleasedGhost(Player const* player)
 {
     return player->isDead() && player->HasPlayerFlag(PLAYER_FLAGS_GHOST);
@@ -6991,6 +7013,7 @@ private:
         self["controller_owned"] = _actors.contains(name) && _actors[name]->session->GetPlayer() == player;
         self["target_guid"] = std::to_string(player->GetTarget().GetRawValue());
         Json::object result{{"self", self}, {"sequence", sequence}, {"timestamp", timestamp}};
+        result["home_bind"] = HomeBindSnapshot(player);
         result["recovery"] = RecoverySnapshot(player);
         result["trade"] = TradeSnapshot(player);
         result["item_use"] = ItemUseSnapshot(player);
