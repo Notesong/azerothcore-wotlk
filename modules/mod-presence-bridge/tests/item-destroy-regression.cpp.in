@@ -150,6 +150,7 @@ struct Session
     }
 };
 struct Actor { std::unique_ptr<Session> session; };
+struct PendingItemUse { std::string request; bool unknown = false; };
 
 @@PRODUCTION_HELPERS@@
 
@@ -157,6 +158,7 @@ struct Bridge
 {
     std::mutex _eventMutex;
     std::map<ObjectGuid, Json::object> _itemDestroyReceipts;
+    std::map<Session*, PendingItemUse> _itemUses;
 @@PRODUCTION_RESPONSE@@
 @@PRODUCTION_METHODS@@
 };
@@ -298,6 +300,21 @@ int main()
         auto other = f.run(f.action(1000, "12"), "different");
         check(!other.at("ok").as_bool() && f.actor.session->calls == 1);
         check(f.player.GetItemByGuid(ObjectGuid(12))->count == 1000);
+    }
+    for (bool unknown : {false, true})
+    {
+        Fixture f;
+        f.bridge._itemUses[f.actor.session.get()] = PendingItemUse{"existing-use", unknown};
+        auto r = f.run(f.action());
+        check(!r.at("ok").as_bool());
+        check(status(r) == "failed" && !r.at("result").as_object().at("dispatched").as_bool());
+        check(!r.at("result").as_object().at("outcome_uncertain").as_bool());
+        auto const& blocker = r.at("result").as_object().at("blocking_request").as_object();
+        check(Text(blocker, "request_id") == "existing-use");
+        check(Text(blocker, "status") == (unknown ? "unknown" : "accepted"));
+        check(f.actor.session->calls == 0 && f.player.GetItemByGuid(ObjectGuid(11))->count == 1000);
+        f.bridge._itemUses.clear();
+        check(status(f.run(f.action())) == "completed" && f.actor.session->calls == 1);
     }
     std::cout << checks << " extracted native item-destroy checks passed\n";
 }

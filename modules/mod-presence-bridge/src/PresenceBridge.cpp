@@ -8398,6 +8398,17 @@ private:
     {
         {
             std::lock_guard<std::mutex> lock(_eventMutex);
+            if (auto use = _itemUses.find(actor.session.get()); use != _itemUses.end())
+            {
+                auto response = Error(request, "item_use_in_progress",
+                    "Resolve the original item-use request before destroying inventory");
+                response["result"] = Json::object{{"status", "failed"}, {"dispatched", false},
+                    {"outcome_uncertain", false}, {"destroyed", false}, {"destroyed_count", 0},
+                    {"blocking_request", Json::object{{"request_id", use->second.request},
+                        {"action_type", "use_item"}, {"status", use->second.unknown ? "unknown" : "accepted"},
+                        {"pending", true}, {"fenced", true}}}};
+                return response;
+            }
             if (auto found = _itemDestroyReceipts.find(player->GetGUID()); found != _itemDestroyReceipts.end()
                 && Text(found->second, "status") == "unknown")
             {
