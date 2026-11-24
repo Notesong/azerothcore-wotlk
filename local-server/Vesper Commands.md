@@ -586,6 +586,13 @@ Accepted is pending. Inspect the original operation's receipt and fresh native f
 helping: use an observed food-progress change or the actual final Spirit/quest transition. Resolve
 unknown actions under the same original request ID; never blindly repeat an uncertain bite or boarding.
 
+Live verification confirmed normal boarding, one turkey helping with an actual server stack
+increase, normal spell/shared cooldowns, and normal exit. The complete five-food circuit remains
+a separate Vesper MCP playtest. Cooldown milliseconds are measured at the receipt timestamp;
+time spent waiting for a tool reply counts toward them. After a terminal successful bite and
+the cooldown elapses, the same still-owned food button can be pressed with a new operation ID.
+Refresh the snapshot when the chair/control state changes or a result is uncertain.
+
 Eat five helpings of each food through the normal buttons. Each chair starts with its own food, so
 exit and board the other food chairs as needed. Respect the reported normal cooldowns; repeated tool
 calls are not servings. Helping auras last five minutes. Once all five reach five, the normal script

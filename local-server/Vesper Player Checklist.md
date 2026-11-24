@@ -398,8 +398,9 @@ Also: we should absolutely teach me to equip the damned bag before I become the 
   objective 0/5 through 5/5. Earlier cooking or traded food must not be counted as this quest's progress.
 - [x] Expose direct MCP feast-chair boarding, the current chair's food buttons and normal exit,
   with server serving/cooldown/Spirit/quest facts and truthful original-request receipts.
-- [ ] Playtest normal boarding, food progress and exit; then verify the full five-food feast circuit
-  through Vesper's MCP visit. Client Bartender bar visibility is a separate issue.
+- [x] Verify normal boarding, one real turkey helping (server stack +1) and normal exit.
+- [ ] Verify the full five-food feast circuit through Vesper's MCP visit. Client Bartender bar
+  visibility is a separate issue.
 - [ ] Add deliberate Body/Social feast planning using the same normal vehicle controls.
 
 

@@ -3,7 +3,7 @@
   "Root": "C:\\Games\\AzerothCore",
   "CoreRepository": "https://github.com/mod-playerbots/azerothcore-wotlk.git",
   "CoreBranch": "feat/vesper-bag-report-2026-11-14",
-  "CoreCommit": "90856b82b9a608f71e3b67b34b97b30568cdecd8",
+  "CoreCommit": "593f8f2ac751c06304f045624c53d70cb0e09fb7",
   "PlayerbotsCommit": "ecc4a537a3b43056e412fae63fb4a4271849b472",
   "AutoBalanceCommit": "1d707cb61a0962ab01e4123681e2d3b66cc558a2",
   "Configuration": "RelWithDebInfo x64",
@@ -691,9 +691,9 @@
     },
     "AppSourceManifestSHA256": "947b53421c3ec32a1435d06fb9da7f55c60a2e05e95cb13e7a81e12e7d2d0028",
     "OfflineChecksValidated": true,
-    "LiveFeastPlaytestPending": true,
+    "LiveFeastPlaytestPending": false,
     "QuestCompletionNotClaimedByInstallation": true,
-    "ServerCooldownCorrectionPending": true,
+    "ServerCooldownCorrectionPending": false,
     "InitialMCPVerification": {
       "Boarded": true,
       "Food": "turkey",
@@ -702,6 +702,31 @@
       "ConnectorRefreshConfirmed": true,
       "CastCooldownCardObservedMS": 0,
       "FullCircuitNotClaimed": true
+    },
+    "NormalDBCCooldownsRecordedOnceAfterOwnedGO": true,
+    "CooldownRecordingOutsideEventMutex": true,
+    "NativeChecksPassed": 480,
+    "FullFiveFoodCircuitPlaytestPending": true,
+    "LiveFeastProofSHA256": "a7613512a52712e23ef7be72cd9c5e303565793a4b1784eb23ce9bee96bcb5a6",
+    "LiveFeastProofPath": "C:\\Games\\AzerothCore\\feast-cooldown-2026-11-24\\live-feast-proof.json",
+    "LiveFeastVerified": {
+      "NormalBoarding": true,
+      "NormalFoodSpellAndHelpingIncrease": true,
+      "Food": "turkey",
+      "HelpingDelta": 1,
+      "NormalExit": true,
+      "SpellCooldownObservedMS": 3000,
+      "SharedFoodCooldownObserved": true,
+      "OperatorModelCalls": 0,
+      "MCPConnectorRefreshPending": false
+    },
+    "Checks": {
+      "NativePassed": 480,
+      "HarnessPassed": 580,
+      "GatewayPassed": 140,
+      "DeploymentHelperPassed": 27,
+      "AppMetadataAndAllowlistChecks": 10
     }
-  }
+  },
+  "LastNativeFeastCooldownUTC": "2026-11-24T23:38:58.428495+00:00"
 }
