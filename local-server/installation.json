@@ -454,5 +454,27 @@
     "WorldRestartRequired": false,
     "LiveNewEpisodePlaytestPending": true,
     "BackupPath": "C:/Games/AzerothCore/local-qwen-private/quest-blocker-backup-2026-11-24"
+  },
+  "LastVesperNpcApproachUpdateUTC": "2026-11-24T19:29:08.389879+00:00",
+  "PresenceNpcApproachCommit": "e8dd34b29bae4cb1d7023271b6724840e64a7e90",
+  "VesperNpcApproach": {
+    "ExtraNpcObjectApproachSpacingYards": 0.5,
+    "NpcObjectStandoffFromCenterYards": 2.5,
+    "PlayerRecoveryStandoffFromCenterYards": 2.0,
+    "SavedFollowSpacingPreserved": true,
+    "FreshExplicitNpcObjectCenterMovesNormalized": true,
+    "GenericWaypointsAndRawMCPExactMovesPreserved": true,
+    "MovingPlayersHostilesDoorsTransportsAndTrapsExcluded": true,
+    "CloseHorizontalCrossFloorPathsPreserved": true,
+    "OriginalAndActualDestinationsRecorded": true,
+    "ActualMovementTrackingUsesAdjustedPoint": true,
+    "LocalMoveSchemaAllowsOptionalTargetGuid": true,
+    "NormalPathRangeLOSAndProtectionGuardsPreserved": true,
+    "SavedModelsAndControllerIntentPreserved": true,
+    "WorldRestartRequired": false,
+    "OfflineTestsPassed": 437,
+    "KnownUnchangedCatalogBudgetTestDeselected": 1,
+    "LiveVisualPlaytestPending": true,
+    "BackupPath": "C:/Games/AzerothCore/local-qwen-private/npc-standoff-backup-2026-11-24"
   }
 }
