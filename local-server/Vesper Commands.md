@@ -564,6 +564,13 @@ WoW's `/follow Vesper` makes **your character** follow him.
 
 ## Vesper's shopping, training and gear controls
 
+Trainer catalogs use 24-row pages and include known, currently available and unavailable lessons.
+Qwen's action shortlist contains up to two lessons he can currently learn and afford, with a few supporting
+rows. Active Social and MCP can inspect the full current page. The grounded `trainer_page` card includes
+page counts and the exact next-page action when the current trainer is ready and in range; unseen pages
+are not evidence that there are no more lessons. Ask him to check the remaining pages if needed.
+
+
 The body planner can inspect nearby vendor and trainer menus, buy and sell items,
 use the normal vendor buyback list, repair gear, learn offered spells, inspect
 carried items, and equip or unequip them. Prices and stock, training requirements,

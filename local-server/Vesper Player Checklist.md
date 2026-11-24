@@ -380,6 +380,10 @@ Also: we should absolutely teach me to equip the damned bag before I become the 
 
 ## 8. Training and talents — training installed; talents not built
 
+- [x] Preserve current trainer-page counts and the exact validated next-page action in Qwen's final compact
+  view. Keep available/affordable learning choices distinct from known/unavailable lesson rows; stale,
+  superseded and out-of-range menus do not advertise paging. Offline 48-lesson and readiness cases pass.
+
 - [x] Inspect trainer offers/requirements and learn a chosen offered spell with normal costs and prerequisites.
 - [x] Ground currently available, affordable trainer rows in exact `train_spell` actions. State 0 means available,
   1 unavailable and 2 known; opening the list does not purchase anything.
