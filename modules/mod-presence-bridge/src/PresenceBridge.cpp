@@ -634,7 +634,7 @@ Json::object CookingFocusFacts(Player* player, uint32 required)
             && go->GetGOInfo()->spellFocus.focusId == required;
     };
     Acore::GameObjectListSearcher<decltype(check)> searcher(player, objects, check);
-    Cell::VisitGridObjects(player, searcher, player->GetVisibilityRange());
+    Cell::VisitObjects(player, searcher, player->GetVisibilityRange());
     std::vector<GameObject*> ordered(objects.begin(), objects.end());
     std::sort(ordered.begin(), ordered.end(), [player](GameObject* a, GameObject* b)
     {
