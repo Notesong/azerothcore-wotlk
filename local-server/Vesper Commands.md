@@ -753,19 +753,26 @@ The November 1 observation showed Ralen 1/1 and Meledor 0/1; normal group credit
 can advance these objectives without Vesper using the rod. `cast` requires a
 learned spell and does not activate carried items.
 
-### Self-restoration consumables
+### Potions and self-use consumables
 
-The first carried-item action is `{"type":"use_item","item_guid":"<observed owned GUID>"}`.
-This is a planner/MCP action, not a slash command. Its initial scope is self-restoration potions and
-food/drink with supported simple self-only effects. The server derives the item spell and actual bag/slot;
-do not pass a spell, target, item template ID or quantity. Quest tools, the hearthstone, scripted items,
-ground/item targeting and other item families remain separate work.
+Give Vesper the potions, then ask normally in party chat: "Use a healing potion if you need one" or
+"Use your Swim Speed Potion before we swim across." Body and Social can choose an available exact item;
+direct MCP control can use the same action. He cannot use a potion he does not carry.
 
-An item's `use_state` reports supported effects, cooldown, partial readiness and blocking reasons.
-A ready exact action does not guarantee that the normal game handler will accept the use. Vesper chooses
-whether and when to consume it; this does not introduce automatic healing or drinking. Movement is not
-automatically stopped to use food or water. The compact body view offers at most four current candidates;
-full MCP observations retain the item facts.
+The planner/MCP action is `{"type":"use_item","item_guid":"<observed owned GUID>"}`.
+Supported items include simple self-only health/mana potions, food/drink and utility potions/elixirs/flasks
+whose verified effects are supported. Examples include swim speed, water breathing, movement speed,
+invisibility and ordinary stat/armor boosts. Availability comes from each actual item's `use_state`,
+not its name. Some complex or scripted consumables remain unsupported. Quest tools, hearthstones,
+ground/item targeting and effects that could harm a protected creature remain separate work.
+The server derives the item spell and actual bag/slot; do not supply a spell, target or quantity.
+
+`use_state` reports the spell, `utility_effects`, duration, cooldown, partial readiness and blocking reasons.
+The current self snapshot reports swimming, being in water and being underwater. These are facts for the
+model to use when deciding whether a potion is worth spending, not instructions to drink every ready item.
+An existing matching aura blocks redundant use; the normal game handler still enforces restrictions and
+shared cooldowns. Movement is not automatically stopped to eat or drink. Compact views keep a bounded
+set of useful offers; full MCP observations retain the item facts.
 
 Use the original operation ID to inspect the result. Acceptance is pending, a correlated spell emission
 is distinct from observed consumption, and food/drink restoration continues over time. The receipt reports

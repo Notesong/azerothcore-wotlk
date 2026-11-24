@@ -1,0 +1,344 @@
+#include "PresenceItemUsePolicy.h"
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <cstdint>
+#include <iostream>
+#include <map>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+using uint8 = std::uint8_t;
+using uint32 = std::uint32_t;
+using int32 = std::int32_t;
+using EnchantmentSlot = uint8;
+constexpr uint8 MAX_ITEM_PROTO_SPELLS = 5;
+constexpr uint8 MAX_ENCHANTMENT_SLOT = 3;
+constexpr uint8 MAX_SPELL_ITEM_ENCHANTMENT_EFFECTS = 3;
+constexpr uint8 EFFECT_0 = 0, EFFECT_1 = 1, EFFECT_2 = 2;
+constexpr uint32 SPELL_LINK_HIT = 1000000, SPELL_LINK_AURA = 2000000;
+enum
+{
+    ITEM_CLASS_CONSUMABLE = 0, ITEM_SUBCLASS_POTION = 1, ITEM_SUBCLASS_ELIXIR = 2,
+    ITEM_SUBCLASS_FLASK = 3, ITEM_SUBCLASS_FOOD = 5, INVTYPE_NON_EQUIP = 0,
+    ITEM_ENCHANTMENT_TYPE_USE_SPELL = 7, ITEM_SPELLTRIGGER_ON_USE = 0,
+    SPELLFAMILY_GENERIC = 0, TARGET_UNIT_CASTER = 1, POWER_MANA = 0,
+    SPELL_EFFECT_APPLY_AURA = 6, SPELL_EFFECT_HEAL = 10, SPELL_EFFECT_CREATE_ITEM = 24,
+    SPELL_EFFECT_ENERGIZE = 30, SPELL_EFFECT_HEAL_PCT = 136, SPELL_EFFECT_ENERGIZE_PCT = 137,
+    SPELL_AURA_PERIODIC_HEAL = 8, SPELL_AURA_MOD_INVISIBILITY = 18,
+    SPELL_AURA_MOD_INVISIBILITY_DETECT = 19, SPELL_AURA_MOD_RESISTANCE = 22,
+    SPELL_AURA_MOD_STAT = 29, SPELL_AURA_MOD_INCREASE_SPEED = 31,
+    SPELL_AURA_MOD_INCREASE_SWIM_SPEED = 58, SPELL_AURA_MOD_REGEN = 84,
+    SPELL_AURA_MOD_POWER_REGEN = 85, SPELL_AURA_PERIODIC_ENERGIZE = 24,
+    SPELL_AURA_OBS_MOD_HEALTH = 20, SPELL_AURA_OBS_MOD_POWER = 21,
+    SPELL_AURA_WATER_BREATHING = 82, SPELL_AURA_MOD_ATTACK_POWER = 99,
+    SPELL_AURA_WATER_WALK = 104, SPELL_AURA_FEATHER_FALL = 105,
+    SPELL_AURA_MOD_RANGED_ATTACK_POWER = 124, SPELL_AURA_MOD_MELEE_HASTE = 138,
+    SPELL_AURA_MOD_RANGED_HASTE = 140, SPELL_AURA_PERIODIC_DUMMY = 226
+};
+struct Target
+{
+    uint32 value = 0;
+    uint32 GetTarget() const { return value; }
+};
+struct SpellEffectInfo
+{
+    uint32 Effect = 0, ApplyAuraName = 0, TriggerSpell = 0, ChainTarget = 0, Mechanic = 0;
+    uint32 Amplitude = 0, ItemType = 0;
+    uint8 EffectIndex = 0;
+    int32 BasePoints = 0, DieSides = 1, MiscValue = 0, MiscValueB = 0;
+    Target TargetA{TARGET_UNIT_CASTER}, TargetB{};
+    bool area = false, areaAura = false, radius = false;
+    bool IsEffect() const { return Effect != 0; }
+    bool IsEffect(uint32 kind) const { return Effect == kind; }
+    bool IsAura(uint32 kind) const { return Effect == SPELL_EFFECT_APPLY_AURA && ApplyAuraName == kind; }
+    bool IsTargetingArea() const { return area; }
+    bool IsAreaAuraEffect() const { return areaAura; }
+    bool HasRadius() const { return radius; }
+};
+struct SpellInfo
+{
+    std::array<SpellEffectInfo, 3> Effects{};
+    uint32 Id = 0, ProcFlags = 0, Mechanic = 0, SpellFamilyName = 0;
+    std::array<uint32, 3> SpellFamilyFlags{};
+    bool positive = true, passive = false, channeled = false, area = false;
+    uint32 explicitMask = 0;
+    bool IsPositive() const { return positive; }
+    bool IsPassive() const { return passive; }
+    bool IsChanneled() const { return channeled; }
+    bool IsTargetingArea() const { return area; }
+    uint32 GetExplicitTargetMask() const { return explicitMask; }
+    auto const& GetEffects() const { return Effects; }
+};
+struct FakeSpellMgr
+{
+    std::map<uint32, SpellInfo> spells;
+    std::set<int32> links;
+    SpellInfo const* GetSpellInfo(uint32 id) const
+    {
+        auto found = spells.find(id);
+        return found == spells.end() ? nullptr : &found->second;
+    }
+    bool GetSpellLinked(int32 id) const { return links.contains(id); }
+};
+struct FakeObjectMgr
+{
+    std::map<uint32, std::vector<std::pair<uint32, uint32>>> scripts;
+    std::map<uint32, std::string> names;
+    auto GetSpellScriptsBounds(uint32 id)
+    {
+        auto& entries = scripts[id];
+        return std::make_pair(entries.begin(), entries.end());
+    }
+    std::string const& GetScriptName(uint32 id) const { return names.at(id); }
+};
+struct EnchantEntry { std::array<uint32, 3> type{}; };
+struct FakeEnchantStore
+{
+    EnchantEntry use{{ITEM_ENCHANTMENT_TYPE_USE_SPELL, 0, 0}};
+    EnchantEntry const* LookupEntry(uint32 id) const { return id ? &use : nullptr; }
+};
+struct ProtoSpell { int32 SpellId = 0; uint32 SpellTrigger = ITEM_SPELLTRIGGER_ON_USE; };
+struct ItemTemplate
+{
+    uint32 Class = ITEM_CLASS_CONSUMABLE, SubClass = ITEM_SUBCLASS_POTION;
+    uint32 InventoryType = INVTYPE_NON_EQUIP, ScriptId = 0, ItemId = 0;
+    std::array<ProtoSpell, MAX_ITEM_PROTO_SPELLS> Spells{};
+};
+struct Item
+{
+    ItemTemplate proto;
+    uint32 enchantment = 0;
+    ItemTemplate const* GetTemplate() const { return &proto; }
+    uint32 GetEnchantmentId(EnchantmentSlot slot) const { return !slot ? enchantment : 0; }
+};
+FakeSpellMgr spellMgr;
+FakeObjectMgr objectMgr;
+FakeEnchantStore sSpellItemEnchantmentStore;
+auto sSpellMgr = &spellMgr;
+auto sObjectMgr = &objectMgr;
+using namespace Presence;
+
+// Extracted verbatim from the staged production source by the runner.
+@@PRODUCTION_CLASSIFIER@@
+
+SpellEffectInfo Aura(uint32 kind, int32 amount = 1)
+{
+    SpellEffectInfo effect;
+    effect.Effect = SPELL_EFFECT_APPLY_AURA;
+    effect.ApplyAuraName = kind;
+    effect.BasePoints = amount;
+    return effect;
+}
+Item Make(uint32 entry, uint32 spell, uint32 subclass = ITEM_SUBCLASS_POTION)
+{
+    Item item;
+    item.proto.ItemId = entry;
+    item.proto.SubClass = subclass;
+    item.proto.Spells[0].SpellId = int32(spell);
+    spellMgr.spells[spell].Id = spell;
+    return item;
+}
+int main()
+{
+    unsigned checks = 0;
+    auto check = [&checks](bool condition) { assert(condition); ++checks; };
+    auto supported = [](Item const& item) { return SelfConsumableUse(&item).spell != nullptr; };
+    auto unsupported = [&check, &supported](Item const& item) { check(!supported(item)); };
+    check(!SelfConsumableUse(nullptr).spell);
+
+    // Local item_template and Spell.dbc fixtures: potion spell 439 heals,
+    // 437 energizes mana; 7840 swim speed; 2379 swiftness; 7178 water breathing;
+    // 3680 invisibility/detection; 2367 strength; 673 armor.
+    Item health = Make(118, 439);
+    auto& heal = spellMgr.spells[439].Effects[0];
+    heal.Effect = SPELL_EFFECT_HEAL;
+    heal.BasePoints = 69;
+    heal.DieSides = 21;
+    check(supported(health));
+    check(SelfConsumableUse(&health).health && SelfConsumableUse(&health).utilityEffects.empty());
+    Item mana = Make(2455, 437);
+    auto& energize = spellMgr.spells[437].Effects[0];
+    energize.Effect = SPELL_EFFECT_ENERGIZE;
+    energize.BasePoints = 69;
+    energize.DieSides = 21;
+    check(supported(mana) && SelfConsumableUse(&mana).power);
+    Item swim = Make(6372, 7840);
+    spellMgr.spells[7840].Effects[0] = Aura(SPELL_AURA_MOD_INCREASE_SWIM_SPEED, 99);
+    check(supported(swim));
+    check(SelfConsumableUse(&swim).aura);
+    check(SelfConsumableUse(&swim).utilityEffects == std::vector<std::string>{"swim_speed"});
+    Item speed = Make(2459, 2379);
+    spellMgr.spells[2379].Effects[0] = Aura(SPELL_AURA_MOD_INCREASE_SPEED, 49);
+    check(supported(speed));
+    Item breathing = Make(5996, 7178, ITEM_SUBCLASS_ELIXIR);
+    spellMgr.spells[7178].Effects[0] = Aura(SPELL_AURA_WATER_BREATHING, -1);
+    spellMgr.spells[7178].Effects[0].TriggerSpell = 7179;
+    auto& recipe = spellMgr.spells[7179].Effects[0];
+    recipe.Effect = SPELL_EFFECT_CREATE_ITEM;
+    recipe.ItemType = 5996;
+    check(supported(breathing));
+    check(SelfConsumableUse(&breathing).utilityEffects == std::vector<std::string>{"water_breathing"});
+    Item invisibility = Make(3823, 3680);
+    spellMgr.spells[3680].Effects[0] = Aura(SPELL_AURA_MOD_INVISIBILITY, 199);
+    spellMgr.spells[3680].Effects[1] = Aura(SPELL_AURA_MOD_INVISIBILITY_DETECT, 999);
+    check(supported(invisibility));
+    check(SelfConsumableUse(&invisibility).utilityEffects.size() == 2);
+    Item strength = Make(2454, 2367, ITEM_SUBCLASS_ELIXIR);
+    spellMgr.spells[2367].Effects[0] = Aura(SPELL_AURA_MOD_STAT, 3);
+    spellMgr.spells[2367].Effects[0].TriggerSpell = 2329;
+    spellMgr.spells[2329].Effects[0].Effect = SPELL_EFFECT_CREATE_ITEM;
+    spellMgr.spells[2329].Effects[0].ItemType = 2454;
+    check(supported(strength));
+    Item armor = Make(5997, 673, ITEM_SUBCLASS_ELIXIR);
+    spellMgr.spells[673].Effects[0] = Aura(SPELL_AURA_MOD_RESISTANCE, 49);
+    spellMgr.spells[673].Effects[0].TriggerSpell = 7183;
+    spellMgr.spells[7183].Effects[0].Effect = SPELL_EFFECT_CREATE_ITEM;
+    spellMgr.spells[7183].Effects[0].ItemType = 5997;
+    check(supported(armor));
+
+    Item base = Make(90000, 90001);
+    auto baseSpell = spellMgr.spells[90001];
+    baseSpell.Effects[0] = Aura(SPELL_AURA_MOD_INCREASE_SWIM_SPEED, 99);
+    auto reset = [&]() { spellMgr.spells[90001] = baseSpell; };
+    reset();
+    check(supported(base));
+    for (uint32 subclass : {uint32(ITEM_SUBCLASS_ELIXIR), uint32(ITEM_SUBCLASS_FLASK)})
+    {
+        Item changed = base;
+        changed.proto.SubClass = subclass;
+        check(supported(changed));
+    }
+    for (uint32 subclass : {uint32(ITEM_SUBCLASS_FOOD), uint32(6), uint32(8)})
+    {
+        Item changed = base;
+        changed.proto.SubClass = subclass;
+        unsupported(changed);
+    }
+    for (auto member : {&ItemTemplate::Class, &ItemTemplate::InventoryType, &ItemTemplate::ScriptId})
+    {
+        Item changed = base;
+        changed.proto.*member = 1;
+        unsupported(changed);
+    }
+    Item changed = base;
+    changed.enchantment = 1;
+    unsupported(changed);
+    changed = base;
+    changed.proto.Spells[1].SpellId = 439;
+    unsupported(changed);
+    changed = base;
+    changed.proto.Spells[0].SpellTrigger = 1;
+    unsupported(changed);
+    changed.proto.Spells[0].SpellId = -1;
+    unsupported(changed);
+    for (auto member : {&SpellInfo::passive, &SpellInfo::channeled, &SpellInfo::area})
+    {
+        reset();
+        spellMgr.spells[90001].*member = true;
+        unsupported(base);
+    }
+    reset();
+    spellMgr.spells[90001].positive = false;
+    unsupported(base);
+    for (auto member : {&SpellInfo::ProcFlags, &SpellInfo::Mechanic, &SpellInfo::explicitMask})
+    {
+        reset();
+        spellMgr.spells[90001].*member = 1;
+        unsupported(base);
+    }
+    reset();
+    objectMgr.scripts[90001] = {{90001, 1}};
+    objectMgr.names[1] = "unreviewed_potion_script";
+    unsupported(base);
+    objectMgr.scripts.clear();
+    for (int32 linked : {int32(90001), -int32(90001), int32(90001 + SPELL_LINK_HIT),
+        int32(90001 + SPELL_LINK_AURA), -int32(90001 + SPELL_LINK_AURA)})
+    {
+        reset();
+        spellMgr.links.insert(linked);
+        unsupported(base);
+        spellMgr.links.clear();
+    }
+    for (auto member : {&SpellEffectInfo::area, &SpellEffectInfo::areaAura, &SpellEffectInfo::radius})
+    {
+        reset();
+        spellMgr.spells[90001].Effects[0].*member = true;
+        unsupported(base);
+    }
+    for (auto member : {&SpellEffectInfo::ChainTarget, &SpellEffectInfo::Mechanic,
+        &SpellEffectInfo::Amplitude})
+    {
+        reset();
+        spellMgr.spells[90001].Effects[0].*member = 1;
+        unsupported(base);
+    }
+    reset();
+    spellMgr.spells[90001].Effects[0].TargetA.value = 6;
+    unsupported(base);
+    reset();
+    spellMgr.spells[90001].Effects[0].TargetB.value = 1;
+    unsupported(base);
+    reset();
+    spellMgr.spells[90001].Effects[0].MiscValueB = 1;
+    unsupported(base);
+    reset();
+    spellMgr.spells[90001].Effects[0].BasePoints = -1;
+    unsupported(base);
+    reset();
+    spellMgr.spells[90001].Effects[0].DieSides = -1;
+    unsupported(base);
+    for (uint32 unsafeAura : {uint32(3), uint32(15), uint32(42), uint32(43), uint32(64),
+        uint32(69), uint32(74), uint32(226)})
+    {
+        reset();
+        spellMgr.spells[90001].Effects[0].ApplyAuraName = unsafeAura;
+        unsupported(base);
+    }
+    for (uint32 unsafeEffect : {uint32(2), uint32(24), uint32(64), uint32(77)})
+    {
+        reset();
+        spellMgr.spells[90001].Effects[1].Effect = unsafeEffect;
+        unsupported(base);
+    }
+    reset();
+    spellMgr.spells[90001].Effects[0].TriggerSpell = 999999;
+    unsupported(base);
+    spellMgr.spells[999999].Effects[0].Effect = SPELL_EFFECT_CREATE_ITEM;
+    spellMgr.spells[999999].Effects[0].ItemType = 90000;
+    check(supported(base));
+    spellMgr.spells[999999].Effects[0].ItemType = 123;
+    unsupported(base);
+    spellMgr.spells[999999].Effects[0].ItemType = 90000;
+    spellMgr.spells[999999].Effects[0].TriggerSpell = 439;
+    unsupported(base);
+    spellMgr.spells[999999].Effects[0].TriggerSpell = 0;
+    spellMgr.spells[999999].Effects[1].Effect = SPELL_EFFECT_HEAL;
+    unsupported(base);
+    spellMgr.spells[999999].Effects[1].Effect = SPELL_EFFECT_CREATE_ITEM;
+    spellMgr.spells[999999].Effects[1].ItemType = 90000;
+    unsupported(base);
+    spellMgr.spells[999999].Effects = {};
+    unsupported(base);
+    for (uint32 aura : {uint32(SPELL_AURA_MOD_INCREASE_SWIM_SPEED), uint32(SPELL_AURA_WATER_BREATHING),
+        uint32(SPELL_AURA_MOD_INCREASE_SPEED), uint32(SPELL_AURA_WATER_WALK), uint32(SPELL_AURA_FEATHER_FALL),
+        uint32(SPELL_AURA_MOD_INVISIBILITY), uint32(SPELL_AURA_MOD_INVISIBILITY_DETECT), uint32(SPELL_AURA_MOD_STAT),
+        uint32(SPELL_AURA_MOD_RESISTANCE), uint32(SPELL_AURA_MOD_ATTACK_POWER),
+        uint32(SPELL_AURA_MOD_RANGED_ATTACK_POWER), uint32(SPELL_AURA_MOD_MELEE_HASTE),
+        uint32(SPELL_AURA_MOD_RANGED_HASTE)})
+    {
+        reset();
+        spellMgr.spells[90001].Effects[0] = Aura(aura);
+        check(supported(base));
+        check(SelfConsumableUse(&base).utilityEffects.size() == 1);
+    }
+    reset();
+    spellMgr.spells[90001].Effects[1] = spellMgr.spells[90001].Effects[0];
+    check(SelfConsumableUse(&base).utilityEffects.size() == 1);
+    reset();
+    spellMgr.spells[90001].Effects[1] = heal;
+    check(supported(base) && SelfConsumableUse(&base).health);
+    std::cout << checks << " extracted native consumable-classifier checks passed\n";
+}

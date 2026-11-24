@@ -36,6 +36,9 @@ def test_closed_schema_and_discovery_keep_self_restoration_scope_explicit():
     assert row['additionalProperties'] is False
     tool = next(row for row in _additional_tools() if row['name'] == 'wow_act')
     assert 'use_item(item_guid)' in tool['description'] and 'self-restoration' in tool['description']
+    assert 'utility potion/elixir/flask' in tool['description']
+    assert 'use_state.utility_effects' in tool['description']
+    assert 'do not consume merely because ready' in tool['description']
     assert 'accepted is pending' in tool['description']
 
 

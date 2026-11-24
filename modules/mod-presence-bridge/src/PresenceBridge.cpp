@@ -545,13 +545,14 @@ bool CarriedItem(Player const* player, Item const* item)
             && player->GetBagByPos(bag) && slot < player->GetBagByPos(bag)->GetBagSize());
 }
 
-struct RestorationUse
+struct ConsumableUse
 {
     SpellInfo const* spell = nullptr;
     uint8 slot = 0;
     bool health = false;
     bool power = false;
     bool aura = false;
+    std::vector<std::string> utilityEffects;
     std::string unsupported = "unsupported_item_family";
 };
 
@@ -565,14 +566,64 @@ SelfDrinkEffectFacts DrinkEffectFacts(SpellEffectInfo const& effect)
         effect.BasePoints, effect.DieSides, effect.MiscValue, effect.Amplitude};
 }
 
-RestorationUse SelfRestorationUse(Item const* item)
+char const* SelfUtilityAuraName(SpellEffectInfo const& effect)
 {
-    RestorationUse result;
+    if (!effect.IsEffect(SPELL_EFFECT_APPLY_AURA) || effect.Amplitude || effect.HasRadius()
+        || effect.MiscValueB || effect.DieSides < 0)
+        return "";
+    bool flagAura = effect.IsAura(SPELL_AURA_WATER_BREATHING) || effect.IsAura(SPELL_AURA_WATER_WALK)
+        || effect.IsAura(SPELL_AURA_FEATHER_FALL);
+    if (effect.BasePoints < 0 && !(flagAura && effect.BasePoints == -1 && effect.DieSides == 1))
+        return "";
+    // These direct, non-periodic aura handlers do not execute TriggerSpell.
+    // A nonzero field is separately restricted to this item's crafting recipe.
+    switch (effect.ApplyAuraName)
+    {
+        case SPELL_AURA_MOD_INCREASE_SWIM_SPEED: return "swim_speed";
+        case SPELL_AURA_WATER_BREATHING: return "water_breathing";
+        case SPELL_AURA_MOD_INCREASE_SPEED: return "movement_speed";
+        case SPELL_AURA_WATER_WALK: return "water_walking";
+        case SPELL_AURA_FEATHER_FALL: return "slow_fall";
+        case SPELL_AURA_MOD_INVISIBILITY: return "invisibility";
+        case SPELL_AURA_MOD_INVISIBILITY_DETECT: return "invisibility_detection";
+        case SPELL_AURA_MOD_STAT: return "stat_bonus";
+        case SPELL_AURA_MOD_RESISTANCE: return "armor_or_resistance";
+        case SPELL_AURA_MOD_ATTACK_POWER: return "attack_power";
+        case SPELL_AURA_MOD_RANGED_ATTACK_POWER: return "ranged_attack_power";
+        case SPELL_AURA_MOD_MELEE_HASTE: return "melee_haste";
+        case SPELL_AURA_MOD_RANGED_HASTE: return "ranged_haste";
+        default: return "";
+    }
+}
+
+bool ReviewedConsumableRecipe(uint32 spellId, uint32 itemId)
+{
+    SpellInfo const* recipe = sSpellMgr->GetSpellInfo(spellId);
+    if (!recipe)
+        return false;
+    uint32 createEffects = 0;
+    for (auto const& effect : recipe->GetEffects())
+    {
+        if (!effect.IsEffect())
+            continue;
+        if (!effect.IsEffect(SPELL_EFFECT_CREATE_ITEM) || effect.ItemType != itemId || effect.TriggerSpell)
+            return false;
+        ++createEffects;
+    }
+    // Some elixirs retain a CREATE_ITEM recipe ID in an otherwise unused
+    // aura field. This verifies the metadata; the recipe is never dispatched.
+    return createEffects == 1;
+}
+
+ConsumableUse SelfConsumableUse(Item const* item)
+{
+    ConsumableUse result;
     if (!item)
         return result;
     ItemTemplate const* info = item->GetTemplate();
     if (info->Class != ITEM_CLASS_CONSUMABLE
-        || (info->SubClass != ITEM_SUBCLASS_POTION && info->SubClass != ITEM_SUBCLASS_FOOD)
+        || (info->SubClass != ITEM_SUBCLASS_POTION && info->SubClass != ITEM_SUBCLASS_FOOD
+            && info->SubClass != ITEM_SUBCLASS_ELIXIR && info->SubClass != ITEM_SUBCLASS_FLASK)
         || info->InventoryType != INVTYPE_NON_EQUIP)
         return result;
     result.unsupported = "scripted_item_not_supported";
@@ -597,7 +648,7 @@ RestorationUse SelfRestorationUse(Item const* item)
             result.slot = slot;
         }
     SpellInfo const* spell = sSpellMgr->GetSpellInfo(spellId);
-    result.unsupported = "self_restoration_spell_required";
+    result.unsupported = "reviewed_self_consumable_spell_required";
     if (!spell || !spell->IsPositive() || spell->IsPassive() || spell->IsChanneled()
         || spell->GetExplicitTargetMask() || spell->IsTargetingArea() || spell->ProcFlags || spell->Mechanic)
         return result;
@@ -624,12 +675,21 @@ RestorationUse SelfRestorationUse(Item const* item)
     {
         if (!effect.IsEffect())
             continue;
+        std::string utility = info->SubClass == ITEM_SUBCLASS_FOOD ? "" : SelfUtilityAuraName(effect);
         if (effect.TargetA.GetTarget() != TARGET_UNIT_CASTER || effect.TargetB.GetTarget()
-            || effect.IsTargetingArea() || effect.IsAreaAuraEffect() || effect.TriggerSpell
-            || effect.ChainTarget || effect.Mechanic
-            || (effect.BasePoints < 0 && !(reviewedDrink && effect.EffectIndex == EFFECT_0)))
+            || effect.IsTargetingArea() || effect.IsAreaAuraEffect() || effect.ChainTarget || effect.Mechanic
+            || (effect.TriggerSpell && (utility.empty()
+                || !ReviewedConsumableRecipe(effect.TriggerSpell, info->ItemId)))
+            || (effect.BasePoints < 0 && utility.empty() && !(reviewedDrink && effect.EffectIndex == EFFECT_0)))
             return result;
-        if (effect.IsEffect(SPELL_EFFECT_HEAL) || effect.IsEffect(SPELL_EFFECT_HEAL_PCT))
+        if (!utility.empty())
+        {
+            if (std::find(result.utilityEffects.begin(), result.utilityEffects.end(), utility)
+                == result.utilityEffects.end())
+                result.utilityEffects.push_back(utility);
+            result.aura = true;
+        }
+        else if (effect.IsEffect(SPELL_EFFECT_HEAL) || effect.IsEffect(SPELL_EFFECT_HEAL_PCT))
             result.health = true;
         else if ((effect.IsEffect(SPELL_EFFECT_ENERGIZE) || effect.IsEffect(SPELL_EFFECT_ENERGIZE_PCT))
             && effect.MiscValue == POWER_MANA)
@@ -651,7 +711,7 @@ RestorationUse SelfRestorationUse(Item const* item)
         else
             return result;
     }
-    if (result.health || result.power)
+    if (result.health || result.power || !result.utilityEffects.empty())
     {
         result.spell = spell;
         result.unsupported.clear();
@@ -661,7 +721,7 @@ RestorationUse SelfRestorationUse(Item const* item)
 
 Json::object ItemUseState(Player* player, Item* item)
 {
-    RestorationUse use = SelfRestorationUse(item);
+    ConsumableUse use = SelfConsumableUse(item);
     Json::array reasons;
     if (!use.spell)
         reasons.emplace_back(use.unsupported);
@@ -692,13 +752,20 @@ Json::object ItemUseState(Player* player, Item* item)
         if (player->isMoving() && item->GetTemplate()->SubClass == ITEM_SUBCLASS_FOOD)
             reasons.emplace_back("must_stop_to_eat_or_drink");
         if (use.aura && player->HasAura(use.spell->Id))
-            reasons.emplace_back("restoration_aura_already_present");
+            reasons.emplace_back(use.utilityEffects.empty()
+                ? "restoration_aura_already_present" : "self_aura_already_present");
         if (item->GetTemplate()->Spells[use.slot].SpellCharges && !item->GetSpellCharges(use.slot))
             reasons.emplace_back("no_charges");
     }
+    Json::array utilityEffects;
+    if (use.spell)
+        for (std::string const& effect : use.utilityEffects)
+            utilityEffects.emplace_back(effect);
     bool ready = use.spell && reasons.empty();
     Json::object result{{"supported", use.spell != nullptr}, {"ready", ready},
-        {"reasons", std::move(reasons)}, {"target_mode", "self"}, {"scope", "self_restoration_v1"},
+        {"reasons", std::move(reasons)}, {"target_mode", "self"},
+        {"scope", use.utilityEffects.empty() ? "self_restoration_v1" : "self_consumable_v2"},
+        {"utility_effects", std::move(utilityEffects)},
         {"readiness", "partial_native_checks"}, {"exact_castability", nullptr},
         {"spell_id", use.spell ? use.spell->Id : 0},
         {"spell_name", use.spell ? use.spell->SpellName[0] : ""},
@@ -1540,7 +1607,8 @@ public:
                     {"resurrection", Json::object{{"required", Json::array{"type", "resurrection_offer_id",
                         "caster_guid", "choice"}}, {"choices", Json::array{"accept", "decline"}},
                         {"scope", "actual_current_native_request"}, {"acceptance_is_recovery", false}}},
-                    {"item_use", Json::object{{"scope", "self_restoration_v1"},
+                    {"item_use", Json::object{{"scope", "self_consumable_v2"},
+                        {"supported_scopes", Json::array{"self_restoration_v1", "self_consumable_v2"}},
                         {"required", Json::array{"type", "item_guid"}}, {"additional_fields", false},
                         {"async_receipt", true}, {"target_mode", "self"}}},
                     {"headless", true}, {"allowed_characters", AllowedNames()}});
@@ -7038,6 +7106,9 @@ private:
         self["max_power"] = player->GetMaxPower(player->getPowerType());
         self["money"] = player->GetMoney();
         self["moving"] = player->isMoving();
+        self["in_water"] = player->IsInWater();
+        self["underwater"] = player->IsUnderWater();
+        self["swimming"] = player->isSwimming();
         self["controller_owned"] = _actors.contains(name) && _actors[name]->session->GetPlayer() == player;
         self["target_guid"] = std::to_string(player->GetTarget().GetRawValue());
         Json::object result{{"self", self}, {"sequence", sequence}, {"timestamp", timestamp}};
@@ -8151,6 +8222,7 @@ private:
             : !uncertain && inventoryUnchanged ? Json::value(false) : Json::value(nullptr);
         receipt["applied"] = auraNew ? Json::value(true) : Json::value(nullptr);
         receipt["restoration_aura_observed"] = auraNew;
+        receipt["self_consumable_aura_observed"] = auraNew;
         receipt["changes"] = std::move(changes);
         receipt["effect_attribution"] = "measured_self_state_changes_may_include_other_sources";
         receipt["reason"] = uncertain ? "missing_correlated_cast_receipt_do_not_retry"
@@ -8207,7 +8279,7 @@ private:
             response["result"] = Json::object{{"use_state", std::move(state)}};
             return response;
         }
-        RestorationUse use = SelfRestorationUse(item);
+        ConsumableUse use = SelfConsumableUse(item);
         PendingItemUse pending;
         pending.request = Text(request, "id");
         pending.owner = player->GetGUID();
