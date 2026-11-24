@@ -15,7 +15,7 @@ template = Path(__file__).with_suffix('.cpp.in').read_text(encoding='utf-8')
 sections = {
     '@@CLASSIFIER_FIXTURE@@': classifier_fixture,
     '@@PRODUCTION_HELPERS@@': section('std::string Text(', 'std::string Timestamp(')
-        + section('bool CarriedItem(', 'struct ConsumableUse\n'),
+        + section('bool CarriedItem(', 'struct CookingRecipe\n'),
     '@@PRODUCTION_CLASSIFIER@@': section('struct ConsumableUse\n', 'Json::object ItemUseState('),
     '@@PRODUCTION_USE_STATE@@': section('Json::object ItemUseState(', 'void FenceItemUseFacts('),
     '@@PRODUCTION_PENDING@@': section('struct PendingItemUse\n', 'struct TameAttempt\n'),

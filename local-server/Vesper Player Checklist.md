@@ -380,6 +380,25 @@ Also: we should absolutely teach me to equip the damned bag before I become the 
 
 ## 8. Training and talents — training installed; talents not built
 
+### Cooking
+
+- [x] Learn Cooking and Spice Bread through normal trainer actions; confirmed 110 copper spent and
+  newly learned profession, Basic Campfire and starter recipes. No skill grants or quest credits used.
+- [x] Expose actual Cooking skill, known recipes, outputs, ingredient/tool/fire readiness and linked
+  held-quest objective counts. Keep a quest recipe and its ingredient recipe visible in the small body view.
+- [x] Add normal owned Bountiful Cookbook opening, actual stored recipe loot, and normal Cooking-recipe
+  item learning with exact original-operation fences.
+- [x] Add one-cast `craft_recipe(spell_id)` with normal resource rules and correlated creation proof.
+  Keep output/skill changes separate from actual personal-craft quest progress; traded food is not credit.
+- [x] Hold optional local movement during crafting, book opening, recipe learning and active Basic
+  Campfire; require fresh model review before resuming a prior local trip.
+- [ ] Playtest cookbook opening, learning and a real recipe craft; verify ingredients, output and skill.
+- [ ] After Vesper accepts Spice Bread Stuffing, verify five normal personal casts advance his own
+  objective 0/5 through 5/5. Earlier cooking or traded food must not be counted as this quest's progress.
+- [ ] Add explicit banquet-chair boarding and possessed-ability controls so Vesper can independently
+  complete Sharing a Bountiful Feast. Client Bartender bar visibility is a separate issue.
+
+
 - [x] Preserve current trainer-page counts and the exact validated next-page action in Qwen's final compact
   view. Keep available/affordable learning choices distinct from known/unavailable lesson rows; stale,
   superseded and out-of-range menus do not advertise paging. Offline 48-lesson and readiness cases pass.

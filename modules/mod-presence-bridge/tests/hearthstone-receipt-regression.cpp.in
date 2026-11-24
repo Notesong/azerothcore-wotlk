@@ -75,6 +75,7 @@ struct Player
     bool IsInCombat() const { return combat; }
     bool isMoving() const { return moving; }
     bool HasAura(uint32) const { return aura; }
+    bool HasSpell(uint32) const { return false; }
     uint32 GetMaxHealth() const { return 100; }
     uint32 GetHealth() const { return health; }
     uint32 GetMaxPower(uint32) const { return 100; }
@@ -102,6 +103,7 @@ Json::object HomeBindSnapshot(Player const* player)
 }
 Json::object PositionOf(Player const* player) { return {{"x", player->x}, {"y", player->y}, {"z", player->z}}; }
 std::string Timestamp() { return "2026-11-24T00:00:00Z"; }
+Json::array CookingQuestObjectives(Player*, SpellInfo const*) { return {}; }
 @@PRODUCTION_HELPERS@@
 @@PRODUCTION_CLASSIFIER@@
 @@PRODUCTION_USE_STATE@@
@@ -117,6 +119,7 @@ struct Bridge
 {
     std::mutex _eventMutex;
     std::map<Session*, PendingItemUse> _itemUses;
+    std::map<Session*, int> _cookingCrafts, _cookingBooks;
     std::map<Session*, Json::object> _itemUseReceipts;
     std::vector<Json::object> finished, arrivals;
     std::vector<bool> finishedOk;

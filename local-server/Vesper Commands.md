@@ -562,6 +562,49 @@ movement, melee and protection behavior can continue between decisions.
 Vesper normally speaks in party chat while grouped and `/say` while solo.
 WoW's `/follow Vesper` makes **your character** follow him.
 
+## Cooking and personal crafting
+
+Ask normally: "Learn Cooking from Roberta," "Open your Bountiful Cookbook and learn the stuffing
+recipe," or "Work on Spice Bread Stuffing, checking your own quest progress." Cooking training uses
+the ordinary trainer, including its real fee and prerequisites. On November 24, Vesper learned Cooking
+and Spice Bread from Roberta Carter for 1 silver and 10 copper; Basic Campfire and starter recipes were
+learned normally with the profession.
+
+The native `cooking` view reports his skill, known recipes, produced items, carried versus required
+ingredients, tools, cooking-fire focus, readiness and actual held-quest objectives. Body and Social
+receive a short grounded recipe view; direct MCP retains the native data and explicit coverage.
+Quest recipes and their ingredient recipes take priority in the compact shortlist. A cooking fire
+provides a usable focus radius; its center is not the walking destination. Basic Campfire remains a
+normal known self-cast, and a real fire focus must be observed afterward before cooking.
+
+The actions are deliberately mechanical and small:
+
+- `{"type":"open_item","item_guid":"<owned cookbook GUID>"}` opens a supported Horde/Alliance
+  Bountiful Cookbook through normal owned-item loot. Its receipt identifies recipe items actually
+  stored; opening the book does not mean the recipes have been learned.
+- `{"type":"use_item","item_guid":"<owned recipe GUID>"}` learns a supported Cooking recipe
+  item through the normal handler, with its real skill/eligibility requirements. Scope
+  `cooking_recipe_learn_v1` binds the server-derived recipe. Inspect `learned_recipe`, not just a cast.
+- `{"type":"craft_recipe","spell_id":66038}` performs ONE known Cooking recipe cast, with normal
+  ingredient, fire/tool, cooldown and bag-space rules. Caller-selected output, quantity and target are
+  not accepted. Known Cooking recipes use this verified path rather than generic `cast`.
+
+Each action retains its original request ID. Accepted or cast-emitted is pending; `crafted` and
+`output_count_delta` come from verified normal creation and inventory evidence. Skill and quest changes
+are separate facts. Unknown replies remain fenced and are polled under the original ID, never blindly
+reissued. Optional following or old NPC/loot trips wait during these transactions and require fresh
+model review afterward. Human instructions and real danger can still interrupt normally.
+
+**Spice Bread Stuffing counts five personal crafts, not five food items in his bags.** The Horde recipe
+66038 normally creates item 44837 and grants objective credit 34737 for quest 14037. Traded food grants
+no such credit. The quest must be held and eligible before these casts count; empty linked objectives
+do not establish an active 0/5 goal. Sharing a Bountiful Feast precedes that quest. Feast-table eating
+uses its own vehicle/possess-bar mechanics and does not require the Cooking profession.
+
+Spice Bread uses Simple Flour and Mild Spices; stuffing uses Spice Bread and Autumnal Herbs. Rose
+Standish sells the holiday cookbook and these supplies at the Undercity camp. Later cookbook recipes
+have higher Cooking requirements; possessing them does not make them ready to learn.
+
 ## Vesper's shopping, training and gear controls
 
 Trainer catalogs use 24-row pages and include known, currently available and unavailable lessons.

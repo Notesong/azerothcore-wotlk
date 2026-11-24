@@ -159,6 +159,7 @@ struct Bridge
     std::mutex _eventMutex;
     std::map<ObjectGuid, Json::object> _itemDestroyReceipts;
     std::map<Session*, PendingItemUse> _itemUses;
+    std::map<Session*, int> _cookingCrafts, _cookingBooks;
 @@PRODUCTION_RESPONSE@@
 @@PRODUCTION_METHODS@@
 };

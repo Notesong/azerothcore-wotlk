@@ -1,0 +1,280 @@
+#include "cooking-fakes.h"
+@@PRODUCTION_GLOBALS@@
+@@PRODUCTION_PENDING@@
+struct Bridge
+{
+    std::mutex _eventMutex;
+    std::map<Session*, PendingCookingRecipe> _cookingCrafts;
+    std::map<Session*, Json::object> _cookingReceipts;
+    std::map<Session*, PendingCookingBook> _cookingBooks;
+    std::map<Session*, Json::object> _cookingBookReceipts;
+    std::map<Session*, PendingItemUse> _itemUses;
+    std::map<Session*, Json::object> _itemUseReceipts;
+    std::map<Session*, OpeningLoot> _openingLoot;
+    std::map<Session*, LootWindow> _lootWindows;
+    std::vector<Json::object> finished;
+    std::vector<bool> finishedOk;
+    void Finish(std::string const&, bool ok, Json::object result)
+    {
+        finished.push_back(std::move(result));
+        finishedOk.push_back(ok);
+    }
+    void ClearCosmeticEmote(Actor&, Player*) {}
+    void JournalAppend(Player*, std::string const&, Json::object) {}
+@@PRODUCTION_RESPONSE@@
+@@PRODUCTION_METHODS@@
+@@PRODUCTION_LOOT@@
+@@PRODUCTION_ITEM_USE@@
+};
+struct Fixture
+{
+    Player player;
+    Actor actor;
+    Bridge bridge;
+    GameObject fire;
+    FakeCastTime duration;
+    Fixture()
+    {
+        spellMgr.spells.clear(); spellMgr.links.clear(); objectMgr.scripts.clear(); objectMgr.items.clear();
+        objectMgr.quests.clear(); objectMgr.quests[14037] = Quest{};
+        actor.session->player = &player;
+        player.session = actor.session.get();
+        focusObjects = {&fire};
+        for (uint32 id : {30816u,30817u,2678u,44835u,44837u,46803u,46804u,46805u,46806u,46807u,46810u})
+        {
+            ItemTemplate item;
+            item.ItemId = id;
+            item.Class = ITEM_CLASS_CONSUMABLE;
+            item.SubClass = ITEM_SUBCLASS_FOOD;
+            objectMgr.items[id] = item;
+        }
+        auto makeRecipe = [&](uint32 id, uint32 output, uint32 first, uint32 second)
+        {
+            auto& recipe = spellMgr.spells[id];
+            recipe.Id = id;
+            recipe.CastTimeEntry = &duration;
+            recipe.Effects[0].Effect = SPELL_EFFECT_CREATE_ITEM;
+            recipe.Effects[0].ItemType = output;
+            recipe.Reagent[0] = int32(first); recipe.ReagentCount[0] = 1;
+            recipe.Reagent[1] = int32(second); recipe.ReagentCount[1] = 1;
+        };
+        makeRecipe(37836, 30816, 30817, 2678);
+        makeRecipe(66038, 44837, 30816, 44835);
+        auto& stuffing = spellMgr.spells[66038].Effects[1];
+        stuffing.Effect = SPELL_EFFECT_KILL_CREDIT; stuffing.MiscValue = 34737; stuffing.DieSides = 0;
+        auto& learn = spellMgr.spells[483];
+        learn.Id = 483; learn.cooking = false; learn.RequiresSpellFocus = 0;
+        learn.Effects[0].Effect = SPELL_EFFECT_LEARN_SPELL;
+        player.Learn(37836); player.Learn(66038);
+        player.inventory = {{30817,10},{2678,10},{30816,10},{44835,10},{44837,5}};
+        auto& book = objectMgr.items[46810];
+        book.Class = ITEM_CLASS_RECIPE; book.SubClass = ITEM_SUBCLASS_JUNK; book.flags = ITEM_FLAG_HAS_LOOT;
+        for (uint32 id : {46803u,46804u,46805u,46806u,46807u})
+        {
+            auto& recipe = objectMgr.items[id];
+            recipe.Class = ITEM_CLASS_RECIPE; recipe.SubClass = ITEM_SUBCLASS_COOKING_RECIPE;
+            recipe.Spells[0] = {483,ITEM_SPELLTRIGGER_ON_USE,-1};
+            recipe.Spells[1] = {66038,ITEM_SPELLTRIGGER_LEARN_SPELL_ID,0};
+        }
+        player.items[801] = Item{};
+    }
+    Json::object craft(uint32 spell = 66038)
+    {
+        return bridge.CraftRecipeAction({{"id", "original-craft"}},
+            {{"type", "craft_recipe"}, {"spell_id", spell}}, actor, &player);
+    }
+    void go(uint32 spell = 66038, uint8 count = 1, ObjectGuid owner = ObjectGuid(102))
+    {
+        WorldPacket packet(SMSG_SPELL_GO);
+        packet << owner << owner << count << spell;
+        bridge.CaptureCookingPacket(actor.session.get(), packet);
+    }
+    void push(bool created = true, ObjectGuid owner = ObjectGuid(102), uint32 output = 44837)
+    {
+        WorldPacket packet(SMSG_ITEM_PUSH_RESULT);
+        packet << owner << uint32(1) << uint32(created) << uint32(1) << uint8(255)
+            << uint32(23) << output << uint32(0) << int32(0) << uint32(1) << player.GetItemCount(output);
+        bridge.CaptureCookingPacket(actor.session.get(), packet);
+    }
+};
+int main()
+{
+    unsigned checks = 0;
+    auto check = [&checks](bool value) { assert(value); ++checks; };
+    {
+        Fixture f;
+        auto recipe = ReviewedCookingRecipe(sSpellMgr->GetSpellInfo(66038));
+        check(recipe.spell && recipe.output == 44837 && recipe.count == 1);
+        auto card = CookingRecipeFacts(&f.player, recipe.spell, CookingFocusFacts(&f.player,4));
+        check(card.at("ready").as_bool() && card.at("quest_relevant").as_bool());
+        check(card.at("quest_objectives").as_array()[0].as_object().at("current").to_number<uint32>() == 0);
+        check(f.player.inventory[44837] == 5); // Traded finished food never creates self-craft credit.
+        f.player.questCredit = 2;
+        check(CookingQuestObjectives(&f.player, recipe.spell)[0].as_object().at("current").to_number<uint32>() == 2);
+    }
+    for (unsigned invalid : {0u,1u,2u,3u,4u,5u,6u})
+    {
+        Fixture f;
+        auto& info = spellMgr.spells[66038];
+        switch (invalid)
+        {
+            case 0: info.cooking = false; break;
+            case 1: info.Effects[1].Effect = 2; break;
+            case 2: info.Effects[0].TargetB.value = 5; break;
+            case 3: info.Effects[0].TriggerSpell = 439; break;
+            case 4: info.ProcFlags = 1; break;
+            case 5: info.Effects[0].DieSides = 2; break;
+            case 6: objectMgr.scripts[66038] = {{66038,1}}; break;
+        }
+        check(!ReviewedCookingRecipe(&info).spell);
+        check(!f.craft().at("ok").as_bool() && f.actor.session->castCalls == 0);
+    }
+    for (unsigned invalid : {0u,1u,2u,3u,4u,5u,6u,7u,8u})
+    {
+        Fixture f;
+        switch (invalid)
+        {
+            case 0: f.player.inventory[30816] = 0; break;
+            case 1: f.fire.distance = 6; break;
+            case 2: f.player.moving = true; break;
+            case 3: f.player.capacity = false; break;
+            case 4: f.player.trade = true; break;
+            case 5: f.player.skill = 0; break;
+            case 6: f.player.cooldown = 1000; break;
+            case 7: f.player.categories = false; spellMgr.spells[66038].TotemCategory[0] = 1; break;
+            case 8: spellMgr.spells[66038].Totem[0] = 1234; break;
+        }
+        check(!f.craft().at("ok").as_bool() && f.actor.session->castCalls == 0);
+    }
+    {
+        Fixture f;
+        f.actor.motionId = "old-follow";
+        auto response = f.craft();
+        check(response.at("ok").as_bool() && response.at("result").as_object().at("status") == "accepted");
+        check(f.actor.session->castCalls == 1 && f.player.motion.clears == 1 && f.actor.motionId.empty());
+        f.go();
+        --f.player.inventory[30816]; --f.player.inventory[44835]; ++f.player.inventory[44837];
+        f.push();
+        f.player.questCredit = 1; f.player.skill = 2;
+        f.bridge.ProcessCooking(f.actor,&f.player);
+        auto const& result = f.bridge.finished.back();
+        check(result.at("crafted").as_bool() && result.at("output_count_delta").to_number<int32>() == 1);
+        check(result.at("quest_progress_before").as_array()[0].as_object().at("current").to_number<uint32>() == 0);
+        check(result.at("quest_progress_after").as_array()[0].as_object().at("current").to_number<uint32>() == 1);
+        check(result.at("quest_objective_deltas").as_array()[0].as_object().at("delta").to_number<uint32>() == 1);
+        check(!result.at("quest_progress_after").as_array()[0].as_object().at("complete").as_bool());
+        check(result.at("skill_before").to_number<uint32>() == 1 && result.at("skill_after").to_number<uint32>() == 2);
+        check(f.bridge._cookingCrafts.empty());
+    }
+    for (unsigned invalid : {0u,1u,2u,3u})
+    {
+        Fixture f;
+        f.craft(); f.go();
+        --f.player.inventory[30816]; --f.player.inventory[44835]; ++f.player.inventory[44837];
+        if (invalid == 0) f.push(false);
+        if (invalid == 1) f.push(true,ObjectGuid(103));
+        if (invalid == 2) f.push(true,ObjectGuid(102),30816);
+        if (invalid == 3) { f.push(); f.player.inventory[30816] += 1; }
+        f.bridge._cookingCrafts.at(f.actor.session.get()).started -= std::chrono::seconds(31);
+        f.bridge.ProcessCooking(f.actor,&f.player);
+        check(f.bridge.finished.back().at("status") == "unknown");
+        check(f.bridge.finished.back().at("crafted").is_null() && f.player.questCredit == 0);
+        check(!f.craft().at("ok").as_bool() && f.actor.session->castCalls == 1);
+    }
+    {
+        Fixture f; f.craft();
+        WorldPacket failed(SMSG_CAST_FAILED); failed << uint8(1) << uint32(66038) << uint8(12);
+        f.bridge.CaptureCookingPacket(f.actor.session.get(),failed);
+        f.bridge.ProcessCooking(f.actor,&f.player);
+        check(f.bridge.finished.back().at("status") == "failed");
+        check(!f.bridge.finished.back().at("crafted").as_bool());
+        check(f.player.inventory[44837] == 5 && f.player.questCredit == 0);
+    }
+    {
+        Fixture f;
+        auto& item = f.player.items[801]; item.entry = 46803;
+        f.player.learned.erase(66038);
+        check(CookingLearnedRecipe(item.GetTemplate()) == 66038);
+        auto use = SelfConsumableUse(&item);
+        check(use.spell && use.spell->Id == 483 && use.learnRecipeSpell == 66038);
+        objectMgr.scripts[483].push_back({483, 1});
+        check(!SelfConsumableUse(&item).spell);
+        objectMgr.scripts[483].clear();
+        spellMgr.links.insert(483);
+        check(!SelfConsumableUse(&item).spell);
+        spellMgr.links.clear();
+        PendingItemUse p; p.request="learn-original";p.owner=f.player.GetGUID();p.item=item.guid;p.entry=46803;
+        p.spell=483;p.count=1;p.learnRecipeSpell=66038;p.recipeKnownBefore=false;p.go=true;
+        p.before=f.bridge.ItemUseSample(&f.player,item.guid,46803,483,0,false,66038);
+        p.started=std::chrono::steady_clock::now();f.bridge._itemUses[f.actor.session.get()]=p;
+        f.bridge.ProcessItemUse(f.actor,&f.player);
+        check(f.bridge.finished.empty()); // Emitting Learn is not proof the recipe was learned.
+        f.player.Learn(66038);
+        f.bridge.ProcessItemUse(f.actor,&f.player);
+        check(f.bridge.finished.back().at("learned_recipe").as_bool());
+        check(f.bridge.finished.back().at("expected_recipe_spell_id").to_number<uint32>() == 66038);
+    }
+    {
+        Fixture f;
+        f.actor.session->onOpen = [&](WorldPacket&)
+        {
+            f.player.lootGuid=ObjectGuid(801);
+            LootWindow window; window.guid=ObjectGuid(801);window.valid=true;window.openingRequest="book-original";
+            for(uint8 slot=0;slot<5;++slot)
+            {
+                LootSlot row{slot,uint32(46803+slot),1};window.allowed.push_back(row);f.actor.session->loot[slot]=row;
+            }
+            window.visibleSlots=5;f.bridge._lootWindows[f.actor.session.get()]=window;
+        };
+        auto r=f.bridge.OpenCookingBookAction({{"id","book-original"}},
+            {{"type","open_item"},{"item_guid","801"}},f.actor,&f.player);
+        check(r.at("ok").as_bool() && r.at("result").as_object().at("opened").as_bool());
+        check(r.at("result").as_object().at("stored_recipe_items").as_array().size()==5);
+        check(f.actor.session->openCalls==1 && f.actor.session->takeCalls==5);
+        check(!f.player.GetItemByGuid(ObjectGuid(801)) && f.player.GetItemCount(46803)==1);
+    }
+    {
+        Fixture f;
+        auto r=f.bridge.OpenCookingBookAction({{"id","missing-window"}},
+            {{"type","open_item"},{"item_guid","801"}},f.actor,&f.player);
+        check(r.at("result").as_object().at("status")=="accepted");
+        f.bridge._cookingBooks.at(f.actor.session.get()).started-=std::chrono::seconds(21);
+        f.bridge.ProcessCookingBook(f.actor,&f.player);
+        check(f.bridge.finished.back().at("status")=="unknown");
+        check(!f.bridge.OpenCookingBookAction({{"id","another"}},
+            {{"type","open_item"},{"item_guid","801"}},f.actor,&f.player).at("ok").as_bool());
+        check(f.actor.session->openCalls==1);
+    }
+    {
+        Fixture f;
+        f.actor.session->onOpen = [&](WorldPacket&)
+        {
+            f.player.lootGuid = ObjectGuid(801);
+            LootWindow stale;
+            stale.guid = ObjectGuid(801);
+            stale.valid = true;
+            stale.openingRequest = "some-other-request";
+            stale.allowed.push_back({0, 46803, 1});
+            f.bridge._lootWindows[f.actor.session.get()] = stale;
+        };
+        auto response = f.bridge.OpenCookingBookAction({{"id", "fresh-book-request"}},
+            {{"type", "open_item"}, {"item_guid", "801"}}, f.actor, &f.player);
+        check(response.at("result").as_object().at("status") == "accepted");
+        check(f.actor.session->takeCalls == 0 && f.player.GetItemCount(46803) == 0);
+        check(f.bridge._cookingBooks.at(f.actor.session.get()).request == "fresh-book-request");
+    }
+    {
+        Fixture f;
+        f.actor.motionId = "old-follow";
+        f.bridge.ClearCookingMotion(f.actor, &f.player, "superseded_by_campfire");
+        check(f.actor.motionId.empty() && f.player.motion.clears == 1 && !f.player.motion.following);
+        check(f.bridge.finished.back().at("reason") == "superseded_by_campfire");
+    }
+    {
+        Fixture f;
+        auto result = f.bridge.CraftRecipeAction({{"id", "zero"}},
+            {{"type", "craft_recipe"}, {"spell_id", uint64(0)}}, f.actor, &f.player);
+        check(!result.at("ok").as_bool() && f.actor.session->castCalls == 0);
+    }
+    std::cout<<checks<<" extracted native Cooking checks passed\n";
+}

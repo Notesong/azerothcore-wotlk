@@ -81,6 +81,7 @@
 #include <iomanip>
 #include <initializer_list>
 #include <iterator>
+#include <list>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -545,6 +546,256 @@ bool CarriedItem(Player const* player, Item const* item)
             && player->GetBagByPos(bag) && slot < player->GetBagByPos(bag)->GetBagSize());
 }
 
+struct CookingRecipe
+{
+    SpellInfo const* spell = nullptr;
+    uint32 output = 0;
+    uint32 count = 0;
+    std::string unsupported = "unsupported_cooking_recipe";
+};
+
+CookingRecipe ReviewedCookingRecipe(SpellInfo const* info)
+{
+    CookingRecipe result;
+    if (!info || !info->IsAbilityOfSkillType(SKILL_COOKING) || info->IsPassive() || info->IsChanneled()
+        || info->GetExplicitTargetMask() || info->IsTargetingArea() || info->ProcFlags || info->Mechanic)
+        return result;
+    auto scripts = sObjectMgr->GetSpellScriptsBounds(info->Id);
+    if (scripts.first != scripts.second)
+        return result;
+    for (int32 link : {int32(info->Id), -int32(info->Id), int32(info->Id + SPELL_LINK_HIT),
+        int32(info->Id + SPELL_LINK_AURA), -int32(info->Id + SPELL_LINK_AURA)})
+        if (sSpellMgr->GetSpellLinked(link))
+            return result;
+    for (auto const& effect : info->GetEffects())
+    {
+        if (!effect.IsEffect())
+            continue;
+        if (effect.TargetA.GetTarget() != TARGET_UNIT_CASTER || effect.TargetB.GetTarget()
+            || effect.TriggerSpell || effect.ChainTarget || effect.Mechanic || effect.ApplyAuraName
+            || effect.IsTargetingArea() || effect.IsAreaAuraEffect() || effect.HasRadius()
+            || effect.Amplitude || effect.MiscValueB)
+            return result;
+        if (effect.IsEffect(SPELL_EFFECT_CREATE_ITEM))
+        {
+            ItemTemplate const* output = sObjectMgr->GetItemTemplate(effect.ItemType);
+            if (result.output || !output || effect.BasePoints < 0 || effect.DieSides < 0 || effect.DieSides > 1
+                || effect.MiscValue)
+                return result;
+            result.output = effect.ItemType;
+            result.count = std::clamp<uint32>(effect.CalcValue(), 1, output->GetMaxStackSize());
+        }
+        else if (!effect.IsEffect(SPELL_EFFECT_KILL_CREDIT) || effect.MiscValue <= 0 || effect.ItemType)
+            return result;
+    }
+    if (result.output)
+    {
+        result.spell = info;
+        result.unsupported.clear();
+    }
+    return result;
+}
+
+Json::array CookingQuestObjectives(Player* player, SpellInfo const* info)
+{
+    std::set<uint32> credits;
+    if (info)
+        for (auto const& effect : info->GetEffects())
+            if (effect.IsEffect(SPELL_EFFECT_KILL_CREDIT) && effect.MiscValue > 0)
+                credits.insert(uint32(effect.MiscValue));
+    Json::array result;
+    for (uint16 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
+        if (uint32 id = player->GetQuestSlotQuestId(slot))
+            if (Quest const* quest = sObjectMgr->GetQuestTemplate(id))
+                for (uint8 index = 0; index < QUEST_OBJECTIVES_COUNT; ++index)
+                    if (quest->RequiredNpcOrGo[index] > 0
+                        && credits.contains(uint32(quest->RequiredNpcOrGo[index])))
+                    {
+                        uint32 current = player->GetQuestSlotCounter(slot, index);
+                        uint32 required = quest->RequiredNpcOrGoCount[index];
+                        result.emplace_back(Json::object{{"quest_id", id}, {"title", quest->GetTitle()},
+                            {"index", index}, {"target_entry", uint32(quest->RequiredNpcOrGo[index])},
+                            {"current", current}, {"required", required}, {"complete", current >= required},
+                            {"source", "native_quest_objective_counter"}});
+                    }
+    return result;
+}
+
+Json::object CookingFocusFacts(Player* player, uint32 required)
+{
+    Json::object result{{"required_id", required}, {"ready", !required}, {"nearby", Json::array{}},
+        {"source", "normal_spell_focus_range"}, {"nearby_total", 0}, {"nearby_omitted", 0}};
+    if (!required)
+        return result;
+    std::list<GameObject*> objects;
+    auto check = [required](GameObject* go)
+    {
+        return go->GetGoType() == GAMEOBJECT_TYPE_SPELL_FOCUS && go->isSpawned()
+            && go->GetGOInfo()->spellFocus.focusId == required;
+    };
+    Acore::GameObjectListSearcher<decltype(check)> searcher(player, objects, check);
+    Cell::VisitGridObjects(player, searcher, player->GetVisibilityRange());
+    std::vector<GameObject*> ordered(objects.begin(), objects.end());
+    std::sort(ordered.begin(), ordered.end(), [player](GameObject* a, GameObject* b)
+    {
+        return player->GetDistance(a) < player->GetDistance(b);
+    });
+    Json::array nearby;
+    bool ready = false;
+    Acore::GameObjectFocusCheck inRange(player, required);
+    for (GameObject* go : ordered)
+    {
+        bool usable = inRange(go);
+        ready = ready || usable;
+        if (nearby.size() < 8)
+            nearby.emplace_back(Json::object{{"guid", std::to_string(go->GetGUID().GetRawValue())},
+                {"name", go->GetName()}, {"distance", player->GetDistance(go)},
+                {"range_yards", go->GetGOInfo()->spellFocus.dist}, {"in_range", usable},
+                {"approach_note", "Remain within the fire's focus range; do not move into its center. "
+                    "Path safety is unverified."}});
+    }
+    result["ready"] = ready;
+    result["nearby_total"] = ordered.size();
+    result["nearby_omitted"] = ordered.size() - nearby.size();
+    result["nearby"] = std::move(nearby);
+    return result;
+}
+
+Json::object CookingRecipeFacts(Player* player, SpellInfo const* info, Json::object focus)
+{
+    CookingRecipe recipe = ReviewedCookingRecipe(info);
+    Json::array reasons;
+    if (!recipe.spell)
+        reasons.emplace_back(recipe.unsupported);
+    if (!player->HasSkill(SKILL_COOKING))
+        reasons.emplace_back("cooking_not_learned");
+    if (!player->HasActiveSpell(info->Id))
+        reasons.emplace_back("recipe_not_known");
+    if (!player->IsAlive())
+        reasons.emplace_back("dead");
+    if (player->m_mover != player || player->IsBeingTeleported())
+        reasons.emplace_back("character_not_ready");
+    if (player->GetTradeData())
+        reasons.emplace_back("trade_active");
+    if (player->IsInCombat() && !info->CanBeUsedInCombat())
+        reasons.emplace_back("not_usable_in_combat");
+    if (player->isMoving())
+        reasons.emplace_back("must_stop_to_craft");
+    if (player->IsNonMeleeSpellCast(false) || !player->SpellQueue.empty())
+        reasons.emplace_back("spell_in_progress");
+    if (player->GetSpellCooldownDelay(info->Id))
+        reasons.emplace_back("spell_cooldown");
+    if (player->GetGlobalCooldownMgr().GetGlobalCooldown(info))
+        reasons.emplace_back("global_cooldown");
+    if (!player->CanExecutePendingSpellCastRequest(info))
+        reasons.emplace_back("spell_not_ready");
+    if (!focus.at("ready").as_bool())
+        reasons.emplace_back("required_spell_focus_missing");
+    auto itemName = [](uint32 entry)
+    {
+        ItemTemplate const* item = sObjectMgr->GetItemTemplate(entry);
+        return item ? item->Name1 : std::string{};
+    };
+    Json::array reagents;
+    for (uint8 index = 0; index < MAX_SPELL_REAGENTS; ++index)
+        if (info->Reagent[index] > 0 && info->ReagentCount[index])
+        {
+            uint32 entry = uint32(info->Reagent[index]);
+            uint32 current = player->GetItemCount(entry, false);
+            reagents.emplace_back(Json::object{{"item_id", entry}, {"name", itemName(entry)},
+                {"required", info->ReagentCount[index]}, {"current", current}});
+            if (!player->CanNoReagentCast(info) && current < info->ReagentCount[index])
+                reasons.emplace_back("missing_reagent");
+        }
+    Json::array tools;
+    Json::array categories;
+    for (uint8 index = 0; index < 2; ++index)
+    {
+        if (uint32 entry = info->Totem[index])
+        {
+            uint32 current = player->GetItemCount(entry, false);
+            tools.emplace_back(Json::object{{"item_id", entry}, {"name", itemName(entry)},
+                {"required", 1}, {"current", current}});
+            if (!current)
+                reasons.emplace_back("missing_tool");
+        }
+        if (uint32 category = info->TotemCategory[index])
+        {
+            bool present = player->HasItemTotemCategory(category);
+            categories.emplace_back(Json::object{{"category_id", category}, {"present", present}});
+            if (!present)
+                reasons.emplace_back("missing_tool_category");
+        }
+    }
+    Json::value output = nullptr;
+    if (recipe.spell)
+    {
+        output = Json::object{{"item_id", recipe.output}, {"name", itemName(recipe.output)}, {"count", recipe.count}};
+        ItemPosCountVec destination;
+        if (player->CanStoreNewItem(NULL_BAG, NULL_SLOT, destination, recipe.output, recipe.count) != EQUIP_ERR_OK)
+            reasons.emplace_back("output_cannot_be_stored");
+    }
+    Json::array objectives = CookingQuestObjectives(player, info);
+    bool ready = recipe.spell && reasons.empty();
+    Json::object result{{"spell_id", info->Id}, {"name", info->SpellName[0]}, {"supported", recipe.spell != nullptr},
+        {"known", player->HasActiveSpell(info->Id)}, {"output", std::move(output)},
+        {"reagents", std::move(reagents)}, {"tools", std::move(tools)}, {"tool_categories", std::move(categories)},
+        {"focus", std::move(focus)}, {"ready", ready}, {"reasons", std::move(reasons)},
+        {"quest_relevant", !objectives.empty()}, {"quest_objectives", std::move(objectives)},
+        {"base_cast_time_ms", info->CastTimeEntry ? info->CastTimeEntry->CastTime : 0},
+        {"cooldown_ms", player->GetSpellCooldownDelay(info->Id)}, {"readiness", "partial_native_checks"},
+        {"exact_castability", nullptr}, {"next_action", nullptr}};
+    if (ready)
+        result["next_action"] = Json::object{{"type", "craft_recipe"}, {"spell_id", info->Id}};
+    return result;
+}
+
+uint32 CookingLearnedRecipe(ItemTemplate const* info)
+{
+    if (!info || info->Class != ITEM_CLASS_RECIPE || info->SubClass != ITEM_SUBCLASS_COOKING_RECIPE
+        || info->InventoryType != INVTYPE_NON_EQUIP || info->ScriptId || info->Spells[0].SpellId != 483
+        || info->Spells[0].SpellTrigger != ITEM_SPELLTRIGGER_ON_USE || info->Spells[1].SpellId <= 0
+        || info->Spells[1].SpellTrigger != ITEM_SPELLTRIGGER_LEARN_SPELL_ID)
+        return 0;
+    for (uint8 index = 2; index < MAX_ITEM_PROTO_SPELLS; ++index)
+        if (info->Spells[index].SpellId)
+            return 0;
+    uint32 recipe = uint32(info->Spells[1].SpellId);
+    return ReviewedCookingRecipe(sSpellMgr->GetSpellInfo(recipe)).spell ? recipe : 0;
+}
+
+Json::object CookingBookOpenState(Player* player, Item* item)
+{
+    ItemTemplate const* info = item ? item->GetTemplate() : nullptr;
+    bool supported = info && (info->ItemId == 46809 || info->ItemId == 46810)
+        && info->Class == ITEM_CLASS_RECIPE && info->SubClass == ITEM_SUBCLASS_JUNK
+        && info->InventoryType == INVTYPE_NON_EQUIP && info->HasFlag(ITEM_FLAG_HAS_LOOT)
+        && !info->ScriptId && !info->LockID;
+    Json::array reasons;
+    if (!supported)
+        reasons.emplace_back("unsupported_cooking_book");
+    if (!CarriedItem(player, item))
+        reasons.emplace_back("item_not_carried");
+    if (!player->IsAlive())
+        reasons.emplace_back("dead");
+    if (player->m_mover != player || player->IsBeingTeleported())
+        reasons.emplace_back("character_not_ready");
+    if (player->GetTradeData() || (item && item->IsInTrade()))
+        reasons.emplace_back("trade_active");
+    if (item && item->IsWrapped())
+        reasons.emplace_back("wrapped_item_not_supported");
+    if (item && !item->GetCount())
+        reasons.emplace_back("empty_item_stack");
+    if (item && player->CanUseItem(item) != EQUIP_ERR_OK)
+        reasons.emplace_back("item_eligibility_failed");
+    if (player->IsNonMeleeSpellCast(false) || !player->SpellQueue.empty())
+        reasons.emplace_back("spell_in_progress");
+    bool ready = supported && reasons.empty();
+    return {{"scope", "cooking_cookbook_open_v1"}, {"supported", supported}, {"ready", ready},
+        {"reasons", std::move(reasons)}, {"next_action", ready ? Json::value(Json::object{{"type", "open_item"},
+            {"item_guid", std::to_string(item->GetGUID().GetRawValue())}}) : Json::value(nullptr)}};
+}
+
 struct ConsumableUse
 {
     SpellInfo const* spell = nullptr;
@@ -553,6 +804,7 @@ struct ConsumableUse
     bool power = false;
     bool aura = false;
     bool homeBind = false;
+    uint32 learnRecipeSpell = 0;
     std::vector<std::string> utilityEffects;
     std::string unsupported = "unsupported_item_family";
 };
@@ -644,9 +896,10 @@ ConsumableUse SelfConsumableUse(Item const* item)
     if (!item)
         return result;
     ItemTemplate const* info = item->GetTemplate();
+    uint32 cookingRecipe = CookingLearnedRecipe(info);
     bool hearthstone = info->ItemId == 6948 && info->Class == ITEM_CLASS_MISC
         && info->SubClass == ITEM_SUBCLASS_JUNK && info->InventoryType == INVTYPE_NON_EQUIP;
-    if (!hearthstone && (info->Class != ITEM_CLASS_CONSUMABLE
+    if (!hearthstone && !cookingRecipe && (info->Class != ITEM_CLASS_CONSUMABLE
         || (info->SubClass != ITEM_SUBCLASS_POTION && info->SubClass != ITEM_SUBCLASS_FOOD
             && info->SubClass != ITEM_SUBCLASS_ELIXIR && info->SubClass != ITEM_SUBCLASS_FLASK)
         || info->InventoryType != INVTYPE_NON_EQUIP))
@@ -661,8 +914,8 @@ ConsumableUse SelfConsumableUse(Item const* item)
                 if (enchant->type[effect] == ITEM_ENCHANTMENT_TYPE_USE_SPELL)
                     return result;
     result.unsupported = "single_on_use_spell_required";
-    uint32 spellId = 0;
-    for (uint8 slot = 0; slot < MAX_ITEM_PROTO_SPELLS; ++slot)
+    uint32 spellId = cookingRecipe ? 483 : 0;
+    for (uint8 slot = 0; !cookingRecipe && slot < MAX_ITEM_PROTO_SPELLS; ++slot)
         if (info->Spells[slot].SpellId)
         {
             // Exclude equip, chance-on-hit, learning and secondary spells too.
@@ -674,6 +927,27 @@ ConsumableUse SelfConsumableUse(Item const* item)
         }
     SpellInfo const* spell = sSpellMgr->GetSpellInfo(spellId);
     result.unsupported = "reviewed_self_consumable_spell_required";
+    if (cookingRecipe)
+    {
+        // Normal item spell 483 derives its learned spell from template slot 1.
+        // The caller never selects a new spell or grants profession knowledge.
+        auto scripts = sObjectMgr->GetSpellScriptsBounds(483);
+        if (scripts.first != scripts.second)
+            return result;
+        for (int32 link : {int32(483), -int32(483), int32(483 + SPELL_LINK_HIT),
+            int32(483 + SPELL_LINK_AURA), -int32(483 + SPELL_LINK_AURA)})
+            if (sSpellMgr->GetSpellLinked(link))
+                return result;
+        if (spell && !spell->IsPassive() && !spell->IsChanneled() && !spell->ProcFlags
+            && !spell->IsTargetingArea() && spell->Effects[EFFECT_0].IsEffect(SPELL_EFFECT_LEARN_SPELL)
+            && !spell->Effects[EFFECT_1].IsEffect() && !spell->Effects[EFFECT_2].IsEffect())
+        {
+            result.spell = spell;
+            result.learnRecipeSpell = cookingRecipe;
+            result.unsupported.clear();
+        }
+        return result;
+    }
     if (!spell || !spell->IsPositive() || spell->IsPassive() || spell->IsChanneled()
         || spell->GetExplicitTargetMask() || spell->IsTargetingArea() || spell->ProcFlags || spell->Mechanic)
         return result;
@@ -786,6 +1060,8 @@ Json::object ItemUseState(Player* player, Item* item)
             reasons.emplace_back("not_usable_in_combat");
         if (player->isMoving() && item->GetTemplate()->SubClass == ITEM_SUBCLASS_FOOD)
             reasons.emplace_back("must_stop_to_eat_or_drink");
+        if (use.learnRecipeSpell && player->HasSpell(use.learnRecipeSpell))
+            reasons.emplace_back("recipe_already_known");
         if (use.homeBind && player->isMoving())
             reasons.emplace_back("must_stop_to_use_hearthstone");
         if (use.homeBind && !HomeBindSnapshot(player).at("available").as_bool())
@@ -803,7 +1079,7 @@ Json::object ItemUseState(Player* player, Item* item)
     bool ready = use.spell && reasons.empty();
     Json::object result{{"supported", use.spell != nullptr}, {"ready", ready},
         {"reasons", std::move(reasons)}, {"target_mode", "self"},
-        {"scope", use.homeBind ? "self_home_bind_v1"
+        {"scope", use.learnRecipeSpell ? "cooking_recipe_learn_v1" : use.homeBind ? "self_home_bind_v1"
             : use.utilityEffects.empty() ? "self_restoration_v1" : "self_consumable_v2"},
         {"utility_effects", std::move(utilityEffects)},
         {"readiness", "partial_native_checks"}, {"exact_castability", nullptr},
@@ -812,6 +1088,17 @@ Json::object ItemUseState(Player* player, Item* item)
         {"restores_health", use.spell && use.health}, {"restores_power", use.spell && use.power},
         {"cooldown_ms", use.spell ? player->GetSpellCooldownDelay(use.spell->Id) : 0},
         {"next_action", nullptr}};
+    if (use.learnRecipeSpell)
+    {
+        result["expected_recipe_spell_id"] = use.learnRecipeSpell;
+        result["recipe_known"] = player->HasSpell(use.learnRecipeSpell);
+        result["recipe_known_before"] = player->HasSpell(use.learnRecipeSpell);
+        Json::array objectives = CookingQuestObjectives(player, sSpellMgr->GetSpellInfo(use.learnRecipeSpell));
+        result["quest_relevant"] = !objectives.empty();
+        result["quest_objectives"] = std::move(objectives);
+        result["item_class"] = uint32(ITEM_CLASS_RECIPE);
+        result["item_subclass"] = uint32(ITEM_SUBCLASS_COOKING_RECIPE);
+    }
     if (use.homeBind)
     {
         result["teleports_to_home_bind"] = true;
@@ -951,6 +1238,8 @@ Json::object ItemFacts(Player* player, ItemTemplate const* info, Item* item = nu
         result["equipped"] = Player::IsEquipmentPos(item->GetPos());
         result["use_state"] = ItemUseState(player, item);
         result["destroy_state"] = ItemDestroyState(player, item);
+        if (info->ItemId == 46809 || info->ItemId == 46810)
+            result["open_state"] = CookingBookOpenState(player, item);
         if (CarriedItem(player, item))
         {
             result["start_quest"] = nullptr;
@@ -1250,6 +1539,7 @@ struct Actor
     uint8 lootCastCount = 0;
     uint8 nextLootCastCount = 0;
     uint8 nextItemUseCastCount = 0;
+    uint8 nextCookingCastCount = 0;
     uint64 teleportAckSerial = 0;
     Json::object journalBasic;
     bool journalDetailsReady = false;
@@ -1305,6 +1595,8 @@ struct PendingItemUse
     uint8 slot = 0;
     bool aura = false;
     bool homeBind = false;
+    uint32 learnRecipeSpell = 0;
+    bool recipeKnownBefore = false;
     Json::object homeBindDestination;
     uint64 teleportAckSerial = 0;
     bool go = false;
@@ -1313,6 +1605,34 @@ struct PendingItemUse
     uint32 failure = 0;
     std::string failureSource;
     Json::object before;
+    std::chrono::steady_clock::time_point started;
+};
+
+struct PendingCookingRecipe
+{
+    std::string request;
+    ObjectGuid owner;
+    uint32 spell = 0;
+    uint8 count = 0;
+    uint32 output = 0;
+    uint32 expected = 0;
+    uint32 createdCount = 0;
+    bool reagentsRequired = true;
+    bool go = false;
+    bool rejected = false;
+    bool unknown = false;
+    uint32 failure = 0;
+    Json::object before;
+    std::chrono::steady_clock::time_point started;
+};
+
+struct PendingCookingBook
+{
+    std::string request;
+    ObjectGuid owner;
+    ObjectGuid item;
+    uint32 entry = 0;
+    bool unknown = false;
     std::chrono::steady_clock::time_point started;
 };
 
@@ -1681,6 +2001,7 @@ public:
                         "request_reward", "reward_quest",
                         "party_accept", "party_decline", "vendor_list", "vendor_buy", "vendor_sell", "vendor_repair",
                         "trainer_list", "train_spell", "equip_item", "unequip_item", "inspect_item", "use_item",
+                        "craft_recipe", "open_item",
                         "destroy_item",
                         "gossip_select",
                         "spirit_healer_activate", "reclaim_corpse", "taxi_list", "taxi_start",
@@ -1701,9 +2022,14 @@ public:
                         {"scope", "actual_current_native_request"}, {"acceptance_is_recovery", false}}},
                     {"item_use", Json::object{{"scope", "self_consumable_v2"},
                         {"supported_scopes", Json::array{"self_restoration_v1", "self_consumable_v2",
-                            "self_home_bind_v1"}},
+                            "self_home_bind_v1", "cooking_recipe_learn_v1"}},
                         {"required", Json::array{"type", "item_guid"}}, {"additional_fields", false},
                         {"async_receipt", true}, {"target_mode", "self"}}},
+                    {"cooking", Json::object{{"scope", "known_cooking_recipe_v1"},
+                        {"craft_required", Json::array{"type", "spell_id"}}, {"casts_per_request", 1},
+                        {"accepted_is_product", false}, {"open_item_required", Json::array{"type", "item_guid"}},
+                        {"book_scope", "cooking_cookbook_open_v1"},
+                        {"recipe_learning_scope", "cooking_recipe_learn_v1"}}},
                     {"item_destroy", Json::object{{"required", Json::array{"type", "item_guid", "count"}},
                         {"additional_fields", false}, {"scope", "owned_inventory_contents"},
                         {"explicit_positive_count", true}, {"max_partial_count", 255},
@@ -2713,6 +3039,8 @@ public:
                 UpdateProtection(*actor, player);
                 ProcessOpeningLoot(*actor, player);
                 ProcessItemUse(*actor, player);
+                ProcessCooking(*actor, player);
+                ProcessCookingBook(*actor, player);
                 if (player->IsInWorld())
                     SampleJournal(*actor, player);
             }
@@ -4692,6 +5020,7 @@ public:
             }
         }
         CaptureItemUsePacket(session, packet);
+        CaptureCookingPacket(session, packet);
         if (CurrentGuardAction && CurrentGuardAction->owner == player->GetGUID())
         {
             // Preserve a normal spell or scripted player gesture instead of
@@ -5861,6 +6190,10 @@ private:
         _openingLoot.erase(session);
         _itemUses.erase(session);
         _itemUseReceipts.erase(session);
+        _cookingCrafts.erase(session);
+        _cookingReceipts.erase(session);
+        _cookingBooks.erase(session);
+        _cookingBookReceipts.erase(session);
         _rewardReceipts.erase(session);
         _partyInvites.erase(session);
         _tradeFrames.erase(session);
@@ -7222,6 +7555,7 @@ private:
         result["recovery"] = RecoverySnapshot(player);
         result["trade"] = TradeSnapshot(player);
         result["item_use"] = ItemUseSnapshot(player);
+        result["cooking"] = CookingSnapshot(player);
         result["item_destroy"] = ItemDestroySnapshot(player);
         result["quest_lifecycle"] = QuestLifecycleSnapshot(player);
         result["taxi"] = TaxiSnapshot(player);
@@ -8177,6 +8511,488 @@ private:
         return CommerceResult(request, player, beforeMoney, std::move(result));
     }
 
+    void ClearCookingMotion(Actor& actor, Player* player, char const* reason)
+    {
+        if (!actor.motionId.empty())
+            Finish(actor.motionId, false, {{"status", "failed"}, {"reason", reason}});
+        actor.motionId.clear();
+        ClearCosmeticEmote(actor, player);
+        player->GetMotionMaster()->Clear();
+        player->StopMoving();
+    }
+
+    Json::object CraftIdentity(PendingCookingRecipe const& pending)
+    {
+        return {{"scope", "known_cooking_recipe_v1"}, {"request_id", pending.request},
+            {"action_type", "craft_recipe"}, {"spell_id", pending.spell}, {"cast_count", pending.count},
+            {"output_item_id", pending.output}, {"expected_output_count", pending.expected},
+            {"attempted_action", Json::object{{"type", "craft_recipe"}, {"spell_id", pending.spell}}}};
+    }
+
+    Json::object CraftSample(Player* player, SpellInfo const* info, uint32 output)
+    {
+        Json::array reagents;
+        if (info)
+            for (uint8 index = 0; index < MAX_SPELL_REAGENTS; ++index)
+                if (info->Reagent[index] > 0 && info->ReagentCount[index])
+                    reagents.emplace_back(Json::object{{"item_id", uint32(info->Reagent[index])},
+                        {"count", player->GetItemCount(uint32(info->Reagent[index]), false)}});
+        return {{"output_count", player->GetItemCount(output, false)},
+            {"skill", player->GetPureSkillValue(SKILL_COOKING)},
+            {"reagents", std::move(reagents)}, {"quest_progress", CookingQuestObjectives(player, info)}};
+    }
+
+    Json::object CookingSnapshot(Player* player)
+    {
+        Json::object result{{"scope", "known_cooking_recipe_v1"}, {"skill_id", uint32(SKILL_COOKING)},
+            {"known", player->HasSkill(SKILL_COOKING)}, {"value", player->GetSkillValue(SKILL_COOKING)},
+            {"base_value", player->GetPureSkillValue(SKILL_COOKING)},
+            {"max_value", player->GetPureMaxSkillValue(SKILL_COOKING)},
+            {"pending", nullptr}, {"last_receipt", nullptr},
+            {"open_item", Json::object{{"pending", nullptr}, {"last_receipt", nullptr}}}};
+        bool fenced = false;
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            if (auto found = _cookingCrafts.find(player->GetSession()); found != _cookingCrafts.end())
+            {
+                Json::object pending = CraftIdentity(found->second);
+                pending["status"] = found->second.unknown ? "unknown" : "accepted";
+                pending["phase"] = found->second.go ? "awaiting_product_receipt" : "casting";
+                pending["pending"] = true;
+                pending["fenced"] = true;
+                pending["cast_emitted"] = found->second.go;
+                result["pending"] = std::move(pending);
+                fenced = true;
+            }
+            if (auto found = _cookingReceipts.find(player->GetSession()); found != _cookingReceipts.end())
+                result["last_receipt"] = found->second;
+            if (auto found = _cookingBooks.find(player->GetSession()); found != _cookingBooks.end())
+            {
+                auto& open = result.at("open_item").as_object();
+                Json::object pending = CookingBookIdentity(found->second);
+                pending["status"] = found->second.unknown ? "unknown" : "accepted";
+                pending["phase"] = "awaiting_owned_item_loot";
+                pending["pending"] = true;
+                pending["fenced"] = true;
+                open["pending"] = std::move(pending);
+                fenced = true;
+            }
+            if (auto found = _cookingBookReceipts.find(player->GetSession()); found != _cookingBookReceipts.end())
+                result.at("open_item").as_object()["last_receipt"] = found->second;
+            fenced = fenced || _itemUses.contains(player->GetSession());
+        }
+        Json::array recipes;
+        std::map<uint32, Json::object> focusCache;
+        uint32 total = 0;
+        for (auto const& [id, learned] : player->GetSpellMap())
+        {
+            SpellInfo const* info = sSpellMgr->GetSpellInfo(id);
+            if (learned->State == PLAYERSPELL_REMOVED || !learned->Active || !player->HasActiveSpell(id)
+                || !info || !info->IsAbilityOfSkillType(SKILL_COOKING)
+                || (!info->HasEffect(SPELL_EFFECT_CREATE_ITEM) && !info->HasEffect(SPELL_EFFECT_CREATE_ITEM_2)))
+                continue;
+            ++total;
+            if (recipes.size() >= 256)
+                continue;
+            if (!focusCache.contains(info->RequiresSpellFocus))
+                focusCache.emplace(info->RequiresSpellFocus, CookingFocusFacts(player, info->RequiresSpellFocus));
+            Json::object facts = CookingRecipeFacts(player, info, focusCache.at(info->RequiresSpellFocus));
+            if (fenced)
+            {
+                facts["ready"] = false;
+                facts["next_action"] = nullptr;
+                facts.at("reasons").as_array().emplace_back("cooking_or_item_operation_pending");
+            }
+            recipes.emplace_back(std::move(facts));
+        }
+        result["coverage"] = Json::object{{"known_total", total}, {"included", recipes.size()},
+            {"omitted", total - recipes.size()}};
+        result["recipes"] = std::move(recipes);
+        SpellInfo const* fire = sSpellMgr->GetSpellInfo(818);
+        bool knownFire = fire && player->HasActiveSpell(818);
+        bool fireReady = knownFire && !fenced && player->IsAlive() && !player->isMoving()
+            && !player->IsNonMeleeSpellCast(false) && player->SpellQueue.empty()
+            && !player->GetTradeData() && !player->GetSpellCooldownDelay(818)
+            && player->CanExecutePendingSpellCastRequest(fire);
+        result["campfire"] = Json::object{{"spell_id", 818}, {"known", knownFire}, {"ready", fireReady},
+            {"cooldown_ms", knownFire ? player->GetSpellCooldownDelay(818) : 0},
+            {"existing_cast_action", fireReady ? Json::value(Json::object{{"type", "cast"}, {"spell_id", 818},
+                {"target_guid", std::to_string(player->GetGUID().GetRawValue())}}) : Json::value(nullptr)},
+            {"meaning", "Basic Campfire uses its ordinary known-spell cast. Stop first; "
+                "confirm a real fire focus before cooking."}};
+        return result;
+    }
+
+    void CaptureCookingPacket(WorldSession* session, WorldPacket const& packet)
+    {
+        uint32 opcode = packet.GetOpcode();
+        if (opcode != SMSG_SPELL_GO && opcode != SMSG_CAST_FAILED && opcode != SMSG_SPELL_FAILURE
+            && opcode != SMSG_ITEM_PUSH_RESULT)
+            return;
+        std::lock_guard<std::mutex> lock(_eventMutex);
+        auto found = _cookingCrafts.find(session);
+        if (found == _cookingCrafts.end())
+            return;
+        auto& pending = found->second;
+        try
+        {
+            WorldPacket copy(packet);
+            if (opcode == SMSG_ITEM_PUSH_RESULT)
+            {
+                ObjectGuid owner;
+                uint32 received, created, show, slot, entry, suffix, count, inventory;
+                int32 property;
+                uint8 bag;
+                copy >> owner >> received >> created >> show >> bag >> slot >> entry >> suffix >> property
+                    >> count >> inventory;
+                if (pending.go && owner == pending.owner && created == 1 && entry == pending.output && count)
+                    pending.createdCount = uint32(std::min<uint64>(uint64(pending.createdCount) + count, 0xFFFFFFFF));
+                return;
+            }
+            ObjectGuid source;
+            ObjectGuid caster;
+            uint8 count;
+            uint32 spell;
+            if (opcode == SMSG_SPELL_GO)
+                copy >> source.ReadAsPacked() >> caster.ReadAsPacked();
+            else if (opcode == SMSG_SPELL_FAILURE)
+                copy >> caster.ReadAsPacked();
+            copy >> count >> spell;
+            if (count != pending.count || spell != pending.spell
+                || (opcode != SMSG_CAST_FAILED && caster != pending.owner)
+                || (opcode == SMSG_SPELL_GO && source != pending.owner))
+                return;
+            if (opcode == SMSG_SPELL_GO)
+                pending.go = true;
+            else
+            {
+                uint8 failure;
+                copy >> failure;
+                pending.rejected = true;
+                pending.failure = failure;
+            }
+        }
+        catch (std::exception const&)
+        {
+            // Missing or malformed diagnostics never authorize another craft.
+        }
+    }
+
+    void ProcessCooking(Actor& actor, Player* player)
+    {
+        std::optional<PendingCookingRecipe> pending;
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            if (auto found = _cookingCrafts.find(actor.session.get()); found != _cookingCrafts.end())
+                pending = found->second;
+        }
+        if (!pending)
+            return;
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(pending->spell);
+        Json::object after = CraftSample(player, info, pending->output);
+        int64 delta = int64(Unsigned(after, "output_count")) - int64(Unsigned(pending->before, "output_count"));
+        bool reagentProof = true;
+        if (pending->reagentsRequired && info)
+        {
+            std::map<uint32, uint32> required;
+            for (uint8 index = 0; index < MAX_SPELL_REAGENTS; ++index)
+                if (info->Reagent[index] > 0)
+                    required[uint32(info->Reagent[index])] += info->ReagentCount[index];
+            for (auto const& [entry, count] : required)
+            {
+                auto const& before = pending->before.at("reagents").as_array();
+                auto old = std::find_if(before.begin(), before.end(), [entry](Json::value const& value)
+                {
+                    return Unsigned(value.as_object(), "item_id") == entry;
+                });
+                uint32 current = player->GetItemCount(entry, false);
+                reagentProof = reagentProof && old != before.end()
+                    && Unsigned(old->as_object(), "count") >= count
+                    && Unsigned(old->as_object(), "count") - count == current;
+            }
+        }
+        bool crafted = pending->go && pending->createdCount == pending->expected && delta == pending->expected
+            && (!pending->reagentsRequired || reagentProof);
+        bool rejected = pending->rejected && !pending->go;
+        bool expired = std::chrono::steady_clock::now() - pending->started > std::chrono::seconds(30);
+        if (!crafted && !rejected && (!expired || pending->unknown))
+            return;
+        bool unknown = !crafted && !rejected;
+        Json::object receipt = CraftIdentity(*pending);
+        receipt["status"] = crafted ? "completed" : rejected ? "failed" : "unknown";
+        receipt["phase"] = crafted ? "crafted" : rejected ? "cast_rejected" : "product_unconfirmed";
+        receipt["pending"] = unknown;
+        receipt["fenced"] = unknown;
+        receipt["outcome_uncertain"] = unknown;
+        receipt["dispatched"] = true;
+        receipt["cast_emitted"] = pending->go;
+        receipt["cast_rejected"] = pending->rejected;
+        receipt["failure_code"] = pending->rejected ? Json::value(pending->failure) : Json::value(nullptr);
+        receipt["crafted"] = crafted ? Json::value(true) : rejected ? Json::value(false) : Json::value(nullptr);
+        receipt["output_count_delta"] = delta;
+        receipt["created_item_packet_observed"] = pending->createdCount == pending->expected;
+        receipt["created_item_count"] = pending->createdCount;
+        receipt["normal_reagent_check_required"] = pending->reagentsRequired;
+        receipt["reagents_consumed_verified"] = pending->reagentsRequired
+            ? Json::value(reagentProof) : Json::value(nullptr);
+        receipt["before"] = pending->before;
+        receipt["after"] = after;
+        receipt["skill_before"] = pending->before.at("skill");
+        receipt["skill_after"] = after.at("skill");
+        receipt["quest_progress_before"] = pending->before.at("quest_progress");
+        receipt["quest_progress_after"] = after.at("quest_progress");
+        Json::array objectives;
+        for (auto const& old : pending->before.at("quest_progress").as_array())
+            for (auto const& current : after.at("quest_progress").as_array())
+                if (old.as_object().at("quest_id") == current.as_object().at("quest_id")
+                    && old.as_object().at("index") == current.as_object().at("index"))
+                {
+                    Json::object change = current.as_object();
+                    change["before"] = old.as_object().at("current");
+                    change["delta"] = int64(Unsigned(current.as_object(), "current"))
+                        - int64(Unsigned(old.as_object(), "current"));
+                    objectives.emplace_back(std::move(change));
+                }
+        receipt["quest_objective_deltas"] = std::move(objectives);
+        receipt["reason"] = crafted ? "normal_cooking_product_verified"
+            : rejected ? "normal_cooking_cast_rejected" : "cooking_product_unconfirmed_do_not_retry";
+        receipt["timestamp"] = Timestamp();
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            auto found = _cookingCrafts.find(actor.session.get());
+            if (found == _cookingCrafts.end() || found->second.request != pending->request)
+                return;
+            _cookingReceipts[actor.session.get()] = receipt;
+            if (unknown)
+                found->second.unknown = true;
+            else
+                _cookingCrafts.erase(found);
+        }
+        Json::object result = receipt;
+        result["craft_receipt"] = receipt;
+        Finish(pending->request, !rejected, std::move(result));
+    }
+
+    Json::object CraftRecipeAction(Json::object const& request, Json::object const& action,
+        Actor& actor, Player* player)
+    {
+        auto value = action.if_contains("spell_id");
+        if (action.size() != 2 || Text(action, "type") != "craft_recipe" || !value
+            || (!value->is_uint64() && !value->is_int64())
+            || (value->is_int64() && value->as_int64() <= 0) || !value->to_number<uint64>()
+            || value->to_number<uint64>() > 0xFFFFFFFF)
+            return Error(request, "invalid_craft_recipe", "Expected only type and a positive known Cooking spell_id");
+        uint32 spellId = uint32(value->to_number<uint64>());
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            if (auto found = _cookingCrafts.find(actor.session.get()); found != _cookingCrafts.end())
+            {
+                auto response = Error(request, "cooking_craft_in_progress",
+                    "Inspect the original craft UUID; do not repeat it");
+                response["result"] = CraftIdentity(found->second);
+                return response;
+            }
+            if (_itemUses.contains(actor.session.get()) || _cookingBooks.contains(actor.session.get()))
+                return Error(request, "item_operation_pending", "Resolve the original item operation before crafting");
+        }
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId);
+        CookingRecipe recipe = ReviewedCookingRecipe(info);
+        if (!recipe.spell || !player->HasActiveSpell(spellId))
+            return Error(request, "recipe_not_known_or_supported", "Choose a current supported known Cooking recipe");
+        Json::object facts = CookingRecipeFacts(player, info, CookingFocusFacts(player, info->RequiresSpellFocus));
+        if (!facts.at("ready").as_bool())
+        {
+            auto response = Error(request, "cooking_recipe_not_ready", "Inspect current Cooking recipe reasons");
+            response["result"] = Json::object{{"recipe", std::move(facts)}};
+            return response;
+        }
+        PendingCookingRecipe pending;
+        pending.request = Text(request, "id");
+        pending.owner = player->GetGUID();
+        pending.spell = spellId;
+        pending.output = recipe.output;
+        pending.expected = recipe.count;
+        pending.reagentsRequired = !player->CanNoReagentCast(info);
+        if (!++actor.nextCookingCastCount)
+            ++actor.nextCookingCastCount;
+        pending.count = actor.nextCookingCastCount;
+        pending.before = CraftSample(player, info, recipe.output);
+        pending.started = std::chrono::steady_clock::now();
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            _cookingCrafts[actor.session.get()] = pending;
+        }
+        ClearCookingMotion(actor, player, "superseded_by_crafting");
+        WorldPacket packet(CMSG_CAST_SPELL, 32);
+        packet << pending.count << spellId << uint8(0);
+        SpellCastTargets targets;
+        targets.SetUnitTarget(player);
+        targets.Write(packet);
+        actor.session->HandleCastSpellOpcode(packet);
+        Json::object result = CraftIdentity(pending);
+        result["status"] = "accepted";
+        result["phase"] = "casting";
+        result["pending"] = true;
+        result["fenced"] = true;
+        result["dispatched"] = true;
+        result["crafted"] = nullptr;
+        result["output_count_delta"] = nullptr;
+        return Response(request, true, std::move(result));
+    }
+
+    Json::object CookingBookIdentity(PendingCookingBook const& pending)
+    {
+        return {{"scope", "cooking_cookbook_open_v1"}, {"request_id", pending.request},
+            {"action_type", "open_item"}, {"item_guid", std::to_string(pending.item.GetRawValue())},
+            {"item_id", pending.entry}, {"attempted_action", Json::object{{"type", "open_item"},
+                {"item_guid", std::to_string(pending.item.GetRawValue())}}}};
+    }
+
+    std::optional<Json::object> ProcessCookingBookResult(Actor& actor, Player* player)
+    {
+        PendingCookingBook pending;
+        LootWindow window;
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            auto found = _cookingBooks.find(actor.session.get());
+            if (found == _cookingBooks.end() || found->second.unknown)
+                return std::nullopt;
+            pending = found->second;
+            if (auto loot = _lootWindows.find(actor.session.get()); loot != _lootWindows.end())
+                window = loot->second;
+        }
+        bool received = PickupReceiptMatches(pending.request, pending.item.GetRawValue(), window.valid,
+            window.openingRequest, window.guid.GetRawValue(), player->GetLootGUID().GetRawValue());
+        bool expired = std::chrono::steady_clock::now() - pending.started > std::chrono::seconds(20);
+        if (!received && !expired)
+            return std::nullopt;
+        Json::object receipt = CookingBookIdentity(pending);
+        receipt["status"] = "unknown";
+        receipt["phase"] = "owned_item_loot_unconfirmed";
+        receipt["pending"] = true;
+        receipt["fenced"] = true;
+        receipt["outcome_uncertain"] = true;
+        receipt["opened"] = received ? Json::value(true) : Json::value(nullptr);
+        receipt["stored_recipe_items"] = Json::array{};
+        if (received)
+        {
+            try
+            {
+                Json::object request{{"id", pending.request}, {"op", "action"}, {"character", player->GetName()}};
+                Json::object stored = StoreLootWindow(request, actor, pending.item, window);
+                bool ok = stored.at("ok").as_bool();
+                Json::object result = stored.at("result").as_object();
+                Json::array recipes;
+                if (auto items = result.if_contains("items"); items && items->is_array())
+                    for (auto const& value : items->as_array())
+                        if (ItemTemplate const* item = sObjectMgr->GetItemTemplate(
+                                Unsigned(value.as_object(), "item_id"));
+                            item && item->Class == ITEM_CLASS_RECIPE && item->SubClass == ITEM_SUBCLASS_COOKING_RECIPE)
+                            recipes.emplace_back(value);
+                receipt["status"] = ok ? "completed" : "failed";
+                receipt["phase"] = ok ? "recipe_loot_stored" : "recipe_loot_not_stored";
+                receipt["pending"] = false;
+                receipt["fenced"] = false;
+                receipt["outcome_uncertain"] = false;
+                receipt["stored_recipe_items"] = std::move(recipes);
+                receipt["loot_result"] = std::move(result);
+                receipt["source_item_still_carried"] = CarriedItem(player, player->GetItemByGuid(pending.item));
+            }
+            catch (std::exception const&)
+            {
+                // The normal store/release path may already have changed bags.
+                // Never repeat it after losing a terminal receipt.
+            }
+        }
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            auto found = _cookingBooks.find(actor.session.get());
+            if (found == _cookingBooks.end() || found->second.request != pending.request)
+                return std::nullopt;
+            _cookingBookReceipts[actor.session.get()] = receipt;
+            if (Text(receipt, "status") == "unknown")
+                found->second.unknown = true;
+            else
+            {
+                _cookingBooks.erase(found);
+                _openingLoot.erase(actor.session.get());
+            }
+        }
+        Json::object result = receipt;
+        result["open_item_receipt"] = receipt;
+        return Response(Json::object{{"id", pending.request}, {"op", "action"}, {"character", player->GetName()}},
+            Text(receipt, "status") != "failed", std::move(result));
+    }
+
+    void ProcessCookingBook(Actor& actor, Player* player)
+    {
+        if (auto response = ProcessCookingBookResult(actor, player))
+            Finish(Text(response->at("result").as_object(), "request_id"), response->at("ok").as_bool(),
+                response->at("result").as_object());
+    }
+
+    Json::object OpenCookingBookAction(Json::object const& request, Json::object const& action,
+        Actor& actor, Player* player)
+    {
+        if (action.size() != 2 || Text(action, "type") != "open_item" || !action.if_contains("item_guid"))
+            return Error(request, "invalid_open_item", "Expected only type and an exact carried cookbook item_guid");
+        std::string text = Text(action, "item_guid");
+        if (text.empty() || text.front() == '0')
+            return Error(request, "invalid_item_guid", "Use a canonical nonzero decimal item GUID");
+        ObjectGuid guid(GuidNumber(action, "item_guid"));
+        if (text != std::to_string(guid.GetRawValue()))
+            return Error(request, "invalid_item_guid", "Use a canonical nonzero decimal item GUID");
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            if (_cookingBooks.contains(actor.session.get()) || _itemUses.contains(actor.session.get())
+                || _cookingCrafts.contains(actor.session.get()) || !actor.lootId.empty())
+                return Error(request, "item_operation_pending",
+                    "Resolve the original item or loot request before opening");
+        }
+        Item* item = player->GetItemByGuid(guid);
+        Json::object state = CookingBookOpenState(player, item);
+        if (!state.at("ready").as_bool())
+        {
+            auto response = Error(request, "cooking_book_not_ready", "Inspect current cookbook open_state reasons");
+            response["result"] = Json::object{{"open_state", std::move(state)}};
+            return response;
+        }
+        uint8 bag = item->GetBagSlot();
+        uint8 slot = item->GetSlot();
+        PendingCookingBook pending;
+        pending.request = Text(request, "id");
+        pending.owner = player->GetGUID();
+        pending.item = guid;
+        pending.entry = item->GetEntry();
+        pending.started = std::chrono::steady_clock::now();
+        if (player->GetLootGUID())
+        {
+            WorldPacket release(CMSG_LOOT_RELEASE, 8);
+            release << player->GetLootGUID();
+            actor.session->HandleLootReleaseOpcode(release);
+        }
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            _lootWindows.erase(actor.session.get());
+            _cookingBooks[actor.session.get()] = pending;
+            _openingLoot[actor.session.get()] = {pending.request, guid, 0, 0};
+        }
+        WorldPacket packet(CMSG_OPEN_ITEM, 2);
+        packet << bag << slot;
+        actor.session->HandleOpenItemOpcode(packet);
+        // The normal loot/release path may destroy an emptied cookbook.
+        if (auto response = ProcessCookingBookResult(actor, player))
+            return std::move(*response);
+        Json::object result = CookingBookIdentity(pending);
+        result["status"] = "accepted";
+        result["phase"] = "awaiting_owned_item_loot";
+        result["pending"] = true;
+        result["fenced"] = true;
+        result["opened"] = nullptr;
+        result["stored_recipe_items"] = Json::array{};
+        return Response(request, true, std::move(result));
+    }
+
     Json::object ItemUseIdentity(PendingItemUse const& pending)
     {
         Json::object result{{"request_id", pending.request}, {"action_type", "use_item"},
@@ -8184,6 +9000,11 @@ private:
             {"spell_id", pending.spell}, {"cast_count", pending.count},
             {"attempted_action", Json::object{{"type", "use_item"},
                 {"item_guid", std::to_string(pending.item.GetRawValue())}}}};
+        if (pending.learnRecipeSpell)
+        {
+            result["scope"] = "cooking_recipe_learn_v1";
+            result["expected_recipe_spell_id"] = pending.learnRecipeSpell;
+        }
         if (pending.homeBind)
         {
             result["scope"] = "self_home_bind_v1";
@@ -8217,7 +9038,7 @@ private:
     }
 
     Json::object ItemUseSample(Player* player, ObjectGuid source, uint32 entry, uint32 spell, uint8 slot,
-        bool homeBind = false)
+        bool homeBind = false, uint32 learnRecipe = 0)
     {
         Item* item = player->GetItemByGuid(source);
         bool carried = CarriedItem(player, item);
@@ -8228,6 +9049,8 @@ private:
             {"health", player->GetHealth()}, {"max_health", player->GetMaxHealth()},
             {"mana", player->GetPower(POWER_MANA)}, {"max_mana", player->GetMaxPower(POWER_MANA)},
             {"self_aura_present", player->GetAura(spell, player->GetGUID(), source) != nullptr}};
+        if (learnRecipe)
+            result["recipe_known"] = player->HasSpell(learnRecipe);
         if (homeBind)
         {
             result["map_id"] = player->GetMapId();
@@ -8324,12 +9147,18 @@ private:
                 : pending->rejected && !pending->go ? ItemUseProgress::Rejected
                 : expired ? ItemUseProgress::Unknown : ItemUseProgress::Waiting;
         }
+        bool learnedRecipe = pending->learnRecipeSpell && pending->go && !pending->recipeKnownBefore
+            && player->HasSpell(pending->learnRecipeSpell);
+        if (pending->learnRecipeSpell)
+            progress = learnedRecipe ? ItemUseProgress::Emitted
+                : pending->rejected && !pending->go ? ItemUseProgress::Rejected
+                : expired ? ItemUseProgress::Unknown : ItemUseProgress::Waiting;
         if (progress == ItemUseProgress::Waiting || (progress == ItemUseProgress::Unknown && pending->unknown))
             return;
         bool uncertain = progress == ItemUseProgress::Unknown;
         Json::object receipt = ItemUseIdentity(*pending);
         Json::object after = ItemUseSample(player, pending->item, pending->entry, pending->spell, pending->slot,
-            pending->homeBind);
+            pending->homeBind, pending->learnRecipeSpell);
         receipt["status"] = uncertain ? "unknown" : pending->go ? "completed" : "failed";
         receipt["pending"] = uncertain;
         receipt["fenced"] = uncertain;
@@ -8363,7 +9192,18 @@ private:
             : !uncertain && inventoryUnchanged ? Json::value(false) : Json::value(nullptr);
         receipt["applied"] = pending->homeBind
             ? arrived ? Json::value(true) : !uncertain ? Json::value(false) : Json::value(nullptr)
-            : auraNew ? Json::value(true) : Json::value(nullptr);
+            : pending->learnRecipeSpell
+                ? learnedRecipe ? Json::value(true) : !uncertain ? Json::value(false) : Json::value(nullptr)
+                : auraNew ? Json::value(true) : Json::value(nullptr);
+        if (pending->learnRecipeSpell)
+        {
+            receipt["learned_recipe"] = learnedRecipe ? Json::value(true)
+                : !uncertain ? Json::value(false) : Json::value(nullptr);
+            receipt["recipe_known_before"] = pending->recipeKnownBefore;
+            receipt["recipe_known_after"] = player->HasSpell(pending->learnRecipeSpell);
+            receipt["phase"] = learnedRecipe ? "recipe_learned"
+                : uncertain ? "recipe_learning_unconfirmed" : "cast_rejected";
+        }
         if (pending->homeBind)
         {
             receipt["arrived_at_home_bind"] = arrived ? Json::value(true)
@@ -8375,7 +9215,10 @@ private:
         receipt["self_consumable_aura_observed"] = auraNew;
         receipt["changes"] = std::move(changes);
         receipt["effect_attribution"] = "measured_self_state_changes_may_include_other_sources";
-        receipt["reason"] = pending->homeBind
+        receipt["reason"] = pending->learnRecipeSpell
+            ? learnedRecipe ? "normal_cooking_recipe_learned"
+                : uncertain ? "recipe_learning_unconfirmed_do_not_retry" : "normal_item_use_rejected"
+            : pending->homeBind
             ? arrived ? "normal_hearthstone_arrival_verified"
                 : uncertain ? "home_bind_arrival_unconfirmed_do_not_retry" : "normal_item_use_rejected"
             : uncertain ? "missing_correlated_cast_receipt_do_not_retry"
@@ -8409,6 +9252,9 @@ private:
             return Error(request, "invalid_item_use", "Expected only type=use_item and the owned item_guid");
         {
             std::lock_guard<std::mutex> lock(_eventMutex);
+            if (_cookingCrafts.contains(actor.session.get()) || _cookingBooks.contains(actor.session.get()))
+                return Error(request, "cooking_operation_pending",
+                    "Resolve the original Cooking operation before using an item");
             if (auto found = _itemUses.find(actor.session.get()); found != _itemUses.end())
             {
                 auto response = Error(request, "item_use_in_progress",
@@ -8446,6 +9292,8 @@ private:
         pending.slot = use.slot;
         pending.aura = use.aura;
         pending.homeBind = use.homeBind;
+        pending.learnRecipeSpell = use.learnRecipeSpell;
+        pending.recipeKnownBefore = use.learnRecipeSpell && player->HasSpell(use.learnRecipeSpell);
         if (use.homeBind)
         {
             pending.homeBindDestination = state.at("home_bind_destination").as_object();
@@ -8454,7 +9302,8 @@ private:
         if (!++actor.nextItemUseCastCount)
             ++actor.nextItemUseCastCount;
         pending.count = actor.nextItemUseCastCount;
-        pending.before = ItemUseSample(player, guid, pending.entry, pending.spell, pending.slot, use.homeBind);
+        pending.before = ItemUseSample(player, guid, pending.entry, pending.spell, pending.slot,
+            use.homeBind, use.learnRecipeSpell);
         pending.started = std::chrono::steady_clock::now();
         // Save scalar identity and the receipt first. The ordinary handler can
         // consume/destroy the item and emit its spell packets synchronously.
@@ -8516,6 +9365,9 @@ private:
     {
         {
             std::lock_guard<std::mutex> lock(_eventMutex);
+            if (_cookingCrafts.contains(actor.session.get()) || _cookingBooks.contains(actor.session.get()))
+                return Error(request, "cooking_operation_pending",
+                    "Resolve the original Cooking operation before destroying items");
             if (auto use = _itemUses.find(actor.session.get()); use != _itemUses.end())
             {
                 auto response = Error(request, "item_use_in_progress",
@@ -8898,6 +9750,10 @@ private:
             return SpiritHealerAction(request, action, actor, player, type);
         if (!player->IsAlive() && !(type == "move_to" && IsReleasedGhost(player)))
             return Error(request, "dead", "Character is dead; no automatic revive or other GM shortcut is applied");
+        if (type == "craft_recipe")
+            return CraftRecipeAction(request, action, actor, player);
+        if (type == "open_item")
+            return OpenCookingBookAction(request, action, actor, player);
         if (type == "use_item")
             return UseItemAction(request, action, actor, player);
         if (type == "destroy_item")
@@ -9102,6 +9958,15 @@ private:
             SpellInfo const* info = sSpellMgr->GetSpellInfo(spell);
             if (!unit || !info || info->IsPassive() || !player->HasActiveSpell(spell))
                 return Error(request, "unknown_spell", "Character must know an active unit-targeted spell");
+            if (info->IsAbilityOfSkillType(SKILL_COOKING)
+                && (info->HasEffect(SPELL_EFFECT_CREATE_ITEM) || info->HasEffect(SPELL_EFFECT_CREATE_ITEM_2)))
+            {
+                auto response = Error(request, "use_craft_recipe",
+                    "Use craft_recipe for one verified normal Cooking cast");
+                response["result"] = Json::object{{"next_action", ReviewedCookingRecipe(info).spell
+                    ? Json::value(Json::object{{"type", "craft_recipe"}, {"spell_id", spell}}) : Json::value(nullptr)}};
+                return response;
+            }
             bool blockedDamage = BlocksDamage(player, unit);
             if (blockedDamage
                 || ((info->IsPositive() || info->HasEffect(SPELL_EFFECT_HEAL)
@@ -9113,7 +9978,10 @@ private:
                 return Error(request, "protected_target",
                     "Moon protection or observed taming forbids this intervention");
             }
-            ClearCosmeticEmote(actor, player);
+            if (spell == 818 && unit == player && player->HasActiveSpell(818))
+                ClearCookingMotion(actor, player, "superseded_by_campfire");
+            else
+                ClearCosmeticEmote(actor, player);
             SpellCastResult cast = player->CastSpell(unit, spell, false);
             if (cast != SPELL_CAST_OK)
                 return Error(request, "cast_rejected",
@@ -9121,7 +9989,14 @@ private:
             return Response(request, true, {{"status", "accepted"}, {"request_id", id}, {"spell_id", spell}});
         }
         if (type == "loot")
+        {
+            {
+                std::lock_guard<std::mutex> lock(_eventMutex);
+                if (_cookingBooks.contains(actor.session.get()))
+                    return Error(request, "cooking_book_pending", "Resolve the original cookbook loot UUID first");
+            }
             return Loot(request, actor, object);
+        }
         if (type == "query_quest" || type == "accept_quest" || type == "complete_quest"
             || type == "request_reward" || type == "reward_quest")
             return QuestAction(request, action, actor, player, object, type);
@@ -9313,8 +10188,16 @@ private:
             bool matching = spell && PickupCastMatches(opening->target.GetRawValue(), opening->spell, opening->count,
                 spell->m_targets.GetGOTargetGUID().GetRawValue(), spell->GetSpellInfo()->Id, spell->m_cast_count);
             bool synchronous = CurrentGuardAction && player && CurrentGuardAction->owner == player->GetGUID()
-                && CurrentGuardAction->request == opening->request && CurrentGuardAction->action == "loot";
-            if (matching || synchronous)
+                && CurrentGuardAction->request == opening->request
+                && (CurrentGuardAction->action == "loot" || CurrentGuardAction->action == "open_item");
+            bool ownedBook = false;
+            {
+                std::lock_guard<std::mutex> lock(_eventMutex);
+                if (auto book = _cookingBooks.find(session); book != _cookingBooks.end())
+                    ownedBook = player && book->second.owner == player->GetGUID()
+                        && book->second.request == opening->request && book->second.item == window.guid;
+            }
+            if (matching || synchronous || ownedBook)
                 window.openingRequest = opening->request;
         }
         std::lock_guard<std::mutex> lock(_eventMutex);
@@ -9757,6 +10640,10 @@ private:
     std::map<WorldSession*, OpeningLoot> _openingLoot;
     std::map<WorldSession*, PendingItemUse> _itemUses;
     std::map<WorldSession*, Json::object> _itemUseReceipts;
+    std::map<WorldSession*, PendingCookingRecipe> _cookingCrafts;
+    std::map<WorldSession*, Json::object> _cookingReceipts;
+    std::map<WorldSession*, PendingCookingBook> _cookingBooks;
+    std::map<WorldSession*, Json::object> _cookingBookReceipts;
     std::map<ObjectGuid, Json::object> _itemDestroyReceipts;
     std::map<WorldSession*, uint32> _rewardReceipts;
     std::map<ObjectGuid, QuestLifecycleFrame> _questLifecycle;

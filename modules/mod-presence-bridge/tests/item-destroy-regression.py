@@ -10,7 +10,7 @@ def section(start, end):
     return production[begin:production.index(end, begin)]
 
 helpers = section('std::string Text(', 'std::string Timestamp(')
-helpers += section('bool CarriedItem(', 'struct ConsumableUse\n')
+helpers += section('bool CarriedItem(', 'struct CookingRecipe\n')
 helpers += section('Json::object ItemDestroyState(', 'Json::object ItemFacts(')
 response = section('    Json::object Response(', '    Json::object Request(')
 methods = section('    std::optional<Json::object> ItemDestroyReceipt(', '    Json::object LootRollAction(')
