@@ -39,7 +39,8 @@ def test_full_lifecycle_receipts_are_unclipped_in_live_mcp_observation_without_a
     value = Inspector(client).live()
     assert value['available'] is True and value['observation'] == observation
     assert len(value['observation']['quest_lifecycle']['receipts']) == 64
-    assert [call[0] for call in client.calls] == ['events', 'observe']
+    assert [call[0] for call in client.calls] == ['events', 'observe', 'events']
+    assert client.calls[-1][2]['since'] == EPOCH+':0'
 
 
 def test_existing_quest_change_wait_keeps_lifecycle_kind_and_id_then_fetches_new_state():

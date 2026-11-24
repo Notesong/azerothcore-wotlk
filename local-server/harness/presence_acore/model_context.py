@@ -9,6 +9,8 @@ import re
 from types import ModuleType
 from typing import Any, Callable
 
+from . import item_metrics
+
 
 MAX_CAPTURE_BYTES = 262_144
 MAX_MOON_RECORD_BYTES = 327_680
@@ -234,10 +236,14 @@ def _projection(presence_root: Path) -> Callable[..., dict[str, Any]]:
         "tools.game_player_native_resurrection": "game_player_native_resurrection.py",
         "tools.game_player_native_combat": "game_player_native_combat.py",
         "tools.game_player_native_pickup_surroundings": "game_player_native_pickup_surroundings.py",
+        "tools.game_player_native_trade": "game_player_native_trade.py",
     }
 
     def projection_import(name: str, globals: Any = None, locals: Any = None,
                           fromlist: Any = (), level: int = 0) -> Any:
+        if name == "tools.presence_acore.item_metrics" and level == 0:
+            # The same pure DPS helper is shared by Presence and this standalone harness.
+            return item_metrics
         if name not in helper_paths or level != 0:
             return normal_import(name, globals, locals, fromlist, level)
         if name not in helper_modules:

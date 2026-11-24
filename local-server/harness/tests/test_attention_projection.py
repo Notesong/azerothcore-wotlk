@@ -13,6 +13,34 @@ from presence_acore.mcp_server import Inspector
 
 
 class AttentionProjectionTests(unittest.TestCase):
+    def test_trade_projection_sibling_stays_isolated_and_does_not_load_provider_or_tools_package(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            tools = Path(folder) / 'backend/tools'
+            tools.mkdir(parents=True)
+            (tools / 'game_player_native_context.py').write_text(
+                'from tools.game_player_native_trade import offered_trade_actions\n'
+                'def compact_native_observation(value, mode="gameplay"):\n'
+                '    return {"actions": offered_trade_actions(value)}\n', encoding='utf-8')
+            (tools / 'game_player_native_trade.py').write_text(
+                'from tools.presence_acore.item_metrics import base_component_dps\n'
+                'def offered_trade_actions(value):\n'
+                '    return [{"type": "trade_begin", "trade_id": value["trade_id"],\n'
+                '             "dps": base_component_dps({"class":2,"damage_min":10,\n'
+                '                 "damage_max":20,"delay_ms":2000})}]\n',
+                encoding='utf-8')
+            program = (
+                'import sys\nfrom pathlib import Path\n'
+                f'sys.path.insert(0,{str(Path(__file__).resolve().parents[1])!r})\n'
+                'from presence_acore.model_context import _projection\n'
+                'before=set(sys.modules)\n'
+                f'fn=_projection(Path({folder!r}))\n'
+                'assert fn({"trade_id":"18446744073709551615"})["actions"][0]["trade_id"]=="18446744073709551615"\n'
+                'assert fn({"trade_id":"1"})["actions"][0]["dps"]==7.5\n'
+                'assert not any(n.startswith(("tools.","openai","anthropic")) for n in set(sys.modules)-before)\n'
+            )
+            subprocess.run([sys.executable, '-I', '-S', '-B', '-c', program],
+                           capture_output=True, text=True, check=True)
+
     def test_attention_helper_loads_in_fresh_isolated_stdlib_process(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
             root = Path(folder)

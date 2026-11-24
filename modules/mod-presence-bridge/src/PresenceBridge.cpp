@@ -1660,7 +1660,9 @@ public:
             "damage", "death", "resurrected", "area_changed", "quest_changed", "inventory_changed",
             "party_separation", "party_rejoined", "arrival", "action_result", "loot_result",
             "loot_roll_started", "loot_roll_vote", "loot_roll_resolved", "taxi_node_learned",
-            "taxi_menu_opened", "taxi_started", "taxi_arrived", "taxi_interrupted", "resurrection_offer_changed"};
+            "taxi_menu_opened", "taxi_started", "taxi_arrived", "taxi_interrupted", "resurrection_offer_changed",
+            "trade_request", "trade_open", "trade_offer_changed", "trade_partner_accepted", "trade_acceptance_reset",
+            "trade_complete", "trade_cancelled", "trade_error", "trade_closed"};
         return types;
     }
 
@@ -4711,7 +4713,10 @@ public:
             }
         }
         else if (type == "loot_roll_started" || type == "loot_roll_vote" || type == "loot_roll_resolved"
-            || type == "quest_changed" || type == "resurrection_offer_changed")
+            || type == "quest_changed" || type == "resurrection_offer_changed"
+            || type == "trade_request" || type == "trade_open" || type == "trade_offer_changed"
+            || type == "trade_partner_accepted" || type == "trade_acceptance_reset" || type == "trade_complete"
+            || type == "trade_cancelled" || type == "trade_error" || type == "trade_closed")
         {
             Json::object payload = event;
             payload.erase("type");

@@ -193,8 +193,8 @@ Authentication and unrelated gateway capabilities are preserved.
   Page with a pinned revision/hash and UTF-8 byte offsets; unavailable revisions
   are never silently substituted. Keeps 64 complete requests per lane.
 - `wow_control`: status, take_over and hand_back. Both local model lanes must stop
-  before direct control is granted. Ownership is bound to the MCP transport
-  session plus an opaque token. No expiry or call/token quota.
+  before direct control is granted. The gateway's opaque lease token works across
+  MCP transport sessions; standalone stdio also checks its session. No expiry or call/token quota.
 - `wow_act`: closed normal native player actions for Vesper under takeover.
   Moon and ordinary range/resource/game checks still apply. Stable operation UUIDs
   prevent identical retries from creating a second action.
@@ -209,9 +209,22 @@ by wait. With no cursor, wait starts from the present. The native journal retain
 controller's original chat queue. Damage is observed health loss, not a full combat
 log. Arrival and action-result events report actual controller facts.
 
+Observations and action/receipt results also begin with `interaction_updates`:
+recent incoming player party/direct messages and directed emotes from the native
+journal, plus the current trade phase and most recent trade receipt. The summary
+shows up to 12 matching messages, with exact text, native cursor, timestamp and age;
+it labels omitted older messages and how to read retained history. A player may
+also be a bot; this does not claim a human identity. Returned messages are not
+automatically acknowledged, consumed or converted into gameplay commands. They
+can repeat or predate the current visit, so compare IDs and timestamps. Read exact
+current trade offers before consenting. Full observations remain intact. These
+short reads never change a durable action receipt or retry its action, and an
+attention-read failure is reported separately from the original action outcome.
+
 A visit should observe, take over, act/wait/inspect, then explicitly hand back.
 Hand-back restores prior running/paused intent; previously stopped controllers
-stay stopped. A confirmed transport disconnect also attempts cleanup. Ending a
+stay stopped. Gateway ownership uses the opaque lease token across MCP transport
+sessions, and a transient disconnect does not release the takeover. Ending a
 ChatGPT turn is not a detectable transport event. The local model cannot resume
 while a manual lease remains active. Persistent native movement/melee continues
 until replaced or stopped. Inspection and waits never invoke a paid model.

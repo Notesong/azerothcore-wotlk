@@ -227,10 +227,11 @@ class McpServerTests(unittest.TestCase):
     def test_wait_baseline_is_taken_before_live_snapshot(self):
         order = []
         request_fn, observe_fn = self.client.request, self.client.observe
-        self.client.request = lambda *a, **kw: order.append("baseline") or request_fn(*a, **kw)
+        self.client.request = lambda *a, **kw: (
+            order.append("retained_chat" if "since" in kw else "baseline") or request_fn(*a, **kw))
         self.client.observe = lambda *a, **kw: order.append("snapshot") or observe_fn(*a, **kw)
         self.assertTrue(self.inspector.live()["available"])
-        self.assertEqual(order, ["baseline", "snapshot"])
+        self.assertEqual(order, ["baseline", "snapshot", "retained_chat"])
 
     def test_stdio_is_only_newline_json_and_survives_bad_frames(self):
         messages = [request("initialize", {"protocolVersion": PROTOCOL_VERSION, "capabilities": {},

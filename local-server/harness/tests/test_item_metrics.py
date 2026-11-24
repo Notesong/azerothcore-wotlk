@@ -117,7 +117,7 @@ class FakeClient:
         return self.pages.pop(0)
 
 
-def test_mcp_enriches_only_final_paginated_snapshot_without_extra_calls_or_history_changes():
+def test_mcp_enriches_only_final_paginated_snapshot_without_extra_world_reads_or_history_changes():
     first = {'sequence': 1, 'events': [{'id': i, 'type': 'chat', 'text': 'kept'} for i in range(1, 65)],
         'event_cursor': 64, 'inventory': [weapon()], 'equipment': [], 'untouched': {'large': 'x'*100000}}
     final = deepcopy(first)
@@ -133,7 +133,8 @@ def test_mcp_enriches_only_final_paginated_snapshot_without_extra_calls_or_histo
     assert view['untouched'] == first['untouched']
     assert result['event_history']['pages_read'] == 2 and result['event_history']['drained'] is True
     assert result['wait_cursor'] == 'a'*32+':9'
-    assert client.calls == [('events', {'max_events': 512}), ('observe', 0), ('observe', 64)]
+    assert client.calls == [('events', {'max_events': 512}), ('observe', 0), ('observe', 64),
+                            ('events', {'max_events': 512, 'since': 'a'*32+':0'})]
     assert [first, final] == before
 
 

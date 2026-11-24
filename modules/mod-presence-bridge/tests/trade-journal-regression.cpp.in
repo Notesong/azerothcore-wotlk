@@ -1,0 +1,174 @@
+// Offline fixture: only the three marked methods are copied from PresenceBridge.cpp.
+#define BOOST_JSON_NO_LIB
+#define BOOST_CONTAINER_NO_LIB
+#include <boost/json/src.hpp>
+#include "PresenceEventJournal.h"
+#include <cstdlib>
+#include <iostream>
+#include <map>
+#include <mutex>
+#include <set>
+
+namespace Json = boost::json;
+using uint64 = std::uint64_t;
+
+struct ObjectGuid
+{
+    uint64 value = 0;
+    ObjectGuid() = default;
+    explicit ObjectGuid(uint64 raw) : value(raw)
+    {
+    }
+    uint64 GetRawValue() const
+    {
+        return value;
+    }
+    bool IsPlayer() const
+    {
+        return value != 0;
+    }
+    explicit operator bool() const
+    {
+        return value != 0;
+    }
+    auto operator<=>(ObjectGuid const&) const = default;
+};
+
+struct Player
+{
+    std::string GetName() const
+    {
+        return "OfflineObserver";
+    }
+    ObjectGuid GetGUID() const
+    {
+        return ObjectGuid(42);
+    }
+};
+
+struct WorldSession
+{
+    Player* player;
+    bool headless = true;
+    Player* GetPlayer() const
+    {
+        return player;
+    }
+    bool IsHeadless() const
+    {
+        return headless;
+    }
+};
+
+std::string Text(Json::object const& object, char const* key)
+{
+    auto value = object.if_contains(key);
+    return value ? std::string(value->as_string()) : "";
+}
+
+uint64 GuidNumber(Json::object const& object, char const* key)
+{
+    std::string value = Text(object, key);
+    return value.empty() ? 0 : std::stoull(value);
+}
+
+std::string Timestamp()
+{
+    return "offline";
+}
+
+struct Journal
+{
+    ObjectGuid observer;
+    Presence::JournalBuffer<Json::object> buffer;
+    uint64 excludedAddon = 0;
+    uint64 excludedDecodeError = 0;
+};
+
+struct Bridge
+{
+    std::mutex _eventMutex;
+    std::set<WorldSession*> _ownedSessions;
+    uint64 _eventSequence = 0;
+    std::string _journalEpoch = std::string(32, 'a');
+    std::map<std::string, Journal> _journals;
+    std::map<ObjectGuid, std::deque<Json::object>> _events;
+
+// NATIVE_METHODS
+};
+
+void Check(bool condition, std::string const& message)
+{
+    if (!condition)
+    {
+        std::cerr << message << '\n';
+        std::exit(1);
+    }
+}
+
+int main()
+{
+    Player player;
+    WorldSession session{&player};
+    Bridge bridge;
+    bridge._ownedSessions.insert(&session);
+    std::set<std::string> tradeTypes{// EMITTED_TRADE_TYPES
+    };
+    uint64 sequence = 0;
+    for (std::string const& type : tradeTypes)
+    {
+        Check(Bridge::JournalTypes().contains(type), type + " is rejected by JournalRead's type allowlist");
+        Json::object original{{"type", type}, {"trade_id", "18446744073709551615"}, {"revision", 7},
+            {"target_guid", "99"}, {"trade_status", 4}, {"inventory_result", 0}};
+        bridge.RecordEvent(&session, original);
+        auto& journal = bridge._journals[player.GetName()];
+        auto page = journal.buffer.Read(sequence, 512, [&type](Json::object const& event)
+        {
+            return Text(event, "type") == type;
+        });
+        Check(page.events.size() == 1 && page.cursor == sequence + 1, type + " did not reach the native journal");
+        auto const& event = page.events.front().value;
+        Check(Text(event, "type") == type && Text(event, "cursor") == bridge._journalEpoch + ":"
+            + std::to_string(sequence + 1), type + " lost its event identity/cursor");
+        original.erase("type");
+        Check(event.at("payload").as_object() == original,
+            type + " lost trade payload fields or kept transport metadata");
+        Check(Text(bridge._events[player.GetGUID()].back(), "type") == type, type + " left the legacy queue");
+        sequence = page.cursor;
+    }
+
+    // Addon traffic still stays in the legacy queue and never advances the journal.
+    for (std::int64_t language : {-1LL, 4294967295LL})
+        bridge.RecordEvent(&session, {{"type", "chat"}, {"language", language}, {"sender_guid", "99"}});
+    bridge.RecordEvent(&session, {{"type", "chat"}, {"decode_error", true}, {"sender_guid", "99"}});
+    auto& journal = bridge._journals[player.GetName()];
+    Check(journal.buffer.Newest() == sequence && journal.excludedAddon == 2
+        && journal.excludedDecodeError == 1, "Addon/decode-error exclusion changed");
+    Check(bridge._events[player.GetGUID()].size() == tradeTypes.size() + 3, "Excluded chat lost legacy diagnostics");
+    bridge.RecordEvent(&session, {{"type", "chat"}, {"language", 0}, {"sender_guid", "99"}, {"sender", "Partner"}});
+    bridge.RecordEvent(&session, {{"type", "text_emote"}, {"actor_guid", "99"}});
+    sequence += 2;
+    Check(journal.buffer.Newest() == sequence, "Normal chat/emote stopped journaling");
+    for (char const* type : {"loot_roll_started", "loot_roll_vote", "loot_roll_resolved", "quest_changed",
+        "resurrection_offer_changed"})
+    {
+        bridge.RecordEvent(&session, {{"type", type}});
+        Check(journal.buffer.Newest() == ++sequence, "An existing native event stopped journaling");
+    }
+    bridge.RecordEvent(&session, {{"type", "trade_unrecognized"}});
+    Check(!Bridge::JournalTypes().contains("trade_unrecognized") && journal.buffer.Newest() == sequence,
+        "A broad trade prefix admitted an unsupported event");
+
+    std::size_t legacySize = bridge._events[player.GetGUID()].size();
+    WorldSession foreign{&player};
+    bridge.RecordEvent(&foreign, {{"type", "trade_request"}});
+    session.headless = false;
+    bridge.RecordEvent(&session, {{"type", "trade_request"}});
+    session.headless = true;
+    session.player = nullptr;
+    bridge.RecordEvent(&session, {{"type", "trade_request"}});
+    Check(journal.buffer.Newest() == sequence && bridge._events[player.GetGUID()].size() == legacySize,
+        "Session ownership/headless/player gates changed");
+    std::cout << tradeTypes.size() << " actual emitted trade types journaled; "
+        << "payload, cursor, addon and ownership checks passed.\n";
+}

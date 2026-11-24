@@ -94,7 +94,8 @@ class ChatFreshnessTests(unittest.TestCase):
         client = FakeClient([source])
         value = self.inspect(client, 7)
         self.assertEqual(value["observation"], source)
-        self.assertEqual(len(client.calls), 2)
+        self.assertEqual([call[0] for call in client.calls], ["events", "observe", "events"])
+        self.assertEqual(client.calls[-1][2]["since"], "a" * 32 + ":0")
         self.assertTrue(value["event_history"]["drained"])
 
     def test_existing_large_explicit_cursor_range_remains_supported(self):

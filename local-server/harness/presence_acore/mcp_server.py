@@ -31,6 +31,7 @@ from .model_context import inspect_model_context
 from .full_context import read_full_context
 from .event_wait import FILTERS, journal, wait_events
 from .item_metrics import enrich_item_metrics
+from .interaction_updates import collect_interaction_updates
 
 
 PROTOCOL_VERSION = "2025-06-18"
@@ -204,7 +205,10 @@ class Inspector:
                 value["wait_cursor"] = wait_cursor
             else:
                 value["event_journal_available"] = False
-            return value
+            if self.character != "Vesper":
+                return value
+            return {"interaction_updates": _bounded(collect_interaction_updates(
+                self.client, observation=result, baseline=wait_cursor, deadline=deadline)), **value}
         except BridgeError as exc:
             code = exc.code if re.fullmatch(r"[a-z0-9_]{1,64}", exc.code) else "bridge_error"
             return {"available": False, "character": self.character, "error": {
@@ -383,9 +387,15 @@ def dispatch_operation(inspector: Inspector, request: dict[str, Any], *,
             result = {**result, "snapshot": inspector.live()}
         return result
     if op == "act":
-        return manager.act(owner_session=owner, **args)
+        deadline = time.monotonic() + 12.0
+        receipt = manager.act(owner_session=owner, **args)
+        return {"interaction_updates": _bounded(collect_interaction_updates(
+            inspector.client, deadline=deadline)), **receipt}
     if op == "action_result":
-        return manager.action_result(**args)
+        deadline = time.monotonic() + 12.0
+        receipt = manager.action_result(**args)
+        return {"interaction_updates": _bounded(collect_interaction_updates(
+            inspector.client, deadline=deadline)), **receipt}
     return manager.session_closed(owner_session=owner)
 
 

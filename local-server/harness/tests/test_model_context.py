@@ -392,7 +392,11 @@ def stamp(number):
                             ("tools.game_player_native_buffs_extra", 0),
                             ("tools.game_player_native_quest_items_extra", 0),
                             ("tools.game_player_native_buffs", 1),
-                            ("tools.game_player_native_quest_items", 1)):
+                            ("tools.game_player_native_quest_items", 1),
+                            ("tools.game_player_native_trade_extra", 0),
+                            ("tools.game_player_native_trade", 1),
+                            ("tools.presence_acore.item_metrics_extra", 0),
+                            ("tools.presence_acore.item_metrics", 1)):
             with self.subTest(name=name, level=level):
                 self.context.write_text(
                     f"__import__({name!r}, globals(), locals(), ('stamp',), {level})\n", encoding="utf-8",
@@ -438,7 +442,7 @@ def stamp(number):
         source = Path('C:/Files/Programs/Codex/Presence/working/backend/tools')
         names = ['game_player_native_' + suffix + '.py'
             for suffix in ('context', 'gear', 'attention', 'focus', 'buffs', 'quest_items',
-                'combat', 'pickup_surroundings')]
+                'combat', 'pickup_surroundings', 'trade')]
         if not all((source / name).is_file() for name in names):
             self.skipTest('Current Presence pure projections are not installed')
         for name in names:
@@ -503,17 +507,14 @@ def stamp(number):
         self.assertEqual({name for name in sys.modules if name.startswith("presence_readonly_native_")}, private_before)
         self.assertFalse(list(self.root.rglob("__pycache__")))
 
-    def test_actual_staged_projection_preserves_gear_labels_guidance_and_raw_snapshot(self):
-        workspace = Path(__file__).resolve().parents[2]
-        source_directory = workspace / "gear-integration" / "stage"
-        if not (source_directory / self.helper.name).is_file():
-            source_directory = Path("C:/Files/Programs/Codex/Presence/working/backend/tools")
+    def test_actual_installed_projection_preserves_gear_labels_guidance_and_raw_snapshot(self):
+        source_directory = Path("C:/Files/Programs/Codex/Presence/working/backend/tools")
         if not all((source_directory / target.name).is_file() for target in (self.context, self.helper)):
             self.skipTest("Presence gear projection source is not installed")
         for target in (self.context, self.helper):
             target.write_bytes((source_directory / target.name).read_bytes())
         for suffix in ('attention', 'focus', 'buffs', 'quest_items', 'combat', 'pickup_surroundings', 'item_use',
-                       'loot_rolls', 'taxi', 'quest_notices', 'resurrection'):
+                       'loot_rolls', 'taxi', 'quest_notices', 'resurrection', 'trade'):
             dependency = source_directory / ('game_player_native_' + suffix + '.py')
             if dependency.is_file():
                 (self.tools / dependency.name).write_bytes(dependency.read_bytes())
@@ -548,10 +549,11 @@ def stamp(number):
         self.assertEqual(view["inventory"][0]["stats"], [[4, 3]])
         self.assertEqual({key: view["inventory"][0][key] for key in ("damage_min", "damage_max", "delay_ms")},
                          {"damage_min": 10, "damage_max": 20, "delay_ms": 2000})
-        for item in view["inventory"] + view["equipment"]:
-            self.assertNotIn("base_component_dps", item)
+        self.assertEqual(view["inventory"][0]["base_component_dps"], 7.5)
+        self.assertNotIn("base_component_dps", view["equipment"][0])
         self.assertEqual(view["inspected_item"]["base_component_dps"], 7.5)
-        self.assertIn("first template damage component", view["item_fact_formats"]["base_component_dps"])
+        self.assertIn("first item-template damage component (Damage[0])",
+                      view["item_fact_formats"]["base_component_dps"])
         self.assertEqual(view["gear_guidance"]["source"], "advisory_default")
         self.assertIn("not an observed talent specialization", view["gear_guidance"]["profile"])
         self.assertTrue(social["available"])
