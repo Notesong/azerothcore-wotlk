@@ -34,6 +34,7 @@ _spec('resurrection_respond', {'resurrection_offer_id': {'type': 'string', 'patt
     'caster_guid': _GUID, 'choice': {'enum': ['accept', 'decline']}})
 _spec('cast', {'target_guid': _GUID, 'spell_id': _POSITIVE})
 _spec('use_item', {'item_guid': _GUID})
+_spec('destroy_item', {'item_guid': _GUID, 'count': _POSITIVE})
 _spec('taxi_list', {'target_guid': _GUID})
 _spec('taxi_start', {'target_guid': _GUID,
     'taxi_menu_id': {'type': 'string', 'pattern': '^[a-f0-9]{32}$'}, 'destination_node_id': _POSITIVE})

@@ -262,10 +262,22 @@ Aurenne reports substantially better fighting and pickup behavior, drawing his b
 - [x] After the clean restart, live state offered the owned Minor Healing Potion (one) and Refreshing
   Spring Water (eight) with their exact self-use actions and cooldown facts. Stock drink-script support is
   restricted to its reviewed self-mana signature. Health/mana were full; neither item was consumed for testing.
+- [x] Expose supported self-only utility potions/elixirs/flasks with native semantic effects and duration,
+  swimming/water facts, normal cooldowns and item consumption. Body and Social receive ready exact actions;
+  combat context retains restoration offers. Preserve original-request uncertainty fencing.
+- [ ] Playtest a useful utility potion (such as Swim Speed), confirming consumption, cooldown and the aura.
 - [ ] Playtest a useful self-chosen potion or food/drink use and verify inventory, cooldown and recovery.
   Do not consume the sole potion at full health just to demonstrate the action.
 - [ ] Add generic consumable use and meaningful supply counts: food, water, potions, reagents and ammunition where the character's class actually needs them.
 - [ ] Choose when to restock, how much to afford, and when to eat/drink/use a supply; verify the result without blindly repeating an uncertain purchase.
+
+## Explicit inventory discard
+
+- [x] Add direct MCP `destroy_item(item_guid,count)` for an exact carried stack through the normal handler,
+  including full arrow stacks larger than 255. Retain normal destruction restrictions and exact receipts.
+- [ ] Playtest an explicitly requested worthless stack discard, checking remaining count and freed space.
+- [ ] Add deliberate autonomous discard decisions and supply planning when appropriate; no automatic bag
+  clearing is included in the direct MCP increment.
 
 ## 5. Bags and capacity — mechanics installed; needs playtest
 

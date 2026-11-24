@@ -1,0 +1,303 @@
+#define BOOST_JSON_NO_LIB
+#define BOOST_CONTAINER_NO_LIB
+#include <boost/json/src.hpp>
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <cstdint>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace Json = boost::json;
+using uint8 = std::uint8_t;
+using uint32 = std::uint32_t;
+using uint64 = std::uint64_t;
+constexpr uint8 INVENTORY_SLOT_BAG_0 = 255, INVENTORY_SLOT_BAG_START = 19;
+constexpr uint8 INVENTORY_SLOT_BAG_END = 23, INVENTORY_SLOT_ITEM_START = 23, INVENTORY_SLOT_ITEM_END = 39;
+constexpr uint32 ITEM_FLAG_NO_USER_DESTROY = 0x20, CMSG_DESTROYITEM = 0x111;
+struct ObjectGuid
+{
+    uint64 value = 0;
+    ObjectGuid() = default;
+    explicit ObjectGuid(uint64 raw) : value(raw) {}
+    uint64 GetRawValue() const { return value; }
+    explicit operator bool() const { return value != 0; }
+    auto operator<=>(ObjectGuid const&) const = default;
+};
+struct WorldPacket { WorldPacket(uint32, uint32) {} };
+namespace WorldPackets::Item
+{
+struct DestroyItem
+{
+    explicit DestroyItem(WorldPacket&&) {}
+    uint8 Bag = 0, Slot = 0, Count = 0, Data1 = 0, Data2 = 0, Data3 = 0;
+};
+}
+struct ItemTemplate
+{
+    uint32 flags = 0;
+    bool HasFlag(uint32 flag) const { return (flags & flag) != 0; }
+};
+struct Bag;
+struct Item
+{
+    ObjectGuid guid{11}, owner{1};
+    uint8 bag = INVENTORY_SLOT_BAG_0, slot = INVENTORY_SLOT_ITEM_START;
+    uint32 count = 1000, entry = 2512;
+    bool trade = false, wrapped = false, isBag = false;
+    ItemTemplate proto;
+    virtual ~Item() = default;
+    ObjectGuid GetGUID() const { return guid; }
+    ObjectGuid GetOwnerGUID() const { return owner; }
+    uint8 GetBagSlot() const { return bag; }
+    uint8 GetSlot() const { return slot; }
+    uint32 GetCount() const { return count; }
+    uint32 GetEntry() const { return entry; }
+    bool IsInTrade() const { return trade; }
+    bool IsWrapped() const { return wrapped; }
+    ItemTemplate const* GetTemplate() const { return &proto; }
+    Bag const* ToBag() const;
+};
+struct Bag : Item
+{
+    bool empty = true;
+    Bag() { isBag = true; }
+    bool IsEmpty() const { return empty; }
+    uint32 GetBagSize() const { return 16; }
+};
+Bag const* Item::ToBag() const { return isBag ? static_cast<Bag const*>(this) : nullptr; }
+struct Player
+{
+    std::map<uint64, std::unique_ptr<Item>> items;
+    std::map<uint8, Bag> bags;
+    Player* m_mover = this;
+    bool alive = true, teleport = false, trade = false;
+    ObjectGuid owner{1};
+    ObjectGuid GetGUID() const { return owner; }
+    std::string GetName() const { return "Vesper"; }
+    bool IsAlive() const { return alive; }
+    bool IsBeingTeleported() const { return teleport; }
+    void* GetTradeData() const { return trade ? reinterpret_cast<void*>(1) : nullptr; }
+    Bag* GetBagByPos(uint8 slot)
+    {
+        auto found = bags.find(slot);
+        return found == bags.end() ? nullptr : &found->second;
+    }
+    Bag const* GetBagByPos(uint8 slot) const
+    {
+        auto found = bags.find(slot);
+        return found == bags.end() ? nullptr : &found->second;
+    }
+    Item* GetItemByGuid(ObjectGuid guid)
+    {
+        auto found = items.find(guid.value);
+        return found == items.end() ? nullptr : found->second.get();
+    }
+    uint32 GetItemCount(uint32 entry, bool) const
+    {
+        uint32 count = 0;
+        for (auto const& pair : items)
+            if (pair.second->entry == entry)
+                count += pair.second->count;
+        return count;
+    }
+    void add(uint64 guid, uint32 count, uint8 bag = INVENTORY_SLOT_BAG_0,
+        uint8 slot = INVENTORY_SLOT_ITEM_START)
+    {
+        auto item = std::make_unique<Item>();
+        item->guid = ObjectGuid(guid);
+        item->count = count;
+        item->bag = bag;
+        item->slot = slot;
+        items[guid] = std::move(item);
+    }
+};
+struct Session
+{
+    Player* player;
+    unsigned calls = 0;
+    uint8 lastWireCount = 255;
+    unsigned mode = 0; // success, reject, partial mismatch, throw before, throw after
+    void HandleDestroyItemOpcode(WorldPackets::Item::DestroyItem& packet)
+    {
+        ++calls;
+        lastWireCount = packet.Count;
+        if (mode == 1)
+            return;
+        if (mode == 3)
+            throw std::runtime_error("fake handler error");
+        for (auto const& pair : player->items)
+            if (pair.second->bag == packet.Bag && pair.second->slot == packet.Slot)
+            {
+                Item& item = *pair.second;
+                uint32 count = packet.Count ? packet.Count : item.count;
+                if (mode == 2)
+                    --count;
+                if (count == item.count)
+                    player->items.erase(pair.first);
+                else
+                    item.count -= count;
+                if (mode == 4)
+                    throw std::runtime_error("fake handler error after mutation");
+                return;
+            }
+    }
+};
+struct Actor { std::unique_ptr<Session> session; };
+
+@@PRODUCTION_HELPERS@@
+
+struct Bridge
+{
+    std::mutex _eventMutex;
+    std::map<ObjectGuid, Json::object> _itemDestroyReceipts;
+@@PRODUCTION_RESPONSE@@
+@@PRODUCTION_METHODS@@
+};
+struct Fixture
+{
+    Player player;
+    Actor actor{std::make_unique<Session>(Session{&player})};
+    Bridge bridge;
+    Fixture() { player.add(11, 1000); player.add(12, 1000, INVENTORY_SLOT_BAG_0, 24); }
+    Json::object request(std::string id = "original") { return {{"id", id}, {"character", "Vesper"}}; }
+    Json::object action(Json::value count = 1000, std::string guid = "11")
+    {
+        return {{"type", "destroy_item"}, {"item_guid", guid}, {"count", count}};
+    }
+    Json::object run(Json::object action, std::string id = "original")
+    {
+        return bridge.DestroyItemAction(request(id), action, actor, &player);
+    }
+};
+int main()
+{
+    unsigned checks = 0;
+    auto check = [&checks](bool condition) { assert(condition); ++checks; };
+    auto status = [](Json::object const& response) { return Text(response.at("result").as_object(), "status"); };
+    {
+        Fixture f;
+        auto r = f.run(f.action());
+        check(r.at("ok").as_bool() && status(r) == "completed");
+        check(f.actor.session->calls == 1 && f.actor.session->lastWireCount == 0);
+        check(!f.player.GetItemByGuid(ObjectGuid(11)) && f.player.GetItemByGuid(ObjectGuid(12))->count == 1000);
+        check(r.at("result").as_object().at("destroyed_count").to_number<uint32>() == 1000);
+        check(!r.at("result").as_object().at("outcome_uncertain").as_bool());
+        check(f.bridge.ItemDestroyReceipt("original").has_value());
+        check(!f.bridge.ItemDestroySnapshot(&f.player).at("blocked_by_unknown").as_bool());
+    }
+    {
+        Fixture f;
+        auto r = f.run(f.action(200));
+        check(status(r) == "completed" && f.actor.session->lastWireCount == 200);
+        check(f.player.GetItemByGuid(ObjectGuid(11))->count == 800);
+        check(f.player.GetItemByGuid(ObjectGuid(12))->count == 1000);
+        auto second = f.run(f.action(800), "second");
+        check(status(second) == "completed" && f.actor.session->lastWireCount == 0);
+    }
+    for (Json::value bad : {Json::value(0), Json::value(-1), Json::value(1.0), Json::value(0.5),
+        Json::value(true), Json::value("1000"), Json::value(nullptr), Json::value(uint64(0x100000000))})
+    {
+        Fixture f;
+        auto r = f.run(f.action(bad));
+        check(!r.at("ok").as_bool() && f.actor.session->calls == 0);
+        check(f.player.GetItemByGuid(ObjectGuid(11))->count == 1000);
+    }
+    for (uint32 bad : {uint32(256), uint32(999), uint32(1001)})
+    {
+        Fixture f;
+        auto r = f.run(f.action(bad));
+        check(!r.at("ok").as_bool() && f.actor.session->calls == 0);
+    }
+    {
+        Fixture f;
+        check(status(f.run(f.action(255))) == "completed");
+        check(f.player.GetItemByGuid(ObjectGuid(11))->count == 745);
+    }
+    for (std::string guid : {"0", "011", "999"})
+    {
+        Fixture f;
+        auto r = f.run(f.action(1, guid));
+        check(!r.at("ok").as_bool() && f.actor.session->calls == 0);
+    }
+    for (std::string missing : {"type", "item_guid", "count"})
+    {
+        Fixture f;
+        auto action = f.action();
+        action.erase(missing);
+        check(!f.run(action).at("ok").as_bool() && f.actor.session->calls == 0);
+    }
+    {
+        Fixture f;
+        auto action = f.action();
+        action["extra"] = true;
+        check(!f.run(action).at("ok").as_bool() && f.actor.session->calls == 0);
+    }
+    for (unsigned mode : {0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u})
+    {
+        Fixture f;
+        Item& item = *f.player.GetItemByGuid(ObjectGuid(11));
+        switch (mode)
+        {
+            case 0: item.owner = ObjectGuid(2); break;
+            case 1: item.slot = 0; break;
+            case 2: item.slot = 19; break;
+            case 3: item.bag = 10; break;
+            case 4: item.trade = true; break;
+            case 5: item.wrapped = true; break;
+            case 6: item.proto.flags = ITEM_FLAG_NO_USER_DESTROY; break;
+            case 7: f.player.trade = true; break;
+            case 8: f.player.teleport = true; break;
+        }
+        check(!f.run(f.action()).at("ok").as_bool());
+        check(f.actor.session->calls == 0 && f.player.GetItemByGuid(ObjectGuid(11))->count == 1000);
+    }
+    {
+        Fixture f;
+        auto bag = std::make_unique<Bag>();
+        bag->guid = ObjectGuid(11);
+        bag->empty = false;
+        bag->count = 1;
+        f.player.items[11] = std::move(bag);
+        check(!f.run(f.action(1)).at("ok").as_bool() && f.actor.session->calls == 0);
+    }
+    {
+        Fixture f;
+        f.player.bags[19] = Bag{};
+        f.player.GetItemByGuid(ObjectGuid(11))->bag = 19;
+        f.player.GetItemByGuid(ObjectGuid(11))->slot = 4;
+        check(status(f.run(f.action())) == "completed");
+        check(f.player.GetItemByGuid(ObjectGuid(12))->count == 1000);
+    }
+    {
+        Fixture f;
+        f.actor.session->mode = 1;
+        auto r = f.run(f.action());
+        check(!r.at("ok").as_bool() && status(r) == "failed");
+        check(!r.at("result").as_object().at("destroyed").as_bool());
+        check(!f.bridge.ItemDestroySnapshot(&f.player).at("blocked_by_unknown").as_bool());
+    }
+    for (unsigned mode : {2u, 3u, 4u})
+    {
+        Fixture f;
+        f.actor.session->mode = mode;
+        auto r = f.run(f.action());
+        check(r.at("ok").as_bool() && status(r) == "unknown");
+        check(r.at("result").as_object().at("outcome_uncertain").as_bool());
+        check(r.at("result").as_object().at("destroyed").is_null());
+        check(f.bridge.ItemDestroySnapshot(&f.player).at("blocked_by_unknown").as_bool());
+        auto replay = f.run(f.action());
+        check(replay.at("ok").as_bool() && status(replay) == "unknown");
+        check(f.actor.session->calls == 1);
+        auto other = f.run(f.action(1000, "12"), "different");
+        check(!other.at("ok").as_bool() && f.actor.session->calls == 1);
+        check(f.player.GetItemByGuid(ObjectGuid(12))->count == 1000);
+    }
+    std::cout << checks << " extracted native item-destroy checks passed\n";
+}

@@ -781,6 +781,19 @@ Missing cast diagnostics remain `unknown`, pending and fenced. The body persists
 across controller restarts and polls the original request rather than submitting another use. Do not work
 around an uncertain MCP result with a new operation ID. Existing normal game rules and Moon guards remain.
 
+### Discard a carried stack through MCP
+
+Direct MCP control supports `{"type":"destroy_item","item_guid":"<observed owned GUID>","count":1000}`.
+Choose the exact carried stack and quantity from a fresh inventory view. This permanently discards items
+through the normal game handler; it does not drop an object on the ground. It can clear worthless arrows
+that a vendor will not buy. Equipped items/bags, active trades and items the game forbids destroying are
+rejected. Qwen and the Social controller do not automatically discard inventory in this increment.
+
+For a complete stack, use its full observed count, including stacks larger than 255. Partial requests can
+remove 1–255; larger partial requests are rejected rather than truncated. Inspect the original operation
+receipt and remaining count. An uncertain result must be resolved under that same operation ID before
+another attempt. This action adds the capability; it does not delete anything just by installing it.
+
 ### Quest-starting carried items
 
 A carried item's `start_quest` facts identify its offered quest and current

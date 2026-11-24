@@ -823,6 +823,47 @@ bool CanAddQuestSilently(Player* player, Quest const* quest)
     return result == EQUIP_ERR_OK || result == EQUIP_ERR_CANT_CARRY_MORE_OF_THIS;
 }
 
+Json::object ItemDestroyState(Player* player, Item* item)
+{
+    Json::array reasons;
+    bool carried = CarriedItem(player, item);
+    if (!carried)
+        reasons.emplace_back("item_not_carried");
+    bool inventory = carried && ((item->GetBagSlot() == INVENTORY_SLOT_BAG_0
+        && item->GetSlot() >= INVENTORY_SLOT_ITEM_START && item->GetSlot() < INVENTORY_SLOT_ITEM_END)
+        || (item->GetBagSlot() >= INVENTORY_SLOT_BAG_START && item->GetBagSlot() < INVENTORY_SLOT_BAG_END));
+    if (carried && !inventory)
+        reasons.emplace_back("inventory_contents_only");
+    if (item)
+    {
+        if (!item->GetCount())
+            reasons.emplace_back("empty_item_stack");
+        if (item->IsInTrade() || player->GetTradeData())
+            reasons.emplace_back("trade_active");
+        if (item->IsWrapped())
+            reasons.emplace_back("wrapped_item_not_supported");
+        if (item->GetTemplate()->HasFlag(ITEM_FLAG_NO_USER_DESTROY))
+            reasons.emplace_back("item_cannot_be_destroyed");
+        if (Bag const* bag = item->ToBag(); bag && !bag->IsEmpty())
+            reasons.emplace_back("bag_not_empty");
+    }
+    if (!player->IsAlive())
+        reasons.emplace_back("dead");
+    if (player->m_mover != player || player->IsBeingTeleported())
+        reasons.emplace_back("character_not_ready");
+    bool ready = reasons.empty();
+    uint32 count = item ? item->GetCount() : 0;
+    Json::object result{{"ready", ready}, {"reasons", std::move(reasons)},
+        {"scope", "owned_inventory_contents"}, {"max_count", count},
+        {"max_partial_count", count ? std::min<uint32>(255, count - 1) : 0},
+        {"full_stack_supported", true}, {"explicit_count_required", true},
+        {"normal_recovery_rules", true}, {"next_action", nullptr}};
+    if (ready)
+        result["next_action"] = Json::object{{"type", "destroy_item"},
+            {"item_guid", std::to_string(item->GetGUID().GetRawValue())}, {"count", count}};
+    return result;
+}
+
 Json::object ItemFacts(Player* player, ItemTemplate const* info, Item* item = nullptr)
 {
     Json::array stats;
@@ -864,6 +905,7 @@ Json::object ItemFacts(Player* player, ItemTemplate const* info, Item* item = nu
         result["slot"] = item->GetSlot();
         result["equipped"] = Player::IsEquipmentPos(item->GetPos());
         result["use_state"] = ItemUseState(player, item);
+        result["destroy_state"] = ItemDestroyState(player, item);
         if (CarriedItem(player, item))
         {
             result["start_quest"] = nullptr;
@@ -1590,6 +1632,7 @@ public:
                         "request_reward", "reward_quest",
                         "party_accept", "party_decline", "vendor_list", "vendor_buy", "vendor_sell", "vendor_repair",
                         "trainer_list", "train_spell", "equip_item", "unequip_item", "inspect_item", "use_item",
+                        "destroy_item",
                         "gossip_select",
                         "spirit_healer_activate", "reclaim_corpse", "taxi_list", "taxi_start",
                         "resurrection_respond",
@@ -1611,6 +1654,10 @@ public:
                         {"supported_scopes", Json::array{"self_restoration_v1", "self_consumable_v2"}},
                         {"required", Json::array{"type", "item_guid"}}, {"additional_fields", false},
                         {"async_receipt", true}, {"target_mode", "self"}}},
+                    {"item_destroy", Json::object{{"required", Json::array{"type", "item_guid", "count"}},
+                        {"additional_fields", false}, {"scope", "owned_inventory_contents"},
+                        {"explicit_positive_count", true}, {"max_partial_count", 255},
+                        {"full_stack_supported", true}, {"normal_recovery_rules", true}}},
                     {"headless", true}, {"allowed_characters", AllowedNames()}});
             if (op == "action_result")
             {
@@ -1628,6 +1675,13 @@ public:
                             {"response", Response(envelope, ok, paid->second.receipt)}});
                     }
                     if (auto receipt = ResurrectionReceipt(original))
+                    {
+                        Json::object envelope{{"v", 1}, {"id", original}, {"op", "action"},
+                            {"character", Text(*receipt, "character")}};
+                        return Response(request, true, {{"request_id", original},
+                            {"response", Response(envelope, Text(*receipt, "status") != "failed", *receipt)}});
+                    }
+                    if (auto receipt = ItemDestroyReceipt(original))
                     {
                         Json::object envelope{{"v", 1}, {"id", original}, {"op", "action"},
                             {"character", Text(*receipt, "character")}};
@@ -7116,6 +7170,7 @@ private:
         result["recovery"] = RecoverySnapshot(player);
         result["trade"] = TradeSnapshot(player);
         result["item_use"] = ItemUseSnapshot(player);
+        result["item_destroy"] = ItemDestroySnapshot(player);
         result["quest_lifecycle"] = QuestLifecycleSnapshot(player);
         result["taxi"] = TaxiSnapshot(player);
         uint32 rollTotal = 0;
@@ -8318,6 +8373,129 @@ private:
         return Response(request, true, std::move(result));
     }
 
+    std::optional<Json::object> ItemDestroyReceipt(std::string const& request)
+    {
+        std::lock_guard<std::mutex> lock(_eventMutex);
+        for (auto const& entry : _itemDestroyReceipts)
+            if (Text(entry.second, "request_id") == request)
+                return entry.second;
+        return std::nullopt;
+    }
+
+    Json::object ItemDestroySnapshot(Player* player)
+    {
+        Json::object result{{"last_receipt", nullptr}, {"blocked_by_unknown", false}};
+        std::lock_guard<std::mutex> lock(_eventMutex);
+        if (auto found = _itemDestroyReceipts.find(player->GetGUID()); found != _itemDestroyReceipts.end())
+        {
+            result["last_receipt"] = found->second;
+            result["blocked_by_unknown"] = Text(found->second, "status") == "unknown";
+        }
+        return result;
+    }
+
+    Json::object DestroyItemAction(Json::object const& request, Json::object const& action, Actor& actor, Player* player)
+    {
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            if (auto found = _itemDestroyReceipts.find(player->GetGUID()); found != _itemDestroyReceipts.end()
+                && Text(found->second, "status") == "unknown")
+            {
+                if (Text(found->second, "request_id") == Text(request, "id")
+                    && found->second.at("attempted_action") == action)
+                    return Response(request, true, found->second);
+                auto response = Error(request, "item_destroy_unresolved",
+                    "Inspect the original destroy request; an uncertain inventory mutation must not be retried");
+                response["result"] = found->second;
+                return response;
+            }
+        }
+        if (action.size() != 3 || Text(action, "type") != "destroy_item"
+            || !action.if_contains("item_guid") || !action.if_contains("count"))
+            return Error(request, "invalid_item_destroy", "Expected exactly type, item_guid and a positive count");
+        std::string guidText = Text(action, "item_guid");
+        if (guidText.empty() || guidText.front() == '0')
+            return Error(request, "invalid_item_guid", "item_guid must be a canonical nonzero decimal GUID");
+        ObjectGuid guid(GuidNumber(action, "item_guid"));
+        if (guidText != std::to_string(guid.GetRawValue()))
+            return Error(request, "invalid_item_guid", "item_guid must be a canonical nonzero decimal GUID");
+        auto const& countValue = action.at("count");
+        uint64 count = countValue.is_uint64() ? countValue.as_uint64()
+            : countValue.is_int64() && countValue.as_int64() > 0 ? uint64(countValue.as_int64()) : 0;
+        if (!count || count > 0xFFFFFFFF)
+            return Error(request, "invalid_count", "Choose an explicit positive uint32 item count");
+        Item* item = player->GetItemByGuid(guid);
+        Json::object state = ItemDestroyState(player, item);
+        if (!state.at("ready").as_bool())
+        {
+            auto response = Error(request, "item_destroy_unavailable", "Observe the current destroy_state reasons");
+            response["result"] = Json::object{{"destroy_state", std::move(state)}};
+            return response;
+        }
+        uint32 beforeCount = item->GetCount();
+        if (count > beforeCount)
+            return Error(request, "invalid_count", "Count exceeds this exact carried stack");
+        if (count < beforeCount && count > 255)
+            return Error(request, "partial_count_too_large",
+                "Normal partial destruction supports 1-255; use the exact full stack count");
+        uint32 entry = item->GetEntry();
+        uint32 beforeEntryCount = player->GetItemCount(entry, false);
+        uint8 bag = item->GetBagSlot();
+        uint8 slot = item->GetSlot();
+        Json::object receipt{{"request_id", Text(request, "id")}, {"action_type", "destroy_item"},
+            {"item_guid", guidText}, {"item_id", entry}, {"requested_count", count},
+            {"character", player->GetName()},
+            {"attempted_action", action}, {"status", "unknown"}, {"pending", false}, {"dispatched", true},
+            {"fenced", true}, {"outcome_uncertain", true}, {"destroyed", nullptr}, {"destroyed_count", nullptr},
+            {"source_count_before", beforeCount}, {"source_count_after", nullptr},
+            {"entry_count_before", beforeEntryCount}, {"entry_count_after", nullptr},
+            {"normal_recovery_rules", true}, {"reason", "native_destruction_unconfirmed"}};
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            _itemDestroyReceipts[player->GetGUID()] = receipt;
+        }
+        try
+        {
+            // Count=0 on the ordinary wire protocol means this exact full
+            // stack, including stacks larger than the byte-sized partial count.
+            WorldPackets::Item::DestroyItem packet{WorldPacket(CMSG_DESTROYITEM, 6)};
+            packet.Bag = bag;
+            packet.Slot = slot;
+            packet.Count = count == beforeCount ? 0 : uint8(count);
+            actor.session->HandleDestroyItemOpcode(packet);
+            // The normal handler can destroy the item. Resolve the exact GUID
+            // again; never use its former pointer or choose another same-entry stack.
+            Item* after = player->GetItemByGuid(guid);
+            uint32 afterCount = after ? after->GetCount() : 0;
+            uint32 afterEntryCount = player->GetItemCount(entry, false);
+            bool expected = (!after || CarriedItem(player, after))
+                && afterCount == beforeCount - count && beforeEntryCount >= count
+                && afterEntryCount == beforeEntryCount - count;
+            bool unchanged = after && CarriedItem(player, after) && afterCount == beforeCount
+                && afterEntryCount == beforeEntryCount;
+            receipt["source_count_after"] = afterCount;
+            receipt["entry_count_after"] = afterEntryCount;
+            receipt["status"] = expected ? "completed" : unchanged ? "failed" : "unknown";
+            receipt["fenced"] = !expected && !unchanged;
+            receipt["outcome_uncertain"] = !expected && !unchanged;
+            receipt["destroyed"] = expected ? Json::value(true) : unchanged ? Json::value(false) : Json::value(nullptr);
+            receipt["destroyed_count"] = expected ? Json::value(count) : unchanged ? Json::value(0) : Json::value(nullptr);
+            receipt["reason"] = expected ? "normal_item_destruction_verified"
+                : unchanged ? "native_destruction_not_applied" : "native_destruction_unconfirmed";
+        }
+        catch (std::exception const&)
+        {
+            // A handler failure after dispatch may have mutated inventory.
+            // Cache an unknown receipt under the original UUID, never invite a retry.
+        }
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            _itemDestroyReceipts[player->GetGUID()] = receipt;
+        }
+        bool ok = Text(receipt, "status") != "failed";
+        return Response(request, ok, std::move(receipt));
+    }
+
     Json::object LootRollAction(Json::object const& request, Json::object const& action, Actor& actor, Player* player)
     {
         std::string id = Text(action, "roll_id");
@@ -8593,6 +8771,8 @@ private:
             return Error(request, "dead", "Character is dead; no automatic revive or other GM shortcut is applied");
         if (type == "use_item")
             return UseItemAction(request, action, actor, player);
+        if (type == "destroy_item")
+            return DestroyItemAction(request, action, actor, player);
         if (auto commerce = CommerceAction(request, action, actor, player, type))
         {
             ClearCosmeticEmote(actor, player);
@@ -9448,6 +9628,7 @@ private:
     std::map<WorldSession*, OpeningLoot> _openingLoot;
     std::map<WorldSession*, PendingItemUse> _itemUses;
     std::map<WorldSession*, Json::object> _itemUseReceipts;
+    std::map<ObjectGuid, Json::object> _itemDestroyReceipts;
     std::map<WorldSession*, uint32> _rewardReceipts;
     std::map<ObjectGuid, QuestLifecycleFrame> _questLifecycle;
     uint64 _questLifecycleSequence = 0;
