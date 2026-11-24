@@ -1,0 +1,319 @@
+#include "feast-fakes.h"
+
+@@PRODUCTION_HELPERS@@
+@@PRODUCTION_GLOBALS@@
+@@PRODUCTION_PENDING@@
+
+struct Bridge
+{
+    std::mutex _eventMutex;
+    std::map<Session*, PendingFeast> _feastPending;
+    std::map<Session*, Json::object> _feastReceipts;
+    std::map<Session*, int> _itemUses, _cookingCrafts, _cookingBooks;
+    std::vector<Json::object> finished;
+    void ClearCosmeticEmote(Actor&, Player*) {}
+    void Finish(std::string const&, bool, Json::object result) { finished.push_back(std::move(result)); }
+@@PRODUCTION_RESPONSE@@
+@@PRODUCTION_METHODS@@
+};
+
+struct Fixture
+{
+    Player player;
+    Creature chair;
+    SeatInfo seatInfo;
+    Vehicle vehicle;
+    Actor actor;
+    Bridge bridge;
+    uint8 dispatchedCount = 0;
+    uint32 dispatchedSpell = 0;
+    ObjectGuid dispatchedTarget;
+    Fixture()
+    {
+        player.guid = ObjectGuid(102);
+        chair.guid = ObjectGuid(600);
+        chair.vehicle = &vehicle;
+        Seat seat;
+        seat.SeatInfo = &seatInfo;
+        vehicle.Seats.emplace(int8(0), seat);
+        player.session = actor.session.get();
+        actor.session->player = &player;
+        visibleChairs = {&chair};
+        conditionMgr.met = true;
+        spellMgr.spells.clear();
+        for (auto const& food : FeastFoods)
+        {
+            SpellInfo info;
+            info.Id = food.spell;
+            info.CasterAuraSpell = food.canEat;
+            spellMgr.spells.emplace(info.Id, info);
+            chair.auras.emplace(food.canEat, Aura{});
+        }
+        actor.session->board = [this](WorldPacket& packet)
+        {
+            ObjectGuid clicked;
+            packet >> clicked;
+            assert(clicked == chair.guid);
+            sit();
+        };
+        actor.session->exit = [this](WorldPacket&)
+        {
+            player.current = nullptr;
+            player.m_mover = &player;
+            player.charm = ObjectGuid();
+            chair.charmer = ObjectGuid();
+            vehicle.Seats.at(0).Passenger.Guid = ObjectGuid();
+        };
+        actor.session->cast = [this](WorldPacket& packet)
+        {
+            uint8 flags;
+            packet >> dispatchedCount >> dispatchedSpell >> flags >> dispatchedTarget;
+            assert(flags == 0);
+        };
+    }
+    void sit()
+    {
+        player.current = &chair;
+        player.m_mover = &chair;
+        player.charm = chair.guid;
+        chair.charmer = player.guid;
+        vehicle.Seats.at(0).Passenger.Guid = player.guid;
+    }
+    Json::object act(std::string const& type, uint32 slot = 2, std::string const& request = "original")
+    {
+        Json::object action{{"type", type}, {type == "vehicle_board" ? "target_guid" : "vehicle_guid", "600"}};
+        if (type == "vehicle_action")
+            action["action_slot"] = slot;
+        return bridge.FeastAction({{"id", request}}, action, actor, &player);
+    }
+    void go(ObjectGuid source = ObjectGuid(600), uint32 spell = 0, uint8 count = 0)
+    {
+        WorldPacket packet(SMSG_SPELL_GO);
+        packet << source << source << (count ? count : dispatchedCount) << (spell ? spell : dispatchedSpell);
+        bridge.CaptureFeastPacket(actor.session.get(), packet);
+    }
+    void eatNormally()
+    {
+        auto parse = actor.session->cast;
+        actor.session->cast = [this, parse](WorldPacket& packet)
+        {
+            parse(packet);
+            assert(dispatchedTarget == chair.guid);
+            go();
+            auto food = FeastFoodForSpell(dispatchedSpell);
+            auto old = player.GetAura(food->helping);
+            uint8 before = old ? old->stacks : 0;
+            player.auras[food->helping].stacks = before + 1;
+        };
+    }
+};
+
+int main()
+{
+    unsigned checks = 0;
+    auto check = [&checks](bool value) { ++checks; assert(value); };
+    {
+        Fixture f;
+        check(ReviewedFeastChair(&f.chair));
+        f.chair.entry = 1;
+        check(!ReviewedFeastChair(&f.chair));
+        f.chair.entry = 34812; f.vehicle.info.m_ID = 999;
+        check(!ReviewedFeastChair(&f.chair));
+    }
+    {
+        Fixture f;
+        auto state = f.bridge.FeastSnapshot(&f.player);
+        check(state.at("nearby_chairs").as_array().size() == 1);
+        check(state.at("current_chair").as_object().empty());
+        check(state.at("quest_objectives").as_array()[0].as_object().at("current") == 0);
+        check(state.at("nearby_chairs").as_array()[0].as_object().at("next_action").as_object().at("type")
+            == "vehicle_board");
+        f.vehicle.Seats.at(0).Passenger.Guid = ObjectGuid(103);
+        auto rejected = f.act("vehicle_board");
+        check(!rejected.at("ok").as_bool() && f.actor.session->boardCalls == 0);
+        check(f.vehicle.Seats.at(0).Passenger.Guid == ObjectGuid(103));
+    }
+    {
+        Fixture f;
+        f.actor.motionId = "old-follow";
+        auto result = f.act("vehicle_board");
+        auto const& receipt = result.at("result").as_object();
+        check(result.at("ok").as_bool() && receipt.at("status") == "completed");
+        check(receipt.at("boarded").as_bool() && !receipt.at("exited").as_bool());
+        check(f.player.motion.clears == 1 && !f.player.motion.following && f.actor.motionId.empty());
+        check(f.actor.session->boardCalls == 1 && f.bridge._feastPending.empty());
+        auto current = f.bridge.FeastCurrentChair(&f.player);
+        check(current.at("controlled_by_self").as_bool() && current.at("action_bar").as_array().size() == 5);
+    }
+    {
+        Fixture f;
+        f.actor.session->board = {};
+        auto result = f.act("vehicle_board");
+        check(!result.at("ok").as_bool() && result.at("result").as_object().at("boarded") == false);
+        check(f.bridge._feastPending.empty());
+    }
+    for (unsigned invalid = 0; invalid < 8; ++invalid)
+    {
+        Fixture f;
+        f.sit();
+        switch (invalid)
+        {
+            case 0: f.player.m_mover = &f.player; break;
+            case 1: f.chair.charmer = ObjectGuid(103); break;
+            case 2: f.chair.auras.erase(61801); break;
+            case 3: f.chair.cooldowns[61784] = 3000; break;
+            case 4: conditionMgr.met = false; break;
+            case 5: f.chair.m_spells[1] = 66250; break;
+            case 6: f.chair.charm.cooldown.remaining = 1000; break;
+            case 7: f.player.queueReady = false; break;
+        }
+        auto result = f.act("vehicle_action");
+        check(!result.at("ok").as_bool() && f.actor.session->castCalls == 0);
+    }
+    for (uint32 slot : {0u, 1u, 7u, 4294967295u})
+    {
+        Fixture f;
+        f.sit();
+        check(!f.act("vehicle_action", slot).at("ok").as_bool() && f.actor.session->castCalls == 0);
+    }
+    {
+        Fixture f;
+        f.sit();
+        auto response = f.bridge.FeastAction({{"id", "extra"}},
+            {{"type", "vehicle_action"}, {"vehicle_guid", "600"}, {"action_slot", 2}, {"spell_id", 61784}},
+            f.actor, &f.player);
+        check(!response.at("ok").as_bool() && f.actor.session->castCalls == 0);
+    }
+    {
+        Fixture f;
+        f.sit(); f.eatNormally();
+        auto response = f.act("vehicle_action");
+        auto const& receipt = response.at("result").as_object();
+        check(response.at("ok").as_bool() && receipt.at("status") == "completed");
+        check(receipt.at("cast_emitted").as_bool() && receipt.at("eaten").as_bool());
+        check(receipt.at("food_stack_before") == 0 && receipt.at("food_stack_after") == 1);
+        check(f.dispatchedSpell == 61784 && f.dispatchedTarget == f.chair.guid && f.actor.session->castCalls == 1);
+        check(receipt.at("quest_progress_after").as_array()[0].as_object().at("current") == 0);
+        check(f.bridge._feastPending.empty());
+    }
+    {
+        Fixture f;
+        f.sit();
+        auto parse = f.actor.session->cast;
+        f.actor.session->cast = [&f, parse](WorldPacket& packet)
+        {
+            parse(packet); f.go();
+            for (auto const& food : FeastFoods)
+                f.player.auras.erase(food.helping);
+            f.player.auras[61849] = Aura{};
+            f.player.credit = 1;
+        };
+        for (auto const& food : FeastFoods)
+            f.player.auras[food.helping].stacks = food.spell == 61784 ? 4 : 5;
+        auto response = f.act("vehicle_action");
+        auto const& receipt = response.at("result").as_object();
+        check(receipt.at("status") == "completed" && receipt.at("eaten").as_bool());
+        check(receipt.at("food_stack_before") == 4 && receipt.at("food_stack_after") == 0);
+        check(receipt.at("spirit_of_sharing_after").as_bool());
+        check(receipt.at("quest_progress_after").as_array()[0].as_object().at("current") == 1);
+        check(receipt.at("after").as_object().at("spirit_of_sharing").as_object().at("present").as_bool());
+    }
+    {
+        Fixture f;
+        f.sit();
+        auto response = f.act("vehicle_action");
+        check(response.at("result").as_object().at("status") == "accepted");
+        f.player.auras[61842].stacks = 1;
+        f.go(ObjectGuid(601));
+        f.go(ObjectGuid(600), 61785);
+        f.go(ObjectGuid(600), 61784, 99);
+        check(!f.bridge.ProcessFeastResult(f.actor, &f.player));
+        f.bridge._feastPending.at(f.actor.session.get()).started -= std::chrono::seconds(21);
+        f.bridge.ProcessFeast(f.actor, &f.player);
+        check(f.bridge.finished.back().at("status") == "unknown");
+        check(f.bridge.finished.back().at("eaten").is_null());
+        check(!f.act("vehicle_action", 2, "new-request").at("ok").as_bool());
+        check(f.actor.session->castCalls == 1);
+    }
+    {
+        Fixture f;
+        f.sit(); f.act("vehicle_action");
+        WorldPacket packet(SMSG_CAST_FAILED);
+        packet << f.dispatchedCount << f.dispatchedSpell << uint8(12);
+        f.bridge.CaptureFeastPacket(f.actor.session.get(), packet);
+        f.bridge.ProcessFeast(f.actor, &f.player);
+        check(f.bridge.finished.back().at("status") == "failed");
+        check(f.bridge.finished.back().at("eaten") == false && f.bridge._feastPending.empty());
+    }
+    {
+        Fixture f;
+        f.sit();
+        auto response = f.act("vehicle_exit");
+        check(response.at("ok").as_bool() && response.at("result").as_object().at("status") == "completed");
+        check(response.at("result").as_object().at("exited").as_bool());
+        check(response.at("result").as_object().at("self_control_restored").as_bool());
+        check(f.actor.session->exitCalls == 1 && f.player.m_mover == &f.player);
+    }
+    {
+        Fixture f;
+        f.sit(); f.seatInfo.enter = false;
+        check(!f.act("vehicle_exit").at("ok").as_bool() && f.actor.session->exitCalls == 0);
+        f.seatInfo.enter = true; f.actor.session->exit = {};
+        auto response = f.act("vehicle_exit");
+        check(!response.at("ok").as_bool() && response.at("result").as_object().at("exited") == false);
+    }
+    {
+        Fixture f;
+        f.sit();
+        f.player.auras[61842].stacks = 5;
+        auto parse = f.actor.session->cast;
+        f.actor.session->cast = [&f, parse](WorldPacket& packet) { parse(packet); f.go(); };
+        auto response = f.act("vehicle_action");
+        auto const& receipt = response.at("result").as_object();
+        check(response.at("ok").as_bool() && receipt.at("status") == "completed");
+        check(receipt.at("phase") == "cast_completed" && receipt.at("eaten").is_null());
+        check(!receipt.at("additional_helping").as_bool() && receipt.at("food_stack_delta") == 0);
+        check(f.bridge._feastPending.empty() && f.actor.session->castCalls == 1);
+    }
+    {
+        Fixture f;
+        f.sit();
+        auto parse = f.actor.session->cast;
+        f.actor.session->cast = [&f, parse](WorldPacket& packet) { parse(packet); f.go(); };
+        auto response = f.act("vehicle_action");
+        check(response.at("result").as_object().at("status") == "accepted");
+        f.bridge._feastPending.at(f.actor.session.get()).started -= std::chrono::seconds(21);
+        f.bridge.ProcessFeast(f.actor, &f.player);
+        check(f.bridge.finished.back().at("status") == "unknown");
+        check(f.bridge.finished.back().at("eaten").is_null());
+    }
+    {
+        Fixture f;
+        f.sit(); f.act("vehicle_action");
+        f.player.auras[61842].stacks = 1;
+        f.chair.charmer = ObjectGuid(103);
+        f.go();
+        check(!f.bridge.ProcessFeastResult(f.actor, &f.player));
+        check(!f.bridge._feastPending.at(f.actor.session.get()).go);
+    }
+    {
+        Fixture f;
+        f.sit();
+        // A chair's own can-eat aura can supply food without a finite serving stack.
+        check(!f.chair.HasAura(61807));
+        auto facts = FeastFoodActionFacts(&f.player, &f.chair, 2);
+        check(facts.at("ready").as_bool() && facts.at("serving_stock").as_object().at("stacks") == 0);
+        f.chair.cooldowns[61784] = 3000;
+        facts = FeastFoodActionFacts(&f.player, &f.chair, 2);
+        check(facts.at("cooldown_ms") == 3000 && !facts.at("ready").as_bool());
+    }
+    for (uint32 slot = 2; slot <= 6; ++slot)
+    {
+        Fixture f;
+        f.sit(); f.eatNormally();
+        auto response = f.act("vehicle_action", slot);
+        check(response.at("result").as_object().at("eaten").as_bool());
+        check(f.dispatchedSpell == FeastFoods[slot - 2].spell && f.dispatchedTarget == f.chair.guid);
+    }
+    std::cout << checks << " extracted native feast checks passed\n";
+}

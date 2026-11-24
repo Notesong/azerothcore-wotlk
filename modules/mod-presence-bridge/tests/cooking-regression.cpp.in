@@ -4,6 +4,7 @@
 struct Bridge
 {
     std::mutex _eventMutex;
+    std::map<Session*, int> _feastPending;
     std::map<Session*, PendingCookingRecipe> _cookingCrafts;
     std::map<Session*, Json::object> _cookingReceipts;
     std::map<Session*, PendingCookingBook> _cookingBooks;

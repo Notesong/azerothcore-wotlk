@@ -118,6 +118,7 @@ struct Actor
 struct Bridge
 {
     std::mutex _eventMutex;
+    std::map<Session*, int> _feastPending;
     std::map<Session*, PendingItemUse> _itemUses;
     std::map<Session*, int> _cookingCrafts, _cookingBooks;
     std::map<Session*, Json::object> _itemUseReceipts;

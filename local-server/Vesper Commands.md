@@ -562,6 +562,37 @@ movement, melee and protection behavior can continue between decisions.
 Vesper normally speaks in party chat while grouped and `/say` while solo.
 WoW's `/follow Vesper` makes **your character** follow him.
 
+## Pilgrim's Bounty feast chairs (direct MCP)
+
+Feast tables use the normal vehicle interface. Generic NPC `interact` does not board a chair.
+Direct MCP now exposes three normal actions, restricted to the reviewed Pilgrim's Bounty chairs:
+
+- `{"type":"vehicle_board","target_guid":"<observed chair GUID>"}` uses normal SpellClick boarding.
+  Use an available nearby chair; an occupied chair is not an invitation to eject its passenger.
+- `{"type":"vehicle_action","vehicle_guid":"<current chair GUID>","action_slot":2}` presses one
+  advertised food button on Vesper's actual current chair. Copy the current native bar/next action;
+  slots are the human action-bar numbers 2 through 6. Slot 1 (passing food), caller-selected spells,
+  quantities, recipients, coordinates and other vehicle types are outside this increment.
+- `{"type":"vehicle_exit","vehicle_guid":"<current chair GUID>"}` requests normal exit from that
+  exact current chair. Exit before boarding the next chair, and before handing the body back to Qwen.
+
+Read the native `feast` facts, scope `pilgrims_feast_v1`: nearby chairs and availability, actual
+passenger/chair/control state, the current food bar and cooldowns, player helping stacks and durations,
+Spirit of Sharing and actual quest counters. Body and Social do not autonomously operate these new
+vehicle controls in this increment; they are available for Vesper's direct MCP visits.
+
+Accepted is pending. Inspect the original operation's receipt and fresh native facts. `boarded` and
+`exited` require the observed seat/control transition. A spell being emitted does not establish a
+helping: use an observed food-progress change or the actual final Spirit/quest transition. Resolve
+unknown actions under the same original request ID; never blindly repeat an uncertain bite or boarding.
+
+Eat five helpings of each food through the normal buttons. Each chair starts with its own food, so
+exit and board the other food chairs as needed. Respect the reported normal cooldowns; repeated tool
+calls are not servings. Helping auras last five minutes. Once all five reach five, the normal script
+removes the helping auras and grants Spirit of Sharing. Missing helping auras after that transition
+do not mean he must start again: inspect Spirit and the quest's real objective. This completes the
+feast objective; turning in the quest is still its own normal NPC action.
+
 ## Cooking and personal crafting
 
 Ask normally: "Learn Cooking from Roberta," "Open your Bountiful Cookbook and learn the stuffing

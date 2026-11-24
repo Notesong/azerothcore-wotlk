@@ -157,6 +157,7 @@ struct PendingItemUse { std::string request; bool unknown = false; };
 struct Bridge
 {
     std::mutex _eventMutex;
+    std::map<Session*, int> _feastPending;
     std::map<ObjectGuid, Json::object> _itemDestroyReceipts;
     std::map<Session*, PendingItemUse> _itemUses;
     std::map<Session*, int> _cookingCrafts, _cookingBooks;

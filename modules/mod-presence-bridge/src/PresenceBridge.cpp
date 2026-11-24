@@ -9,6 +9,8 @@
 #include "Base64.h"
 #include "CellImpl.h"
 #include "CharacterCache.h"
+#include "CharmInfo.h"
+#include "ConditionMgr.h"
 #include "Chat.h"
 #include "Config.h"
 #include "Corpse.h"
@@ -63,6 +65,7 @@
 #include "Util.h"
 #include "World.h"
 #include "WorldPacket.h"
+#include "Vehicle.h"
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
 #include "WaypointMovementGenerator.h"
@@ -1514,6 +1517,192 @@ struct TaxiPacketScope
     TaxiPacketContext* previous;
 };
 
+struct FeastFood
+{
+    uint32 spell;
+    uint32 helping;
+    uint32 canEat;
+    uint32 serving;
+    uint32 wellFed;
+    char const* name;
+};
+
+std::array<FeastFood, 5> const FeastFoods{{
+    {61784, 61842, 61801, 61807, 65414, "turkey"},
+    {61785, 61841, 61798, 61804, 65412, "cranberries"},
+    {61788, 61843, 61800, 61806, 65416, "stuffing"},
+    {61786, 61844, 61802, 61808, 65410, "sweet_potatoes"},
+    {61787, 61845, 61799, 61805, 65415, "pie"},
+}};
+
+FeastFood const* FeastFoodForSpell(uint32 spell)
+{
+    for (auto const& food : FeastFoods)
+        if (food.spell == spell)
+            return &food;
+    return nullptr;
+}
+
+bool ReviewedFeastChair(Creature* chair)
+{
+    if (!chair || !chair->IsInWorld() || !chair->IsAlive())
+        return false;
+    switch (chair->GetEntry())
+    {
+        case 34812:
+        case 34819:
+        case 34822:
+        case 34823:
+        case 34824:
+            return chair->GetVehicleKit() && chair->GetVehicleKit()->GetVehicleInfo()->m_ID == 321;
+        default:
+            return false;
+    }
+}
+
+Json::object FeastAura(Unit* unit, uint32 spell)
+{
+    Aura* aura = unit ? unit->GetAura(spell) : nullptr;
+    return {{"spell_id", spell}, {"present", aura != nullptr},
+        {"stacks", aura ? aura->GetStackAmount() : 0},
+        {"duration_ms", aura ? aura->GetDuration() : 0},
+        {"max_duration_ms", aura ? aura->GetMaxDuration() : 0}};
+}
+
+Json::array FeastQuestObjectives(Player* player)
+{
+    Json::array objectives;
+    for (uint16 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
+        if (uint32 id = player->GetQuestSlotQuestId(slot))
+            if (Quest const* quest = sObjectMgr->GetQuestTemplate(id))
+                for (uint8 index = 0; index < QUEST_OBJECTIVES_COUNT; ++index)
+                    if (quest->RequiredNpcOrGo[index] == 34806)
+                    {
+                        uint32 current = player->GetQuestSlotCounter(slot, index);
+                        uint32 required = quest->RequiredNpcOrGoCount[index];
+                        objectives.emplace_back(Json::object{{"quest_id", id}, {"title", quest->GetTitle()},
+                            {"index", index}, {"target_entry", 34806}, {"current", current}, {"required", required},
+                            {"complete", current >= required}, {"source", "native_quest_objective_counter"}});
+                    }
+    return objectives;
+}
+
+Json::array FeastFoodProgress(Player* player)
+{
+    Json::array result;
+    for (auto const& food : FeastFoods)
+        result.emplace_back(Json::object{{"food", food.name}, {"helpings", FeastAura(player, food.helping)},
+            {"well_fed", FeastAura(player, food.wellFed)}, {"helpings_for_well_fed", 5}});
+    return result;
+}
+
+Json::object FeastSample(Player* player)
+{
+    Unit* base = player->GetVehicleBase();
+    return {{"vehicle_guid", base ? Json::value(std::to_string(base->GetGUID().GetRawValue())) : Json::value(nullptr)},
+        {"mover_guid", player->m_mover ? std::to_string(player->m_mover->GetGUID().GetRawValue()) : "0"},
+        {"charm_guid", std::to_string(player->GetCharmGUID().GetRawValue())},
+        {"self_mover", player->m_mover == player}, {"food_progress", FeastFoodProgress(player)},
+        {"spirit_of_sharing", FeastAura(player, 61849)}, {"quest_objectives", FeastQuestObjectives(player)}};
+}
+
+bool FeastChairControlledBy(Player* player, Creature* chair)
+{
+    if (!ReviewedFeastChair(chair) || player->GetVehicleBase() != chair || player->m_mover != chair
+        || player->GetCharmGUID() != chair->GetGUID() || chair->GetCharmerGUID() != player->GetGUID())
+        return false;
+    auto seat = chair->GetVehicleKit()->GetSeatIteratorForPassenger(player);
+    return seat != chair->GetVehicleKit()->Seats.end() && seat->second.Passenger.Guid == player->GetGUID();
+}
+
+Json::object FeastFoodActionFacts(Player* player, Creature* chair, uint8 slot)
+{
+    uint32 spell = slot >= 2 && slot <= 6 && ReviewedFeastChair(chair) ? chair->m_spells[slot - 1] : 0;
+    FeastFood const* food = FeastFoodForSpell(spell);
+    SpellInfo const* info = food ? sSpellMgr->GetSpellInfo(spell) : nullptr;
+    Json::array reasons;
+    if (!info || info->IsPassive() || info->IsChanneled()
+        || info->Effects[EFFECT_0].TargetA.GetTarget() != TARGET_UNIT_CASTER
+        || info->Effects[EFFECT_0].TargetB.GetTarget())
+        reasons.emplace_back("unsupported_feast_food_button");
+    if (!player->IsAlive() || player->IsBeingTeleported())
+        reasons.emplace_back("character_not_ready");
+    if (!FeastChairControlledBy(player, chair))
+        reasons.emplace_back("chair_not_currently_controlled");
+    bool conditions = false;
+    if (info && chair)
+    {
+        auto required = sConditionMgr->GetConditionsForVehicleSpell(chair->GetEntry(), spell);
+        conditions = sConditionMgr->IsObjectMeetToConditions(player, chair, required);
+        if (!conditions)
+            reasons.emplace_back("vehicle_button_conditions_not_met");
+        if (info->CasterAuraSpell && !chair->HasAura(info->CasterAuraSpell))
+            reasons.emplace_back("required_food_not_available");
+        if (chair->HasSpellCooldown(spell))
+            reasons.emplace_back("food_spell_cooldown");
+        if (chair->GetCharmInfo() && chair->GetCharmInfo()->GetGlobalCooldownMgr().GetGlobalCooldown(info))
+            reasons.emplace_back("vehicle_global_cooldown");
+        if (chair->IsNonMeleeSpellCast(false) || !player->SpellQueue.empty())
+            reasons.emplace_back("spell_in_progress");
+        if (!player->CanExecutePendingSpellCastRequest(info))
+            reasons.emplace_back("player_cast_queue_not_ready");
+    }
+    Json::object result{{"action_slot", slot}, {"spell_id", spell},
+        {"name", info ? info->SpellName[0] : ""}, {"food", food ? food->name : ""},
+        {"advertised", info && conditions}, {"ready", info && reasons.empty()}, {"reasons", std::move(reasons)},
+        {"cooldown_ms", info && chair ? chair->GetSpellCooldown(spell) : 0},
+        {"required_caster_aura", info ? info->CasterAuraSpell : 0},
+        {"has_required_caster_aura", info && chair
+            && (!info->CasterAuraSpell || chair->HasAura(info->CasterAuraSpell))},
+        {"readiness", "partial_normal_vehicle_checks"}, {"exact_castability", nullptr}, {"next_action", nullptr}};
+    if (food)
+    {
+        result["serving_stock"] = FeastAura(chair, food->serving);
+        result["player_helpings"] = FeastAura(player, food->helping);
+        result["stock_meaning"] = "Own-food availability may have no serving-stack aura; can-eat is authoritative.";
+    }
+    if (result.at("ready").as_bool())
+        result["next_action"] = Json::object{{"type", "vehicle_action"},
+            {"vehicle_guid", std::to_string(chair->GetGUID().GetRawValue())}, {"action_slot", slot}};
+    return result;
+}
+
+Json::object FeastChairFacts(Player* player, Creature* chair)
+{
+    Json::array reasons;
+    Vehicle* vehicle = chair->GetVehicleKit();
+    if (!player->IsAlive() || player->IsBeingTeleported() || player->m_mover != player || player->GetVehicle())
+        reasons.emplace_back("character_not_ready_to_board");
+    bool visible = player->CanSeeOrDetect(chair);
+    bool range = player->IsWithinDistInMap(chair, INTERACTION_DISTANCE);
+    bool sight = player->IsWithinLOSInMap(chair);
+    bool clickable = player->CanSeeSpellClickOn(chair);
+    if (!visible || !range || !sight)
+        reasons.emplace_back("chair_not_visible_or_in_interaction_range");
+    if (!clickable)
+        reasons.emplace_back("spell_click_not_available");
+    bool empty = false;
+    Json::array seats;
+    for (auto const& [id, seat] : vehicle->Seats)
+    {
+        bool enter = seat.SeatInfo && (seat.SeatInfo->CanEnterOrExit() || seat.SeatInfo->IsUsableByOverride());
+        empty = empty || (enter && seat.IsEmpty());
+        seats.emplace_back(Json::object{{"seat_index", id},
+            {"seat_id", seat.SeatInfo ? seat.SeatInfo->m_ID : 0}, {"available", enter && seat.IsEmpty()},
+            {"passenger_guid", seat.Passenger.Guid
+                ? Json::value(std::to_string(seat.Passenger.Guid.GetRawValue())) : Json::value(nullptr)}});
+    }
+    if (!empty)
+        reasons.emplace_back("chair_occupied");
+    bool ready = reasons.empty();
+    return {{"guid", std::to_string(chair->GetGUID().GetRawValue())}, {"entry", chair->GetEntry()},
+        {"name", chair->GetName()}, {"vehicle_id", 321}, {"distance", player->GetDistance(chair)},
+        {"visible", visible}, {"in_interaction_range", range}, {"line_of_sight", sight},
+        {"spell_click_available", clickable}, {"seats", std::move(seats)}, {"ready", ready},
+        {"reasons", std::move(reasons)}, {"next_action", ready ? Json::value(Json::object{{"type", "vehicle_board"},
+            {"target_guid", std::to_string(chair->GetGUID().GetRawValue())}}) : Json::value(nullptr)}};
+}
+
 struct Actor
 {
     std::unique_ptr<WorldSession> session;
@@ -1541,6 +1730,7 @@ struct Actor
     uint8 nextLootCastCount = 0;
     uint8 nextItemUseCastCount = 0;
     uint8 nextCookingCastCount = 0;
+    uint8 nextFeastCastCount = 0;
     uint64 teleportAckSerial = 0;
     Json::object journalBasic;
     bool journalDetailsReady = false;
@@ -1634,6 +1824,23 @@ struct PendingCookingBook
     ObjectGuid item;
     uint32 entry = 0;
     bool unknown = false;
+    std::chrono::steady_clock::time_point started;
+};
+
+struct PendingFeast
+{
+    std::string request;
+    std::string action;
+    ObjectGuid owner;
+    ObjectGuid vehicle;
+    uint8 slot = 0;
+    uint32 spell = 0;
+    uint8 count = 0;
+    bool go = false;
+    bool rejected = false;
+    bool unknown = false;
+    uint32 failure = 0;
+    Json::object before;
     std::chrono::steady_clock::time_point started;
 };
 
@@ -2002,7 +2209,7 @@ public:
                         "request_reward", "reward_quest",
                         "party_accept", "party_decline", "vendor_list", "vendor_buy", "vendor_sell", "vendor_repair",
                         "trainer_list", "train_spell", "equip_item", "unequip_item", "inspect_item", "use_item",
-                        "craft_recipe", "open_item",
+                        "craft_recipe", "open_item", "vehicle_board", "vehicle_action", "vehicle_exit",
                         "destroy_item",
                         "gossip_select",
                         "spirit_healer_activate", "reclaim_corpse", "taxi_list", "taxi_start",
@@ -2026,6 +2233,11 @@ public:
                             "self_home_bind_v1", "cooking_recipe_learn_v1"}},
                         {"required", Json::array{"type", "item_guid"}}, {"additional_fields", false},
                         {"async_receipt", true}, {"target_mode", "self"}}},
+                    {"feast", Json::object{{"scope", "pilgrims_feast_v1"}, {"vehicle_id", 321},
+                        {"board_required", Json::array{"type", "target_guid"}},
+                        {"food_required", Json::array{"type", "vehicle_guid", "action_slot"}},
+                        {"exit_required", Json::array{"type", "vehicle_guid"}},
+                        {"food_slots", Json::array{2, 3, 4, 5, 6}}, {"accepted_is_eaten", false}}},
                     {"cooking", Json::object{{"scope", "known_cooking_recipe_v1"},
                         {"craft_required", Json::array{"type", "spell_id"}}, {"casts_per_request", 1},
                         {"accepted_is_product", false}, {"open_item_required", Json::array{"type", "item_guid"}},
@@ -3040,6 +3252,7 @@ public:
                 UpdateProtection(*actor, player);
                 ProcessOpeningLoot(*actor, player);
                 ProcessItemUse(*actor, player);
+                ProcessFeast(*actor, player);
                 ProcessCooking(*actor, player);
                 ProcessCookingBook(*actor, player);
                 if (player->IsInWorld())
@@ -5022,6 +5235,7 @@ public:
         }
         CaptureItemUsePacket(session, packet);
         CaptureCookingPacket(session, packet);
+        CaptureFeastPacket(session, packet);
         if (CurrentGuardAction && CurrentGuardAction->owner == player->GetGUID())
         {
             // Preserve a normal spell or scripted player gesture instead of
@@ -6191,6 +6405,8 @@ private:
         _openingLoot.erase(session);
         _itemUses.erase(session);
         _itemUseReceipts.erase(session);
+        _feastPending.erase(session);
+        _feastReceipts.erase(session);
         _cookingCrafts.erase(session);
         _cookingReceipts.erase(session);
         _cookingBooks.erase(session);
@@ -7557,6 +7773,7 @@ private:
         result["trade"] = TradeSnapshot(player);
         result["item_use"] = ItemUseSnapshot(player);
         result["cooking"] = CookingSnapshot(player);
+        result["feast"] = FeastSnapshot(player);
         result["item_destroy"] = ItemDestroySnapshot(player);
         result["quest_lifecycle"] = QuestLifecycleSnapshot(player);
         result["taxi"] = TaxiSnapshot(player);
@@ -8512,6 +8729,363 @@ private:
         return CommerceResult(request, player, beforeMoney, std::move(result));
     }
 
+    Json::object FeastIdentity(PendingFeast const& pending)
+    {
+        Json::object action{{"type", pending.action}};
+        action[pending.action == "vehicle_board" ? "target_guid" : "vehicle_guid"]
+            = std::to_string(pending.vehicle.GetRawValue());
+        if (pending.action == "vehicle_action")
+            action["action_slot"] = pending.slot;
+        return {{"scope", "pilgrims_feast_v1"}, {"request_id", pending.request},
+            {"action_type", pending.action}, {"vehicle_guid", std::to_string(pending.vehicle.GetRawValue())},
+            {"action_slot", pending.slot}, {"spell_id", pending.spell}, {"cast_count", pending.count},
+            {"attempted_action", std::move(action)}};
+    }
+
+    Json::object FeastCurrentChair(Player* player)
+    {
+        Creature* chair = player->GetVehicleCreatureBase();
+        if (!ReviewedFeastChair(chair))
+            return {};
+        bool controlled = FeastChairControlledBy(player, chair);
+        auto seat = chair->GetVehicleKit()->GetSeatForPassenger(player);
+        Json::array buttons;
+        for (uint8 slot = 2; slot <= 6; ++slot)
+            buttons.emplace_back(FeastFoodActionFacts(player, chair, slot));
+        bool exit = seat && seat->CanEnterOrExit();
+        return {{"guid", std::to_string(chair->GetGUID().GetRawValue())}, {"entry", chair->GetEntry()},
+            {"name", chair->GetName()}, {"vehicle_id", 321}, {"controlled_by_self", controlled},
+            {"seat_id", seat ? seat->m_ID : 0}, {"can_exit", exit}, {"action_bar", std::move(buttons)},
+            {"exit_action", exit ? Json::value(Json::object{{"type", "vehicle_exit"},
+                {"vehicle_guid", std::to_string(chair->GetGUID().GetRawValue())}}) : Json::value(nullptr)}};
+    }
+
+    Json::object FeastSnapshot(Player* player)
+    {
+        std::list<Creature*> chairs;
+        auto check = [player](Creature* chair)
+        {
+            return ReviewedFeastChair(chair) && player->CanSeeOrDetect(chair);
+        };
+        Acore::CreatureListSearcher<decltype(check)> searcher(player, chairs, check);
+        Cell::VisitObjects(player, searcher, player->GetVisibilityRange());
+        chairs.sort([player](Creature* a, Creature* b)
+        {
+            return player->GetDistance(a) < player->GetDistance(b);
+        });
+        Json::array nearby;
+        for (Creature* chair : chairs)
+            if (nearby.size() < 32)
+                nearby.emplace_back(FeastChairFacts(player, chair));
+        Json::object result = FeastSample(player);
+        result["scope"] = "pilgrims_feast_v1";
+        result["nearby_chairs"] = std::move(nearby);
+        result["current_chair"] = FeastCurrentChair(player);
+        result["coverage"] = Json::object{{"nearby_total", chairs.size()},
+            {"included", result.at("nearby_chairs").as_array().size()},
+            {"omitted", chairs.size() - result.at("nearby_chairs").as_array().size()}, {"limit", 32}};
+        result["pending"] = nullptr;
+        result["last_receipt"] = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            if (auto found = _feastPending.find(player->GetSession()); found != _feastPending.end())
+            {
+                Json::object pending = FeastIdentity(found->second);
+                pending["status"] = found->second.unknown ? "unknown" : "accepted";
+                pending["pending"] = true;
+                pending["fenced"] = true;
+                pending["cast_emitted"] = found->second.go;
+                result["pending"] = std::move(pending);
+                for (auto& chair : result.at("nearby_chairs").as_array())
+                    chair.as_object()["next_action"] = nullptr;
+                auto& current = result.at("current_chair").as_object();
+                current["exit_action"] = nullptr;
+                if (auto bar = current.if_contains("action_bar"))
+                    for (auto& button : bar->as_array())
+                        button.as_object()["next_action"] = nullptr;
+            }
+            if (auto found = _feastReceipts.find(player->GetSession()); found != _feastReceipts.end())
+                result["last_receipt"] = found->second;
+        }
+        result["meaning"] = "Five helpings of each food normally produce Spirit of Sharing. "
+            "That spell removes helping stacks and grants actual quest credit; zero stacks while Spirit is active "
+            "does not mean the feast was lost. Own chair food can be available without a finite serving stock. "
+            "Use exact current food buttons. Exit before boarding another chair or handing control back.";
+        return result;
+    }
+
+    void CaptureFeastPacket(WorldSession* session, WorldPacket const& packet)
+    {
+        uint32 opcode = packet.GetOpcode();
+        if (opcode != SMSG_SPELL_GO && opcode != SMSG_CAST_FAILED && opcode != SMSG_SPELL_FAILURE)
+            return;
+        std::lock_guard<std::mutex> lock(_eventMutex);
+        auto found = _feastPending.find(session);
+        if (found == _feastPending.end() || found->second.action != "vehicle_action")
+            return;
+        auto& pending = found->second;
+        Player* owner = session->GetPlayer();
+        Creature* chair = owner ? owner->GetVehicleCreatureBase() : nullptr;
+        if (!owner || owner->GetGUID() != pending.owner || !chair || chair->GetGUID() != pending.vehicle
+            || !FeastChairControlledBy(owner, chair))
+            return;
+        try
+        {
+            WorldPacket copy(packet);
+            ObjectGuid source;
+            ObjectGuid caster;
+            uint8 count;
+            uint32 spell;
+            if (opcode == SMSG_SPELL_GO)
+                copy >> source.ReadAsPacked() >> caster.ReadAsPacked();
+            else if (opcode == SMSG_SPELL_FAILURE)
+                copy >> caster.ReadAsPacked();
+            copy >> count >> spell;
+            if (count != pending.count || spell != pending.spell
+                || (opcode != SMSG_CAST_FAILED && caster != pending.vehicle)
+                || (opcode == SMSG_SPELL_GO && source != pending.vehicle))
+                return;
+            if (opcode == SMSG_SPELL_GO)
+                pending.go = true;
+            else
+            {
+                uint8 failure;
+                copy >> failure;
+                pending.rejected = true;
+                pending.failure = failure;
+            }
+        }
+        catch (std::exception const&)
+        {
+            // A malformed or unrelated diagnostic cannot authorize a new meal.
+        }
+    }
+
+    std::optional<Json::object> ProcessFeastResult(Actor& actor, Player* player, bool handlerReturned = false)
+    {
+        PendingFeast pending;
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            auto found = _feastPending.find(actor.session.get());
+            if (found == _feastPending.end())
+                return std::nullopt;
+            pending = found->second;
+        }
+        Json::object after = FeastSample(player);
+        Creature* chair = player->GetVehicleCreatureBase();
+        bool boarded = chair && chair->GetGUID() == pending.vehicle && FeastChairControlledBy(player, chair);
+        bool exited = !player->GetVehicle() && player->m_mover == player
+            && player->GetCharmGUID() != pending.vehicle;
+        auto stacks = [](Json::object const& sample, uint32 spell)
+        {
+            for (auto const& value : sample.at("food_progress").as_array())
+            {
+                auto const& aura = value.as_object().at("helpings").as_object();
+                if (Unsigned(aura, "spell_id") == spell)
+                    return Unsigned(aura, "stacks");
+            }
+            return uint32(0);
+        };
+        FeastFood const* food = FeastFoodForSpell(pending.spell);
+        uint32 helpingBefore = food ? stacks(pending.before, food->helping) : 0;
+        uint32 helpingAfter = food ? stacks(after, food->helping) : 0;
+        auto const& oldSharing = pending.before.at("spirit_of_sharing").as_object();
+        auto const& newSharing = after.at("spirit_of_sharing").as_object();
+        bool sharingBefore = oldSharing.at("present").as_bool();
+        bool sharingAfter = newSharing.at("present").as_bool();
+        bool sharingRefreshed = sharingBefore && sharingAfter
+            && newSharing.at("duration_ms").to_number<int64>() > oldSharing.at("duration_ms").to_number<int64>();
+        bool effect = pending.go && (helpingAfter > helpingBefore || (!sharingBefore && sharingAfter)
+            || (sharingRefreshed && helpingAfter < helpingBefore));
+        bool capped = pending.go && helpingBefore == 5 && helpingAfter == 5;
+        bool completed = pending.action == "vehicle_board" ? boarded
+            : pending.action == "vehicle_exit" ? exited : effect || capped;
+        bool rejected = pending.action == "vehicle_action" ? pending.rejected && !pending.go
+            : handlerReturned && !completed;
+        bool expired = std::chrono::steady_clock::now() - pending.started > std::chrono::seconds(20);
+        if (!completed && !rejected && (!expired || pending.unknown))
+            return std::nullopt;
+        bool unknown = !completed && !rejected;
+        Json::object receipt = FeastIdentity(pending);
+        receipt["status"] = completed ? "completed" : rejected ? "failed" : "unknown";
+        receipt["phase"] = completed ? pending.action == "vehicle_board" ? "boarded"
+            : pending.action == "vehicle_exit" ? "exited" : "food_cast_emitted"
+            : rejected ? "normal_handler_rejected" : "normal_result_unconfirmed";
+        receipt["pending"] = unknown;
+        receipt["fenced"] = unknown;
+        receipt["outcome_uncertain"] = unknown;
+        receipt["dispatched"] = true;
+        receipt["boarded"] = boarded;
+        receipt["exited"] = exited;
+        receipt["self_control_restored"] = exited;
+        receipt["cast_emitted"] = pending.go;
+        receipt["cast_rejected"] = pending.rejected;
+        receipt["failure_code"] = pending.rejected ? Json::value(pending.failure) : Json::value(nullptr);
+        receipt["eaten"] = nullptr;
+        receipt["before"] = pending.before;
+        receipt["after"] = after;
+        receipt["current_chair"] = FeastCurrentChair(player);
+        receipt["quest_progress_before"] = pending.before.at("quest_objectives");
+        receipt["quest_progress_after"] = after.at("quest_objectives");
+        if (food)
+        {
+            receipt["food"] = food->name;
+            receipt["food_stack_before"] = helpingBefore;
+            receipt["food_stack_after"] = helpingAfter;
+            receipt["food_stack_delta"] = int64(helpingAfter) - int64(helpingBefore);
+            receipt["additional_helping"] = effect && helpingAfter > helpingBefore;
+            receipt["helpings_at_cap"] = capped;
+            receipt["sharing_duration_refreshed"] = sharingRefreshed;
+            receipt["spirit_of_sharing_before"] = sharingBefore;
+            receipt["spirit_of_sharing_after"] = sharingAfter;
+            receipt["food_effect_observed"] = effect;
+            if (effect)
+            {
+                receipt["eaten"] = true;
+                receipt["phase"] = "helping_or_sharing_observed";
+            }
+            else if (capped)
+                receipt["phase"] = "cast_completed";
+            else if (rejected)
+                receipt["eaten"] = false;
+        }
+        receipt["reason"] = unknown ? "inspect_original_vehicle_request_do_not_repeat"
+            : rejected ? "normal_vehicle_result_not_observed" : "native_vehicle_result_observed";
+        receipt["timestamp"] = Timestamp();
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            auto found = _feastPending.find(actor.session.get());
+            if (found == _feastPending.end() || found->second.request != pending.request)
+                return std::nullopt;
+            _feastReceipts[actor.session.get()] = receipt;
+            if (unknown)
+                found->second.unknown = true;
+            else
+                _feastPending.erase(found);
+        }
+        Json::object result = receipt;
+        result["feast_receipt"] = receipt;
+        return Response(Json::object{{"id", pending.request}, {"op", "action"}, {"character", player->GetName()}},
+            !rejected, std::move(result));
+    }
+
+    void ProcessFeast(Actor& actor, Player* player)
+    {
+        if (auto response = ProcessFeastResult(actor, player))
+            Finish(Text(response->at("result").as_object(), "request_id"), response->at("ok").as_bool(),
+                response->at("result").as_object());
+    }
+
+    Json::object FeastAction(Json::object const& request, Json::object const& action, Actor& actor, Player* player)
+    {
+        std::string type = Text(action, "type");
+        bool board = type == "vehicle_board";
+        bool eat = type == "vehicle_action";
+        char const* identity = board ? "target_guid" : "vehicle_guid";
+        if ((!board && !eat && type != "vehicle_exit") || action.size() != (eat ? 3 : 2)
+            || !action.if_contains(identity) || (eat && !action.if_contains("action_slot")))
+            return Error(request, "invalid_feast_action", "Copy an exact current feast chair action");
+        std::string raw = Text(action, identity);
+        ObjectGuid guid(GuidNumber(action, identity));
+        if (!guid || raw != std::to_string(guid.GetRawValue()))
+            return Error(request, "invalid_vehicle_guid", "Use a canonical exact feast chair GUID");
+        uint32 slot = 0;
+        if (eat)
+        {
+            auto const& value = action.at("action_slot");
+            if ((!value.is_int64() && !value.is_uint64()) || (value.is_int64() && value.as_int64() < 2)
+                || value.to_number<uint64>() < 2 || value.to_number<uint64>() > 6)
+                return Error(request, "invalid_feast_slot", "Only current food buttons 2 through 6 are supported");
+            slot = uint32(value.to_number<uint64>());
+        }
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            if (auto pending = _feastPending.find(actor.session.get()); pending != _feastPending.end())
+            {
+                auto response = Error(request, "feast_operation_pending", "Inspect the original vehicle request UUID");
+                response["result"] = FeastIdentity(pending->second);
+                return response;
+            }
+            if (_itemUses.contains(actor.session.get()) || _cookingCrafts.contains(actor.session.get())
+                || _cookingBooks.contains(actor.session.get()) || !actor.lootId.empty())
+                return Error(request, "item_operation_pending", "Resolve the original item or loot operation first");
+        }
+        Creature* chair = ObjectAccessor::GetCreatureOrPetOrVehicle(*player, guid);
+        if (!ReviewedFeastChair(chair))
+            return Error(request, "unsupported_vehicle", "Only an actual nearby Pilgrim's Bounty chair is supported");
+        Json::object facts;
+        if (board)
+            facts = FeastChairFacts(player, chair);
+        else if (eat)
+            facts = FeastFoodActionFacts(player, chair, uint8(slot));
+        else
+        {
+            auto seat = player->GetVehicleBase() == chair
+                ? chair->GetVehicleKit()->GetSeatForPassenger(player) : nullptr;
+            facts = {{"ready", seat && seat->CanEnterOrExit()}};
+        }
+        if (!facts.at("ready").as_bool())
+        {
+            auto response = Error(request, "feast_action_not_ready", "Inspect current chair, food and cooldown facts");
+            response["result"] = Json::object{{"facts", facts}};
+            return response;
+        }
+        PendingFeast pending;
+        pending.request = Text(request, "id");
+        pending.action = type;
+        pending.owner = player->GetGUID();
+        pending.vehicle = guid;
+        pending.slot = uint8(slot);
+        pending.spell = eat ? chair->m_spells[slot - 1] : 0;
+        if (eat && !++actor.nextFeastCastCount)
+            ++actor.nextFeastCastCount;
+        pending.count = eat ? actor.nextFeastCastCount : 0;
+        pending.before = FeastSample(player);
+        pending.started = std::chrono::steady_clock::now();
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            _feastPending[actor.session.get()] = pending;
+        }
+        if (board)
+        {
+            if (!actor.motionId.empty())
+                Finish(actor.motionId, false, {{"status", "failed"}, {"reason", "superseded_by_feast_boarding"}});
+            actor.motionId.clear();
+            ClearCosmeticEmote(actor, player);
+            player->GetMotionMaster()->Clear();
+            player->StopMoving();
+            WorldPacket packet(CMSG_SPELLCLICK, 8);
+            packet << guid;
+            actor.session->HandleSpellClick(packet);
+        }
+        else if (eat)
+        {
+            WorldPacket packet(CMSG_CAST_SPELL, 32);
+            packet << pending.count << pending.spell << uint8(0);
+            SpellCastTargets targets;
+            targets.SetUnitTarget(chair);
+            targets.Write(packet);
+            actor.session->HandleCastSpellOpcode(packet);
+        }
+        else
+        {
+            WorldPacket packet(CMSG_REQUEST_VEHICLE_EXIT, 0);
+            actor.session->HandleRequestVehicleExit(packet);
+        }
+        if (auto response = ProcessFeastResult(actor, player, true))
+            return std::move(*response);
+        Json::object result = FeastIdentity(pending);
+        result["status"] = "accepted";
+        result["phase"] = board ? "awaiting_boarding" : eat ? "awaiting_food_cast" : "awaiting_exit";
+        result["pending"] = true;
+        result["fenced"] = true;
+        result["dispatched"] = true;
+        result["boarded"] = nullptr;
+        result["eaten"] = nullptr;
+        result["exited"] = nullptr;
+        return Response(request, true, std::move(result));
+    }
+
     void ClearCookingMotion(Actor& actor, Player* player, char const* reason)
     {
         if (!actor.motionId.empty())
@@ -8793,7 +9367,8 @@ private:
                 response["result"] = CraftIdentity(found->second);
                 return response;
             }
-            if (_itemUses.contains(actor.session.get()) || _cookingBooks.contains(actor.session.get()))
+            if (_feastPending.contains(actor.session.get()) || _itemUses.contains(actor.session.get())
+                || _cookingBooks.contains(actor.session.get()))
                 return Error(request, "item_operation_pending", "Resolve the original item operation before crafting");
         }
         SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId);
@@ -8945,7 +9520,8 @@ private:
             return Error(request, "invalid_item_guid", "Use a canonical nonzero decimal item GUID");
         {
             std::lock_guard<std::mutex> lock(_eventMutex);
-            if (_cookingBooks.contains(actor.session.get()) || _itemUses.contains(actor.session.get())
+            if (_feastPending.contains(actor.session.get()) || _cookingBooks.contains(actor.session.get())
+                || _itemUses.contains(actor.session.get())
                 || _cookingCrafts.contains(actor.session.get()) || !actor.lootId.empty())
                 return Error(request, "item_operation_pending",
                     "Resolve the original item or loot request before opening");
@@ -9253,7 +9829,8 @@ private:
             return Error(request, "invalid_item_use", "Expected only type=use_item and the owned item_guid");
         {
             std::lock_guard<std::mutex> lock(_eventMutex);
-            if (_cookingCrafts.contains(actor.session.get()) || _cookingBooks.contains(actor.session.get()))
+            if (_feastPending.contains(actor.session.get()) || _cookingCrafts.contains(actor.session.get())
+                || _cookingBooks.contains(actor.session.get()))
                 return Error(request, "cooking_operation_pending",
                     "Resolve the original Cooking operation before using an item");
             if (auto found = _itemUses.find(actor.session.get()); found != _itemUses.end())
@@ -9366,7 +9943,8 @@ private:
     {
         {
             std::lock_guard<std::mutex> lock(_eventMutex);
-            if (_cookingCrafts.contains(actor.session.get()) || _cookingBooks.contains(actor.session.get()))
+            if (_feastPending.contains(actor.session.get()) || _cookingCrafts.contains(actor.session.get())
+                || _cookingBooks.contains(actor.session.get()))
                 return Error(request, "cooking_operation_pending",
                     "Resolve the original Cooking operation before destroying items");
             if (auto use = _itemUses.find(actor.session.get()); use != _itemUses.end())
@@ -9751,6 +10329,13 @@ private:
             return SpiritHealerAction(request, action, actor, player, type);
         if (!player->IsAlive() && !(type == "move_to" && IsReleasedGhost(player)))
             return Error(request, "dead", "Character is dead; no automatic revive or other GM shortcut is applied");
+        if (type == "vehicle_board" || type == "vehicle_action" || type == "vehicle_exit")
+        {
+            if (type != "vehicle_exit" && (actor.protectionMode == "evading"
+                || actor.protectionMode == "stopped_no_safe_path" || ProtectionUncertain(player)))
+                return Error(request, "protection_escape", "Protected creature avoidance owns execution");
+            return FeastAction(request, action, actor, player);
+        }
         if (type == "craft_recipe")
             return CraftRecipeAction(request, action, actor, player);
         if (type == "open_item")
@@ -10641,6 +11226,8 @@ private:
     std::map<WorldSession*, OpeningLoot> _openingLoot;
     std::map<WorldSession*, PendingItemUse> _itemUses;
     std::map<WorldSession*, Json::object> _itemUseReceipts;
+    std::map<WorldSession*, PendingFeast> _feastPending;
+    std::map<WorldSession*, Json::object> _feastReceipts;
     std::map<WorldSession*, PendingCookingRecipe> _cookingCrafts;
     std::map<WorldSession*, Json::object> _cookingReceipts;
     std::map<WorldSession*, PendingCookingBook> _cookingBooks;
