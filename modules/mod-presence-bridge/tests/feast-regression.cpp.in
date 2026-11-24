@@ -315,5 +315,58 @@ int main()
         check(response.at("result").as_object().at("eaten").as_bool());
         check(f.dispatchedSpell == FeastFoods[slot - 2].spell && f.dispatchedTarget == f.chair.guid);
     }
+    {
+        Fixture f;
+        f.sit(); f.eatNormally();
+        auto response = f.act("vehicle_action");
+        check(f.chair.cooldownApplications == 1);
+        auto const& bar = response.at("result").as_object().at("current_chair").as_object().at("action_bar").as_array();
+        check(bar[0].as_object().at("cooldown_ms") == 3000 && !bar[0].as_object().at("ready").as_bool());
+        check(bar[1].as_object().at("cooldown_ms") == 1000 && !bar[1].as_object().at("ready").as_bool());
+        f.bridge.ProcessFeast(f.actor, &f.player);
+        check(f.chair.cooldownApplications == 1);
+    }
+    {
+        Fixture f;
+        f.sit(); f.act("vehicle_action");
+        f.bridge.ProcessFeast(f.actor, &f.player);
+        check(f.chair.cooldownApplications == 0);
+        f.go();
+        f.bridge.ProcessFeast(f.actor, &f.player);
+        check(f.chair.cooldownApplications == 1);
+        // An emitted cast without helping proof remains pending; polling must not extend its timers.
+        f.chair.cooldowns[61784] = 700;
+        f.bridge.ProcessFeast(f.actor, &f.player);
+        check(f.chair.cooldownApplications == 1 && f.chair.GetSpellCooldown(61784) == 700);
+        f.player.auras[61842].stacks = 1;
+        f.bridge.ProcessFeast(f.actor, &f.player);
+        check(f.bridge._feastPending.empty() && f.chair.cooldownApplications == 1);
+    }
+    {
+        Fixture f;
+        f.sit(); f.act("vehicle_action");
+        WorldPacket packet(SMSG_CAST_FAILED);
+        packet << f.dispatchedCount << f.dispatchedSpell << uint8(12);
+        f.bridge.CaptureFeastPacket(f.actor.session.get(), packet);
+        f.bridge.ProcessFeast(f.actor, &f.player);
+        check(f.chair.cooldownApplications == 0 && f.bridge._feastPending.empty());
+    }
+    {
+        Fixture f;
+        f.sit();
+        f.player.auras[61842].stacks = 5;
+        auto parse = f.actor.session->cast;
+        f.actor.session->cast = [&f, parse](WorldPacket& packet) { parse(packet); f.go(); };
+        auto response = f.act("vehicle_action");
+        check(response.at("result").as_object().at("phase") == "cast_completed");
+        check(f.chair.cooldownApplications == 1 && f.chair.GetSpellCooldown(61784) == 3000);
+    }
+    {
+        Fixture f;
+        f.sit(); f.act("vehicle_action"); f.go();
+        f.chair.charmer = ObjectGuid(103);
+        f.bridge.ProcessFeast(f.actor, &f.player);
+        check(f.chair.cooldownApplications == 0);
+    }
     std::cout << checks << " extracted native feast checks passed\n";
 }

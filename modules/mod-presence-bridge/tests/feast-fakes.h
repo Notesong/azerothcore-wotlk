@@ -91,6 +91,7 @@ struct Effect { Target TargetA, TargetB{0}; };
 struct SpellInfo
 {
     uint32 Id = 0, CasterAuraSpell = 0;
+    uint32 RecoveryTime = 3000, CategoryRecoveryTime = 1000;
     bool passive = false, channeled = false;
     std::array<Effect, 3> Effects;
     std::array<char const*, 1> SpellName{{"Feast food"}};
@@ -159,6 +160,22 @@ struct Creature : Unit
     Charm charm;
     std::array<uint32, 8> m_spells{{66250, 61784, 61785, 61788, 61786, 61787, 0, 0}};
     std::map<uint32, uint32> cooldowns;
+    unsigned cooldownApplications = 0;
+    void AddSpellCooldown(uint32 spell, uint32 item, uint32 duration)
+    {
+        assert(item == 0 && duration == 0);
+        ++cooldownApplications;
+        auto info = sSpellMgr->GetSpellInfo(spell);
+        assert(info);
+        for (uint32 known : m_spells)
+            if (FeastFoodSpellForFixture(known))
+                cooldowns[known] = std::max(cooldowns[known], info->CategoryRecoveryTime);
+        cooldowns[spell] = std::max(cooldowns[spell], info->RecoveryTime);
+    }
+    static bool FeastFoodSpellForFixture(uint32 spell)
+    {
+        return spell == 61784 || spell == 61785 || spell == 61786 || spell == 61787 || spell == 61788;
+    }
     float distance = 2;
     bool casting = false;
     uint32 GetEntry() const { return entry; }

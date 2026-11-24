@@ -1839,6 +1839,7 @@ struct PendingFeast
     bool go = false;
     bool rejected = false;
     bool unknown = false;
+    bool cooldownRecorded = false;
     uint32 failure = 0;
     Json::object before;
     std::chrono::steady_clock::time_point started;
@@ -8861,8 +8862,37 @@ private:
         }
     }
 
+    void ApplyFeastCooldown(Actor& actor, Player* player)
+    {
+        ObjectGuid vehicle;
+        uint32 spell = 0;
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            auto found = _feastPending.find(actor.session.get());
+            if (found == _feastPending.end() || found->second.action != "vehicle_action"
+                || found->second.owner != player->GetGUID() || !found->second.go || found->second.cooldownRecorded)
+                return;
+            Creature* chair = player->GetVehicleCreatureBase();
+            if (!chair || chair->GetGUID() != found->second.vehicle || !FeastChairControlledBy(player, chair))
+                return;
+            vehicle = found->second.vehicle;
+            spell = found->second.spell;
+            // Reserve before the normal API sends cooldown packets back through capture.
+            found->second.cooldownRecorded = true;
+        }
+        Creature* chair = ObjectAccessor::GetCreatureOrPetOrVehicle(*player, vehicle);
+        if (chair && FeastChairControlledBy(player, chair) && FeastFoodForSpell(spell))
+        {
+            // The client normally enforces these vehicle-button timers. This non-client
+            // path records the ordinary DBC spell/category timers after its proven GO.
+            // SendPacket can reenter capture, so never hold _eventMutex here.
+            chair->AddSpellCooldown(spell, 0, 0);
+        }
+    }
+
     std::optional<Json::object> ProcessFeastResult(Actor& actor, Player* player, bool handlerReturned = false)
     {
+        ApplyFeastCooldown(actor, player);
         PendingFeast pending;
         {
             std::lock_guard<std::mutex> lock(_eventMutex);
