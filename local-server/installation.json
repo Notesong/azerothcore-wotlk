@@ -407,5 +407,29 @@
     "ServicesRestarted": false,
     "OperatorGameplayOrModelCalls": 0,
     "BackupPath": "C:/Games/AzerothCore/mcp-attention-2026-11-24/source-originals"
+  },
+  "LastVesperLootMeaningUpdateUTC": "2026-11-24T18:26:37.831014+00:00",
+  "PresenceLootMeaningCommit": "ed2039f8a6ea72a84a8d789984b39a720795ebfe",
+  "VesperLootMeaning": {
+    "ReadableItemClassAndInventoryLabels": true,
+    "SellPriceExplicitCopperPerItem": true,
+    "VendorDenominationsAndEstimateStatus": true,
+    "UsableIsNotEquipmentUpgrade": true,
+    "ItemLevelIsNotRequiredLevel": true,
+    "NeedRoleUpgradeOrConcreteClaimGuidance": true,
+    "AllLegalChoicesAndDurableVoteFencesPreserved": true,
+    "AutomaticVotePolicy": false,
+    "FocusedPromptSizeBudgetPreserved": true,
+    "OfflineTestsPassed": 161,
+    "FrozenLocalQwenReplayChoice": "pass",
+    "FrozenLocalQwenReplayReason": "Recognized Shadowgem is non-equippable with no slot improvement",
+    "FrozenLocalModelCalls": 1,
+    "PaidModelCalls": 0,
+    "GameplayCalls": 0,
+    "SavedModelsAndSettingsPreserved": true,
+    "PriorControllerIntentRestored": true,
+    "WorldRestartRequired": false,
+    "LiveNewRollPlaytestPending": true,
+    "BackupPath": "C:/Games/AzerothCore/local-qwen-private/loot-meaning-backup-2026-11-24"
   }
 }
