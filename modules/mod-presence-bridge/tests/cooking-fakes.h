@@ -297,7 +297,7 @@ struct GameObjectFocusCheck
 }
 namespace Cell
 {
-template<class Searcher> void VisitGridObjects(Player*, Searcher& searcher, float)
+template<class Searcher> void VisitObjects(Player*, Searcher& searcher, float)
 {
     for (auto object : focusObjects)
         if (searcher.check(object))

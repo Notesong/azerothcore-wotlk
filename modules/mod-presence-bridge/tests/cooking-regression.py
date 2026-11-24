@@ -11,7 +11,7 @@ def section(start,end):
 parts={
     '@@PRODUCTION_GLOBALS@@':section('std::string Text(', 'std::string Timestamp(')
         +section('bool CarriedItem(', 'struct ConsumableUse\n')
-        +section('struct ConsumableUse\n','Json::object ItemUseState('),
+        +section('struct ConsumableUse\n','void FenceItemUseFacts('),
     '@@PRODUCTION_PENDING@@':section('struct PendingItemUse\n','struct TameAttempt\n'),
     '@@PRODUCTION_RESPONSE@@':section('    Json::object Response(', '    Json::object Request('),
     '@@PRODUCTION_METHODS@@':section('    void ClearCookingMotion(', '    Json::object ItemUseIdentity('),

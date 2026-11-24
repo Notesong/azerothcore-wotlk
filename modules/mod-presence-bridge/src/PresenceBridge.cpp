@@ -1058,7 +1058,8 @@ Json::object ItemUseState(Player* player, Item* item)
             reasons.emplace_back("spell_not_ready");
         if (player->IsInCombat() && !use.spell->CanBeUsedInCombat())
             reasons.emplace_back("not_usable_in_combat");
-        if (player->isMoving() && item->GetTemplate()->SubClass == ITEM_SUBCLASS_FOOD)
+        if (player->isMoving() && item->GetTemplate()->Class == ITEM_CLASS_CONSUMABLE
+            && item->GetTemplate()->SubClass == ITEM_SUBCLASS_FOOD)
             reasons.emplace_back("must_stop_to_eat_or_drink");
         if (use.learnRecipeSpell && player->HasSpell(use.learnRecipeSpell))
             reasons.emplace_back("recipe_already_known");
