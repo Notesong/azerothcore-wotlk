@@ -513,5 +513,26 @@
     "ColdBackupFilesVerified": 729,
     "ColdBackupBytesVerified": 9851512962,
     "BackupHashCaseNormalizedAfterAllSourceAndCopyDigestsRechecked": true
+  },
+  "LastSocialTradeChoiceUpdateUTC": "2026-11-24T20:03:56.766519+00:00",
+  "PresenceSocialTradeChoiceCommit": "d11b19ec9c2e7f0d4eb32948fb79f092b09a52d6",
+  "SocialTradeChoice": {
+    "FreshExactOfferGrounding": true,
+    "MatchingRedundantItemIDOnlyRepair": true,
+    "StaleConflictingOrUnrelatedFieldsRejected": true,
+    "ExplicitLocalValidationFeedback": true,
+    "BoundedCorrectionStep": true,
+    "MaximumSocialStepsUnchanged": 5,
+    "SpeechOrIntentionalWaitNeverPromotedToTrade": true,
+    "NativeMutationFencesPreserved": true,
+    "HistoricalRawActionTypeNotCaptured": true,
+    "OldFailureReproducedOffline": true,
+    "OfflineTestsPassed": 204,
+    "IndependentControllerReload": true,
+    "SavedSettingsPreserved": true,
+    "WorldRestartRequired": false,
+    "LiveFreshTradePlaytestPending": true,
+    "OperatorModelCalls": 0,
+    "OperatorTradeCalls": 0
   }
 }
