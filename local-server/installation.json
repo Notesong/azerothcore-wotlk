@@ -431,5 +431,28 @@
     "WorldRestartRequired": false,
     "LiveNewRollPlaytestPending": true,
     "BackupPath": "C:/Games/AzerothCore/local-qwen-private/loot-meaning-backup-2026-11-24"
+  },
+  "LastVesperQuestBlockerUpdateUTC": "2026-11-24T19:11:59.997951+00:00",
+  "PresenceQuestBlockerCommit": "3c4030ce9027a9b2cf341a5915e35c620bb116bd",
+  "VesperQuestRewardBlocker": {
+    "Scope": "autonomous native quest_reward",
+    "VerifiedNativeFailureRequired": true,
+    "NoBlanketFullBagVeto": true,
+    "UnchangedRetriesStoppedBeforeNewRequestUUID": true,
+    "BoundedRememberedFailedActions": 16,
+    "RelevantInventoryAndQuestChangesRearm": true,
+    "UntriedRewardChoicesRemainAvailable": true,
+    "OneContextualPartyWarningPerEpisode": true,
+    "QuietHumanReplyAndDeliveryChecksPreserved": true,
+    "ConfirmedOrUncertainSpeechNotRepeated": true,
+    "NewEpisodeMayReuseSameTextAfterReportCooldown": true,
+    "HonestControllerSpeechWithUnknownModelProvenance": true,
+    "FallbackRequiresNoAdditionalModelCall": true,
+    "DirectMCPAuthorityUnchanged": true,
+    "OfflineTestsPassed": 217,
+    "SavedSettingsAndPriorControllerIntentPreserved": true,
+    "WorldRestartRequired": false,
+    "LiveNewEpisodePlaytestPending": true,
+    "BackupPath": "C:/Games/AzerothCore/local-qwen-private/quest-blocker-backup-2026-11-24"
   }
 }
