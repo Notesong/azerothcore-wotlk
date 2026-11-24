@@ -1,4 +1,4 @@
-"""Closed self-restoration item action; no gameplay or provider calls."""
+"""Closed self-use item action and home-bind discovery; no gameplay or provider calls."""
 from contextlib import contextmanager
 from pathlib import Path
 import json
@@ -19,7 +19,9 @@ INVALID = [{'type': 'use_item'},
       (42, True, None, '', '0', '01', '-1', '+1', ' 42', '42 ', '١٢٣', '4.2', '4e2',
        '18446744073709551616')],
     *[{**ACTION, key: value} for key, value in
-      [('target_guid', '102'), ('spell_id', 439), ('count', 1), ('x', 1), ('character', 'Other')]],
+      [('target_guid', '102'), ('spell_id', 439), ('count', 1), ('x', 1), ('character', 'Other'),
+       ('map_id', 530), ('spell_id', 8690), ('home_bind_destination', {}),
+       ('teleports_to_home_bind', True), ('scope', 'self_home_bind_v1')]],
     {**ACTION, 'type': 'item_use'}]
 
 
@@ -40,6 +42,12 @@ def test_closed_schema_and_discovery_keep_self_restoration_scope_explicit():
     assert 'use_state.utility_effects' in tool['description']
     assert 'do not consume merely because ready' in tool['description']
     assert 'accepted is pending' in tool['description']
+    for fact in ('standard Hearthstone (item 6948, spell 8690)', 'self_home_bind_v1',
+        'teleports_to_home_bind=true', 'home_bind_destination', 'reusable Hearthstone',
+        'normal 10-second cast', 'accepted and cast_emitted remain pending',
+        'completed requires arrived_at_home_bind=true', 'No arbitrary teleport',
+        'never retry an uncertain hearth with a new operation_id'):
+        assert fact in tool['description']
 
 
 class Runtime:

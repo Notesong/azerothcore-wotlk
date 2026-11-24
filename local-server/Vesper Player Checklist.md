@@ -562,7 +562,11 @@ is not proof that an item exists on this corpse.
   later completed with `arrived: true`, landing coordinates and an initial fare of 99 copper.
 - [ ] Playtest new local-node discovery and an ordinary route crossing maps. The single same-map paid
   ride does not establish those branches or reliable future travel choices.
-- [ ] Add deliberate hearthstone use and intentional inn binding, with observed availability and resulting destination.
+- [x] Add exact standard Hearthstone `use_item(item_guid)` with actual home-bind destination, cast time,
+  normal cooldown/interruptions and a durable original-operation fence. A cast emission is pending;
+  completion requires native teleport acknowledgement and observed home arrival.
+- [x] Change the home bind through the normal innkeeper confirmation flow; Aurenne verified the Kalarin bind.
+- [ ] Playtest a useful Hearthstone cast, interruption, cooldown and home arrival, including another map.
 - [ ] Add reliable mount/dismount state and controls, travel/combat transitions and destination verification. Existing spell casting is not a complete travel subsystem.
 
 November 2 flightpaths installation passed **2,922 Presence checks**, all **11 native pure suites**,

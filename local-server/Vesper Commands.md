@@ -90,7 +90,8 @@ Vesper can now read `home_bind` in Body, Social and MCP observations. It reports
 current saved home bind: area/map IDs, DBC enUS area/map names and XYZ coordinates. The area label
 is not a guessed inn or innkeeper. It is independent of his current location and hearthstone possession.
 Missing or invalid native data is explicitly unavailable; models do not infer it from old plans,
-quest text, the visible area or inventory. Changing the bind uses the ordinary innkeeper flow above; hearthstone use is a separate capability.
+quest text, the visible area or inventory. Changing the bind uses the ordinary innkeeper flow above.
+The standard Hearthstone can be used through the exact owned-item action described below.
 
 MCP paths: `wow_observe.observation.home_bind` and `wow_status.live.observation.home_bind`.
 The existing connector passes the new fact through without a refresh. Both current model lanes
@@ -763,8 +764,9 @@ The planner/MCP action is `{"type":"use_item","item_guid":"<observed owned GUID>
 Supported items include simple self-only health/mana potions, food/drink and utility potions/elixirs/flasks
 whose verified effects are supported. Examples include swim speed, water breathing, movement speed,
 invisibility and ordinary stat/armor boosts. Availability comes from each actual item's `use_state`,
-not its name. Some complex or scripted consumables remain unsupported. Quest tools, hearthstones,
-ground/item targeting and effects that could harm a protected creature remain separate work.
+not its name. Some complex or scripted consumables remain unsupported. Quest tools, other teleport
+items, ground/item targeting and effects that could harm a protected creature remain separate work.
+The standard Hearthstone has its own narrowly supported item-use scope below.
 The server derives the item spell and actual bag/slot; do not supply a spell, target or quantity.
 
 `use_state` reports the spell, `utility_effects`, duration, cooldown, partial readiness and blocking reasons.
@@ -780,6 +782,24 @@ count/charge, cooldown, health, mana and aura observations; health or mana chang
 Missing cast diagnostics remain `unknown`, pending and fenced. The body persists its uncertainty fence
 across controller restarts and polls the original request rather than submitting another use. Do not work
 around an uncertain MCP result with a new operation ID. Existing normal game rules and Moon guards remain.
+
+### Use the Hearthstone
+
+Ask normally: "Use your Hearthstone, then tell me when you arrive." Body, Social and MCP can choose the
+ready `use_item(item_guid)` action for the exact carried standard Hearthstone (item 6948, spell 8690).
+It is an item spell, so `cast(8690)` is not a substitute. No destination, map, position or spell is supplied
+by the caller; the normal item handler uses Vesper's actual current saved home bind.
+
+The item's native `use_state` uses scope `self_home_bind_v1`, reports `teleports_to_home_bind`,
+`home_bind_destination`, cast time, cooldown and current blocking reasons. Stop moving first when
+necessary, then keep still during the ordinary cast. Usual interruptions and cooldown rules apply.
+The stone is reusable; an unchanged item count is normal.
+
+An accepted action or `cast_emitted` does not establish arrival. The original request remains pending
+through the cast and teleport. Completion requires `arrived_at_home_bind: true` after the native teleport
+acknowledgement and observed matching destination. A missing/uncertain result stays fenced: inspect
+the same operation ID rather than submitting another use. MCP's existing `arrival` wait can wake on
+confirmed Hearthstone arrival. Other teleport items and arbitrary teleport actions remain unsupported.
 
 ### Discard a carried stack through MCP
 
@@ -894,7 +914,7 @@ facts immediately; a quest dialog is empty until Vesper opens one normally.
 in Presence when ready to test his choices; installation preserves its stopped or paused setting.
 
 Remaining player-loop work includes targeted quest-item/consumable use, talent
-spending, hearthstone/bind actions, and intentional release. Ordinary game-object
+spending and additional targeted item mechanics. Ordinary game-object
 interaction and known unit-targeted spell casting already exist, but do not cover
 every quest mechanic.
 
@@ -938,8 +958,8 @@ its app settings once to load the new taxi actions and wait filter.
 
 Qwen's Tranquillien → Silvermoon City flight and landing were verified during
 November 2 play, with a normal 99-copper fare. New-point discovery, cross-map
-flights and consistent future travel still need checks. Hearthstones, inn
-binding and mount management are separate work.
+flights and consistent future travel still need checks. Hearthstone use and inn binding are covered
+above; mount management remains separate work.
 
 ### Equipment review — installed November 14
 

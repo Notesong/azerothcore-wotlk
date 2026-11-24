@@ -13,6 +13,15 @@
 using uint8 = std::uint8_t;
 using uint32 = std::uint32_t;
 using int32 = std::int32_t;
+struct ObjectGuid
+{
+    std::uint64_t value = 0;
+    ObjectGuid() = default;
+    explicit ObjectGuid(std::uint64_t raw) : value(raw) {}
+    std::uint64_t GetRawValue() const { return value; }
+    explicit operator bool() const { return value != 0; }
+    auto operator<=>(ObjectGuid const&) const = default;
+};
 using EnchantmentSlot = uint8;
 constexpr uint8 MAX_ITEM_PROTO_SPELLS = 5;
 constexpr uint8 MAX_ENCHANTMENT_SLOT = 3;
@@ -21,10 +30,12 @@ constexpr uint8 EFFECT_0 = 0, EFFECT_1 = 1, EFFECT_2 = 2;
 constexpr uint32 SPELL_LINK_HIT = 1000000, SPELL_LINK_AURA = 2000000;
 enum
 {
-    ITEM_CLASS_CONSUMABLE = 0, ITEM_SUBCLASS_POTION = 1, ITEM_SUBCLASS_ELIXIR = 2,
+    ITEM_CLASS_CONSUMABLE = 0, ITEM_CLASS_MISC = 15, ITEM_SUBCLASS_JUNK = 0,
+    ITEM_SUBCLASS_POTION = 1, ITEM_SUBCLASS_ELIXIR = 2,
     ITEM_SUBCLASS_FLASK = 3, ITEM_SUBCLASS_FOOD = 5, INVTYPE_NON_EQUIP = 0,
     ITEM_ENCHANTMENT_TYPE_USE_SPELL = 7, ITEM_SPELLTRIGGER_ON_USE = 0,
-    SPELLFAMILY_GENERIC = 0, TARGET_UNIT_CASTER = 1, POWER_MANA = 0,
+    SPELLFAMILY_GENERIC = 0, TARGET_UNIT_CASTER = 1, TARGET_DEST_HOME = 9, POWER_MANA = 0,
+    SPELL_EFFECT_TELEPORT_UNITS = 5, SPELL_EFFECT_SCRIPT_EFFECT = 77,
     SPELL_EFFECT_APPLY_AURA = 6, SPELL_EFFECT_HEAL = 10, SPELL_EFFECT_CREATE_ITEM = 24,
     SPELL_EFFECT_ENERGIZE = 30, SPELL_EFFECT_HEAL_PCT = 136, SPELL_EFFECT_ENERGIZE_PCT = 137,
     SPELL_AURA_PERIODIC_HEAL = 8, SPELL_AURA_MOD_INVISIBILITY = 18,
@@ -58,6 +69,7 @@ struct SpellEffectInfo
     bool IsAreaAuraEffect() const { return areaAura; }
     bool HasRadius() const { return radius; }
 };
+struct FakeCastTime { int32 CastTime = 10000; };
 struct SpellInfo
 {
     std::array<SpellEffectInfo, 3> Effects{};
@@ -65,11 +77,17 @@ struct SpellInfo
     std::array<uint32, 3> SpellFamilyFlags{};
     bool positive = true, passive = false, channeled = false, area = false;
     uint32 explicitMask = 0;
+    FakeCastTime const* CastTimeEntry = nullptr;
+    std::array<char const*, 1> SpellName{{"Test item spell"}};
+    bool combatAllowed = true;
+    int32 duration = 30000;
     bool IsPositive() const { return positive; }
     bool IsPassive() const { return passive; }
     bool IsChanneled() const { return channeled; }
     bool IsTargetingArea() const { return area; }
     uint32 GetExplicitTargetMask() const { return explicitMask; }
+    bool CanBeUsedInCombat() const { return combatAllowed; }
+    int32 GetDuration() const { return duration; }
     auto const& GetEffects() const { return Effects; }
 };
 struct FakeSpellMgr
@@ -100,7 +118,12 @@ struct FakeEnchantStore
     EnchantEntry use{{ITEM_ENCHANTMENT_TYPE_USE_SPELL, 0, 0}};
     EnchantEntry const* LookupEntry(uint32 id) const { return id ? &use : nullptr; }
 };
-struct ProtoSpell { int32 SpellId = 0; uint32 SpellTrigger = ITEM_SPELLTRIGGER_ON_USE; };
+struct ProtoSpell
+{
+    int32 SpellId = 0;
+    uint32 SpellTrigger = ITEM_SPELLTRIGGER_ON_USE;
+    int32 SpellCharges = 0;
+};
 struct ItemTemplate
 {
     uint32 Class = ITEM_CLASS_CONSUMABLE, SubClass = ITEM_SUBCLASS_POTION;
@@ -111,8 +134,21 @@ struct Item
 {
     ItemTemplate proto;
     uint32 enchantment = 0;
+    ObjectGuid guid{11}, owner{1};
+    uint8 bag = 255, slot = 23;
+    uint32 count = 1;
+    int32 charges = 0;
+    bool inTrade = false;
     ItemTemplate const* GetTemplate() const { return &proto; }
-    uint32 GetEnchantmentId(EnchantmentSlot slot) const { return !slot ? enchantment : 0; }
+    uint32 GetEnchantmentId(EnchantmentSlot enchantSlot) const { return !enchantSlot ? enchantment : 0; }
+    ObjectGuid GetGUID() const { return guid; }
+    ObjectGuid GetOwnerGUID() const { return owner; }
+    uint8 GetBagSlot() const { return bag; }
+    uint8 GetSlot() const { return slot; }
+    uint32 GetEntry() const { return proto.ItemId; }
+    uint32 GetCount() const { return count; }
+    int32 GetSpellCharges(uint8) const { return charges; }
+    bool IsInTrade() const { return inTrade; }
 };
 FakeSpellMgr spellMgr;
 FakeObjectMgr objectMgr;
@@ -198,6 +234,53 @@ int main()
     spellMgr.spells[7183].Effects[0].Effect = SPELL_EFFECT_CREATE_ITEM;
     spellMgr.spells[7183].Effects[0].ItemType = 5997;
     check(supported(armor));
+
+    // Exact ordinary 6948/8690 local records. Its second stock SCRIPT_EFFECT
+    // has zero dice; only the first effect targets the actual home bind.
+    Item hearth = Make(6948, 8690, ITEM_SUBCLASS_JUNK);
+    hearth.proto.Class = ITEM_CLASS_MISC;
+    auto& homeSpell = spellMgr.spells[8690];
+    FakeCastTime hearthTime;
+    homeSpell.CastTimeEntry = &hearthTime;
+    homeSpell.Effects[0].Effect = SPELL_EFFECT_TELEPORT_UNITS;
+    homeSpell.Effects[0].TargetB.value = TARGET_DEST_HOME;
+    homeSpell.Effects[0].BasePoints = -1;
+    homeSpell.Effects[1].Effect = SPELL_EFFECT_SCRIPT_EFFECT;
+    homeSpell.Effects[1].DieSides = 0;
+    check(supported(hearth) && SelfConsumableUse(&hearth).homeBind);
+    auto regularHomeSpell = homeSpell;
+    for (uint32 entry : {uint32(6947), uint32(6949), uint32(90000)})
+    {
+        Item wrongItem = hearth;
+        wrongItem.proto.ItemId = entry;
+        unsupported(wrongItem);
+    }
+    for (auto member : {&ItemTemplate::Class, &ItemTemplate::SubClass, &ItemTemplate::InventoryType,
+        &ItemTemplate::ScriptId})
+    {
+        Item wrongItem = hearth;
+        wrongItem.proto.*member = 1;
+        unsupported(wrongItem);
+    }
+    homeSpell.Effects[0].TargetB.value = 17; // A DB-defined arbitrary destination is not a home bind.
+    unsupported(hearth);
+    homeSpell = regularHomeSpell;
+    homeSpell.Effects[1].Effect = SPELL_EFFECT_APPLY_AURA;
+    unsupported(hearth);
+    homeSpell = regularHomeSpell;
+    homeSpell.Effects[1].TriggerSpell = 439;
+    unsupported(hearth);
+    homeSpell = regularHomeSpell;
+    homeSpell.Effects[2].Effect = SPELL_EFFECT_HEAL;
+    unsupported(hearth);
+    homeSpell = regularHomeSpell;
+    hearthTime.CastTime = 0;
+    unsupported(hearth);
+    hearthTime.CastTime = 10000;
+    homeSpell.CastTimeEntry = nullptr;
+    unsupported(hearth);
+    homeSpell = regularHomeSpell;
+    check(supported(hearth));
 
     Item base = Make(90000, 90001);
     auto baseSpell = spellMgr.spells[90001];

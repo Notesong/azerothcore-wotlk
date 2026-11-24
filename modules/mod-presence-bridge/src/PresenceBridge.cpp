@@ -552,6 +552,7 @@ struct ConsumableUse
     bool health = false;
     bool power = false;
     bool aura = false;
+    bool homeBind = false;
     std::vector<std::string> utilityEffects;
     std::string unsupported = "unsupported_item_family";
 };
@@ -615,16 +616,40 @@ bool ReviewedConsumableRecipe(uint32 spellId, uint32 itemId)
     return createEffects == 1;
 }
 
+bool ReviewedHearthstoneSpell(SpellInfo const* spell)
+{
+    if (!spell || spell->Id != 8690 || !spell->CastTimeEntry || spell->CastTimeEntry->CastTime != 10000
+        || spell->SpellFamilyName != SPELLFAMILY_GENERIC || spell->SpellFamilyFlags[0]
+        || spell->SpellFamilyFlags[1] || spell->SpellFamilyFlags[2] || spell->Effects[EFFECT_2].IsEffect())
+        return false;
+    for (auto const& effect : spell->GetEffects())
+        if (effect.IsEffect() && (effect.TriggerSpell || effect.ChainTarget || effect.Mechanic
+            || effect.IsTargetingArea() || effect.IsAreaAuraEffect() || effect.HasRadius()
+            || effect.ApplyAuraName || effect.Amplitude || effect.MiscValue || effect.MiscValueB))
+            return false;
+    auto const& teleport = spell->Effects[EFFECT_0];
+    auto const& script = spell->Effects[EFFECT_1];
+    // The ordinary Hearthstone has one home destination plus its exact stock
+    // secondary script effect. This does not permit arbitrary item teleports.
+    return teleport.IsEffect(SPELL_EFFECT_TELEPORT_UNITS) && teleport.TargetA.GetTarget() == TARGET_UNIT_CASTER
+        && teleport.TargetB.GetTarget() == TARGET_DEST_HOME && teleport.BasePoints == -1
+        && teleport.DieSides == 1 && script.IsEffect(SPELL_EFFECT_SCRIPT_EFFECT)
+        && script.TargetA.GetTarget() == TARGET_UNIT_CASTER && !script.TargetB.GetTarget()
+        && script.BasePoints == 0 && script.DieSides == 0;
+}
+
 ConsumableUse SelfConsumableUse(Item const* item)
 {
     ConsumableUse result;
     if (!item)
         return result;
     ItemTemplate const* info = item->GetTemplate();
-    if (info->Class != ITEM_CLASS_CONSUMABLE
+    bool hearthstone = info->ItemId == 6948 && info->Class == ITEM_CLASS_MISC
+        && info->SubClass == ITEM_SUBCLASS_JUNK && info->InventoryType == INVTYPE_NON_EQUIP;
+    if (!hearthstone && (info->Class != ITEM_CLASS_CONSUMABLE
         || (info->SubClass != ITEM_SUBCLASS_POTION && info->SubClass != ITEM_SUBCLASS_FOOD
             && info->SubClass != ITEM_SUBCLASS_ELIXIR && info->SubClass != ITEM_SUBCLASS_FLASK)
-        || info->InventoryType != INVTYPE_NON_EQUIP)
+        || info->InventoryType != INVTYPE_NON_EQUIP))
         return result;
     result.unsupported = "scripted_item_not_supported";
     if (info->ScriptId)
@@ -671,6 +696,16 @@ ConsumableUse SelfConsumableUse(Item const* item)
         int32(spellId + SPELL_LINK_AURA), -int32(spellId + SPELL_LINK_AURA)})
         if (sSpellMgr->GetSpellLinked(link))
             return result;
+    if (hearthstone)
+    {
+        if (ReviewedHearthstoneSpell(spell))
+        {
+            result.spell = spell;
+            result.homeBind = true;
+            result.unsupported.clear();
+        }
+        return result;
+    }
     for (auto const& effect : spell->GetEffects())
     {
         if (!effect.IsEffect())
@@ -751,6 +786,10 @@ Json::object ItemUseState(Player* player, Item* item)
             reasons.emplace_back("not_usable_in_combat");
         if (player->isMoving() && item->GetTemplate()->SubClass == ITEM_SUBCLASS_FOOD)
             reasons.emplace_back("must_stop_to_eat_or_drink");
+        if (use.homeBind && player->isMoving())
+            reasons.emplace_back("must_stop_to_use_hearthstone");
+        if (use.homeBind && !HomeBindSnapshot(player).at("available").as_bool())
+            reasons.emplace_back("home_bind_unavailable");
         if (use.aura && player->HasAura(use.spell->Id))
             reasons.emplace_back(use.utilityEffects.empty()
                 ? "restoration_aura_already_present" : "self_aura_already_present");
@@ -764,7 +803,8 @@ Json::object ItemUseState(Player* player, Item* item)
     bool ready = use.spell && reasons.empty();
     Json::object result{{"supported", use.spell != nullptr}, {"ready", ready},
         {"reasons", std::move(reasons)}, {"target_mode", "self"},
-        {"scope", use.utilityEffects.empty() ? "self_restoration_v1" : "self_consumable_v2"},
+        {"scope", use.homeBind ? "self_home_bind_v1"
+            : use.utilityEffects.empty() ? "self_restoration_v1" : "self_consumable_v2"},
         {"utility_effects", std::move(utilityEffects)},
         {"readiness", "partial_native_checks"}, {"exact_castability", nullptr},
         {"spell_id", use.spell ? use.spell->Id : 0},
@@ -772,6 +812,11 @@ Json::object ItemUseState(Player* player, Item* item)
         {"restores_health", use.spell && use.health}, {"restores_power", use.spell && use.power},
         {"cooldown_ms", use.spell ? player->GetSpellCooldownDelay(use.spell->Id) : 0},
         {"next_action", nullptr}};
+    if (use.homeBind)
+    {
+        result["teleports_to_home_bind"] = true;
+        result["home_bind_destination"] = HomeBindSnapshot(player);
+    }
     if (use.spell)
     {
         result["charges"] = item->GetSpellCharges(use.slot);
@@ -1205,6 +1250,7 @@ struct Actor
     uint8 lootCastCount = 0;
     uint8 nextLootCastCount = 0;
     uint8 nextItemUseCastCount = 0;
+    uint64 teleportAckSerial = 0;
     Json::object journalBasic;
     bool journalDetailsReady = false;
     std::chrono::steady_clock::time_point journalNextDetails;
@@ -1258,6 +1304,9 @@ struct PendingItemUse
     uint8 count = 0;
     uint8 slot = 0;
     bool aura = false;
+    bool homeBind = false;
+    Json::object homeBindDestination;
+    uint64 teleportAckSerial = 0;
     bool go = false;
     bool rejected = false;
     bool unknown = false;
@@ -1651,7 +1700,8 @@ public:
                         "caster_guid", "choice"}}, {"choices", Json::array{"accept", "decline"}},
                         {"scope", "actual_current_native_request"}, {"acceptance_is_recovery", false}}},
                     {"item_use", Json::object{{"scope", "self_consumable_v2"},
-                        {"supported_scopes", Json::array{"self_restoration_v1", "self_consumable_v2"}},
+                        {"supported_scopes", Json::array{"self_restoration_v1", "self_consumable_v2",
+                            "self_home_bind_v1"}},
                         {"required", Json::array{"type", "item_guid"}}, {"additional_fields", false},
                         {"async_receipt", true}, {"target_mode", "self"}}},
                     {"item_destroy", Json::object{{"required", Json::array{"type", "item_guid", "count"}},
@@ -2623,6 +2673,7 @@ public:
                 player = actor->session->GetPlayer();
                 if (!player)
                     continue;
+                ++actor->teleportAckSerial;
             }
             if (player->IsBeingTeleportedNear())
             {
@@ -2634,6 +2685,7 @@ public:
                 player = actor->session->GetPlayer();
                 if (!player)
                     continue;
+                ++actor->teleportAckSerial;
             }
             if (actor->phase == "ready")
             {
@@ -8127,11 +8179,19 @@ private:
 
     Json::object ItemUseIdentity(PendingItemUse const& pending)
     {
-        return {{"request_id", pending.request}, {"action_type", "use_item"},
+        Json::object result{{"request_id", pending.request}, {"action_type", "use_item"},
             {"item_guid", std::to_string(pending.item.GetRawValue())}, {"item_id", pending.entry},
             {"spell_id", pending.spell}, {"cast_count", pending.count},
             {"attempted_action", Json::object{{"type", "use_item"},
                 {"item_guid", std::to_string(pending.item.GetRawValue())}}}};
+        if (pending.homeBind)
+        {
+            result["scope"] = "self_home_bind_v1";
+            result["teleports_to_home_bind"] = true;
+            result["home_bind_destination"] = pending.homeBindDestination;
+            result["arrived_at_home_bind"] = nullptr;
+        }
+        return result;
     }
 
     Json::object ItemUseSnapshot(Player* player)
@@ -8144,6 +8204,11 @@ private:
             pending["status"] = found->second.unknown ? "unknown" : "accepted";
             pending["pending"] = true;
             pending["fenced"] = true;
+            if (found->second.homeBind)
+            {
+                pending["cast_emitted"] = found->second.go;
+                pending["phase"] = found->second.go ? "awaiting_home_bind_arrival" : "casting";
+            }
             result["pending"] = std::move(pending);
         }
         if (auto found = _itemUseReceipts.find(player->GetSession()); found != _itemUseReceipts.end())
@@ -8151,17 +8216,25 @@ private:
         return result;
     }
 
-    Json::object ItemUseSample(Player* player, ObjectGuid source, uint32 entry, uint32 spell, uint8 slot)
+    Json::object ItemUseSample(Player* player, ObjectGuid source, uint32 entry, uint32 spell, uint8 slot,
+        bool homeBind = false)
     {
         Item* item = player->GetItemByGuid(source);
         bool carried = CarriedItem(player, item);
-        return {{"source_present", carried}, {"source_count", carried ? item->GetCount() : 0},
+        Json::object result{{"source_present", carried}, {"source_count", carried ? item->GetCount() : 0},
             {"entry_count", player->GetItemCount(entry, false)},
             {"charges", carried ? Json::value(item->GetSpellCharges(slot)) : Json::value(nullptr)},
             {"cooldown_ms", player->GetSpellCooldownDelay(spell)},
             {"health", player->GetHealth()}, {"max_health", player->GetMaxHealth()},
             {"mana", player->GetPower(POWER_MANA)}, {"max_mana", player->GetMaxPower(POWER_MANA)},
             {"self_aura_present", player->GetAura(spell, player->GetGUID(), source) != nullptr}};
+        if (homeBind)
+        {
+            result["map_id"] = player->GetMapId();
+            result["position"] = PositionOf(player);
+            result["is_being_teleported"] = player->IsBeingTeleported();
+        }
+        return result;
     }
 
     void CaptureItemUsePacket(WorldSession* session, WorldPacket const& packet)
@@ -8239,11 +8312,24 @@ private:
             return;
         bool expired = std::chrono::steady_clock::now() - pending->started > std::chrono::seconds(30);
         ItemUseProgress progress = ItemUseReceiptProgress(pending->go, pending->rejected, expired);
+        bool arrived = false;
+        if (pending->homeBind)
+        {
+            auto const& home = pending->homeBindDestination;
+            arrived = pending->go && actor.teleportAckSerial > pending->teleportAckSerial
+                && !player->IsBeingTeleported() && player->GetMapId() == Unsigned(home, "map_id")
+                && player->GetExactDist(float(Number(home, "x")), float(Number(home, "y")),
+                    float(Number(home, "z"))) <= 1.0f;
+            progress = arrived ? ItemUseProgress::Emitted
+                : pending->rejected && !pending->go ? ItemUseProgress::Rejected
+                : expired ? ItemUseProgress::Unknown : ItemUseProgress::Waiting;
+        }
         if (progress == ItemUseProgress::Waiting || (progress == ItemUseProgress::Unknown && pending->unknown))
             return;
         bool uncertain = progress == ItemUseProgress::Unknown;
         Json::object receipt = ItemUseIdentity(*pending);
-        Json::object after = ItemUseSample(player, pending->item, pending->entry, pending->spell, pending->slot);
+        Json::object after = ItemUseSample(player, pending->item, pending->entry, pending->spell, pending->slot,
+            pending->homeBind);
         receipt["status"] = uncertain ? "unknown" : pending->go ? "completed" : "failed";
         receipt["pending"] = uncertain;
         receipt["fenced"] = uncertain;
@@ -8275,13 +8361,25 @@ private:
         bool inventoryUnchanged = delta("source_count") == 0 && delta("entry_count") == 0 && !chargesReduced;
         receipt["consumed"] = pending->go && (countReduced || chargesReduced) ? Json::value(true)
             : !uncertain && inventoryUnchanged ? Json::value(false) : Json::value(nullptr);
-        receipt["applied"] = auraNew ? Json::value(true) : Json::value(nullptr);
+        receipt["applied"] = pending->homeBind
+            ? arrived ? Json::value(true) : !uncertain ? Json::value(false) : Json::value(nullptr)
+            : auraNew ? Json::value(true) : Json::value(nullptr);
+        if (pending->homeBind)
+        {
+            receipt["arrived_at_home_bind"] = arrived ? Json::value(true)
+                : !uncertain ? Json::value(false) : Json::value(nullptr);
+            receipt["teleport_ack_observed"] = actor.teleportAckSerial > pending->teleportAckSerial;
+            receipt["phase"] = arrived ? "arrived" : uncertain ? "arrival_unconfirmed" : "cast_rejected";
+        }
         receipt["restoration_aura_observed"] = auraNew;
         receipt["self_consumable_aura_observed"] = auraNew;
         receipt["changes"] = std::move(changes);
         receipt["effect_attribution"] = "measured_self_state_changes_may_include_other_sources";
-        receipt["reason"] = uncertain ? "missing_correlated_cast_receipt_do_not_retry"
-            : pending->go ? "normal_item_spell_emitted" : "normal_item_use_rejected";
+        receipt["reason"] = pending->homeBind
+            ? arrived ? "normal_hearthstone_arrival_verified"
+                : uncertain ? "home_bind_arrival_unconfirmed_do_not_retry" : "normal_item_use_rejected"
+            : uncertain ? "missing_correlated_cast_receipt_do_not_retry"
+                : pending->go ? "normal_item_spell_emitted" : "normal_item_use_rejected";
         receipt["timestamp"] = Timestamp();
         {
             std::lock_guard<std::mutex> lock(_eventMutex);
@@ -8299,6 +8397,10 @@ private:
         // An accepted call with a missing diagnostic is still pending. It is
         // never an ordinary rejected-action envelope that permits a retry.
         Finish(pending->request, pending->go || uncertain, std::move(result));
+        if (pending->homeBind && arrived)
+            JournalAppend(player, "arrival", {{"request_id", pending->request}, {"action_type", "use_item"},
+                {"travel", "hearthstone"}, {"arrived_at_home_bind", true},
+                {"home_bind_destination", pending->homeBindDestination}});
     }
 
     Json::object UseItemAction(Json::object const& request, Json::object const& action, Actor& actor, Player* player)
@@ -8343,10 +8445,16 @@ private:
         pending.spell = use.spell->Id;
         pending.slot = use.slot;
         pending.aura = use.aura;
+        pending.homeBind = use.homeBind;
+        if (use.homeBind)
+        {
+            pending.homeBindDestination = state.at("home_bind_destination").as_object();
+            pending.teleportAckSerial = actor.teleportAckSerial;
+        }
         if (!++actor.nextItemUseCastCount)
             ++actor.nextItemUseCastCount;
         pending.count = actor.nextItemUseCastCount;
-        pending.before = ItemUseSample(player, guid, pending.entry, pending.spell, pending.slot);
+        pending.before = ItemUseSample(player, guid, pending.entry, pending.spell, pending.slot, use.homeBind);
         pending.started = std::chrono::steady_clock::now();
         // Save scalar identity and the receipt first. The ordinary handler can
         // consume/destroy the item and emit its spell packets synchronously.
@@ -8355,6 +8463,16 @@ private:
         {
             std::lock_guard<std::mutex> lock(_eventMutex);
             _itemUses[actor.session.get()] = pending;
+        }
+        if (use.homeBind)
+        {
+            // A stationary follow generator can resume as soon as its leader
+            // moves. The chosen hearth supersedes that old movement intention.
+            if (!actor.motionId.empty())
+                Finish(actor.motionId, false, {{"status", "failed"}, {"reason", "superseded_by_hearthstone"}});
+            actor.motionId.clear();
+            player->GetMotionMaster()->Clear();
+            player->StopMoving();
         }
         WorldPacket packet(CMSG_USE_ITEM, 40);
         packet << bag << slot << pending.count << pending.spell << guid << uint32(0) << uint8(0);

@@ -1,0 +1,373 @@
+#define BOOST_JSON_NO_LIB
+#define BOOST_CONTAINER_NO_LIB
+#include <boost/json/src.hpp>
+#include <chrono>
+#include <cmath>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
+@@CLASSIFIER_FIXTURE@@
+
+namespace Json = boost::json;
+using uint64 = std::uint64_t;
+using int64 = std::int64_t;
+constexpr uint8 INVENTORY_SLOT_BAG_0 = 255, INVENTORY_SLOT_BAG_START = 19;
+constexpr uint8 INVENTORY_SLOT_BAG_END = 23, INVENTORY_SLOT_ITEM_END = 39;
+constexpr uint32 EQUIP_ERR_OK = 0;
+constexpr uint32 CMSG_USE_ITEM = 0xAB;
+struct WorldPacket
+{
+    WorldPacket(uint32, uint32) {}
+    template<typename T> WorldPacket& operator<<(T const&) { return *this; }
+};
+struct Session
+{
+    unsigned useCalls = 0;
+    std::function<void()> onUse;
+    void HandleUseItemOpcode(WorldPacket&)
+    {
+        ++useCalls;
+        if (onUse)
+            onUse();
+    }
+};
+struct FakeMotionMaster
+{
+    unsigned clears = 0;
+    bool following = true;
+    void Clear() { ++clears; following = false; }
+};
+struct FakeBag { uint32 GetBagSize() const { return 16; } };
+struct FakeCooldown
+{
+    uint32 value = 0;
+    uint32 GetGlobalCooldown(SpellInfo const*) const { return value; }
+};
+struct Player
+{
+    Player* m_mover = this;
+    Session* session = nullptr;
+    Item item;
+    bool present = true, alive = true, trade = false, teleport = false, spellBusy = false;
+    bool eligible = true, spellReady = true, combat = false, moving = false, aura = false;
+    std::vector<int> SpellQueue;
+    FakeCooldown gcd;
+    FakeMotionMaster motion;
+    unsigned stopCalls = 0;
+    uint32 cooldown = 0, map = 530;
+    float x = 10, y = 20, z = 5;
+    uint32 health = 100, mana = 100;
+    bool homeAvailable = true;
+    uint32 bindMap = 530;
+    float bindX = 100, bindY = 200, bindZ = 10;
+    ObjectGuid GetGUID() const { return ObjectGuid(1); }
+    Session* GetSession() const { return session; }
+    FakeBag const* GetBagByPos(uint8) const { return nullptr; }
+    bool IsAlive() const { return alive; }
+    bool IsBeingTeleported() const { return teleport; }
+    uint32 CanUseItem(Item const*) const { return eligible ? EQUIP_ERR_OK : 1; }
+    void* GetTradeData() const { return trade ? reinterpret_cast<void*>(1) : nullptr; }
+    bool IsNonMeleeSpellCast(bool) const { return spellBusy; }
+    uint32 GetSpellCooldownDelay(uint32) const { return cooldown; }
+    FakeCooldown const& GetGlobalCooldownMgr() const { return gcd; }
+    bool CanExecutePendingSpellCastRequest(SpellInfo const*) const { return spellReady; }
+    bool IsInCombat() const { return combat; }
+    bool isMoving() const { return moving; }
+    bool HasAura(uint32) const { return aura; }
+    uint32 GetMaxHealth() const { return 100; }
+    uint32 GetHealth() const { return health; }
+    uint32 GetMaxPower(uint32) const { return 100; }
+    uint32 GetPower(uint32) const { return mana; }
+    Item* GetItemByGuid(ObjectGuid identity) { return present && item.guid == identity ? &item : nullptr; }
+    uint32 GetItemCount(uint32 entry, bool) const { return present && item.GetEntry() == entry ? item.count : 0; }
+    void* GetAura(uint32, ObjectGuid, ObjectGuid) const { return aura ? reinterpret_cast<void*>(1) : nullptr; }
+    uint32 GetMapId() const { return map; }
+    float GetExactDist(float otherX, float otherY, float otherZ) const
+    {
+        return std::sqrt((x-otherX)*(x-otherX) + (y-otherY)*(y-otherY) + (z-otherZ)*(z-otherZ));
+    }
+    FakeMotionMaster* GetMotionMaster() { return &motion; }
+    void StopMoving() { ++stopCalls; moving = false; }
+};
+struct SpellCastTargets
+{
+    void SetUnitTarget(Player*) {}
+    void Write(WorldPacket&) const {}
+};
+Json::object HomeBindSnapshot(Player const* player)
+{
+    return {{"source", "player_homebind"}, {"available", player->homeAvailable}, {"map_id", player->bindMap},
+        {"area_id", 3488}, {"x", player->bindX}, {"y", player->bindY}, {"z", player->bindZ}};
+}
+Json::object PositionOf(Player const* player) { return {{"x", player->x}, {"y", player->y}, {"z", player->z}}; }
+std::string Timestamp() { return "2026-11-24T00:00:00Z"; }
+@@PRODUCTION_HELPERS@@
+@@PRODUCTION_CLASSIFIER@@
+@@PRODUCTION_USE_STATE@@
+@@PRODUCTION_PENDING@@
+struct Actor
+{
+    std::unique_ptr<Session> session = std::make_unique<Session>();
+    uint64 teleportAckSerial = 10;
+    uint8 nextItemUseCastCount = 0;
+    std::string motionId;
+};
+struct Bridge
+{
+    std::mutex _eventMutex;
+    std::map<Session*, PendingItemUse> _itemUses;
+    std::map<Session*, Json::object> _itemUseReceipts;
+    std::vector<Json::object> finished, arrivals;
+    std::vector<bool> finishedOk;
+    void ClearCosmeticEmote(Actor&, Player*) {}
+    void Finish(std::string const&, bool ok, Json::object result)
+    {
+        finishedOk.push_back(ok);
+        finished.push_back(std::move(result));
+    }
+    void JournalAppend(Player*, std::string const& type, Json::object payload)
+    {
+        assert(type == "arrival");
+        arrivals.push_back(std::move(payload));
+    }
+@@PRODUCTION_IDENTITY_AND_SAMPLE@@
+@@PRODUCTION_RECEIPT@@
+@@PRODUCTION_RESPONSE@@
+@@PRODUCTION_USE_ACTION@@
+};
+struct Fixture
+{
+    Player player;
+    Actor actor;
+    Bridge bridge;
+    FakeCastTime castTime;
+    Fixture()
+    {
+        spellMgr.spells.clear();
+        spellMgr.links.clear();
+        objectMgr.scripts.clear();
+        player.session = actor.session.get();
+        player.item.proto.ItemId = 6948;
+        player.item.proto.Class = ITEM_CLASS_MISC;
+        player.item.proto.SubClass = ITEM_SUBCLASS_JUNK;
+        player.item.proto.Spells[0].SpellId = 8690;
+        auto& spell = spellMgr.spells[8690];
+        spell.Id = 8690;
+        spell.CastTimeEntry = &castTime;
+        spell.Effects[0].Effect = SPELL_EFFECT_TELEPORT_UNITS;
+        spell.Effects[0].TargetB.value = TARGET_DEST_HOME;
+        spell.Effects[0].BasePoints = -1;
+        spell.Effects[1].Effect = SPELL_EFFECT_SCRIPT_EFFECT;
+        spell.Effects[1].DieSides = 0;
+    }
+    PendingItemUse& pending()
+    {
+        PendingItemUse p;
+        p.request = "hearth-original-uuid";
+        p.owner = player.GetGUID();
+        p.item = player.item.guid;
+        p.entry = 6948;
+        p.spell = 8690;
+        p.count = 1;
+        p.homeBind = true;
+        p.homeBindDestination = HomeBindSnapshot(&player);
+        p.teleportAckSerial = actor.teleportAckSerial;
+        p.before = bridge.ItemUseSample(&player, p.item, p.entry, p.spell, 0, true);
+        p.started = std::chrono::steady_clock::now();
+        return bridge._itemUses[actor.session.get()] = std::move(p);
+    }
+    void atHome()
+    {
+        player.map = player.bindMap;
+        player.x = player.bindX;
+        player.y = player.bindY;
+        player.z = player.bindZ;
+    }
+};
+int main()
+{
+    unsigned checks = 0;
+    auto check = [&checks](bool condition) { assert(condition); ++checks; };
+    auto hasReason = [](Json::object const& state, char const* reason)
+    {
+        return std::any_of(state.at("reasons").as_array().begin(), state.at("reasons").as_array().end(),
+            [reason](Json::value const& value) { return value.as_string() == reason; });
+    };
+    {
+        Fixture f;
+        auto state = ItemUseState(&f.player, &f.player.item);
+        check(state.at("supported").as_bool() && state.at("ready").as_bool());
+        check(state.at("scope").as_string() == "self_home_bind_v1");
+        check(state.at("base_cast_time_ms").to_number<int32>() == 10000);
+        check(state.at("teleports_to_home_bind").as_bool());
+        check(state.at("home_bind_destination") == HomeBindSnapshot(&f.player));
+        check(state.at("next_action").as_object().size() == 2);
+        check(state.at("next_action").as_object().at("item_guid").as_string() == "11");
+    }
+    for (unsigned mode : {0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u})
+    {
+        Fixture f;
+        char const* reason = "";
+        switch (mode)
+        {
+            case 0: f.player.moving = true; reason = "must_stop_to_use_hearthstone"; break;
+            case 1: f.player.alive = false; reason = "dead"; break;
+            case 2: f.player.trade = true; reason = "trade_active"; break;
+            case 3: f.player.cooldown = 1800000; reason = "item_cooldown"; break;
+            case 4: f.player.gcd.value = 1000; reason = "global_cooldown"; break;
+            case 5: f.player.spellBusy = true; reason = "spell_in_progress"; break;
+            case 6: f.player.spellReady = false; reason = "spell_not_ready"; break;
+            case 7: f.player.homeAvailable = false; reason = "home_bind_unavailable"; break;
+            case 8: f.player.teleport = true; reason = "character_not_ready"; break;
+            case 9: f.player.eligible = false; reason = "item_eligibility_failed"; break;
+        }
+        auto state = ItemUseState(&f.player, &f.player.item);
+        check(!state.at("ready").as_bool() && state.at("next_action").is_null());
+        check(hasReason(state, reason));
+    }
+    {
+        Fixture f;
+        f.player.combat = true;
+        check(ItemUseState(&f.player, &f.player.item).at("ready").as_bool());
+        spellMgr.spells[8690].combatAllowed = false;
+        check(hasReason(ItemUseState(&f.player, &f.player.item), "not_usable_in_combat"));
+    }
+    for (unsigned mode : {0u, 1u, 2u, 3u, 4u, 5u})
+    {
+        Fixture f;
+        auto& p = f.pending();
+        if (mode)
+            p.go = true;
+        if (mode >= 2)
+            f.atHome();
+        if (mode >= 3)
+            ++f.actor.teleportAckSerial;
+        if (mode == 3)
+            f.player.map = 0;
+        if (mode == 4)
+            f.player.z += 2;
+        if (mode == 5)
+            f.player.teleport = true;
+        f.bridge.ProcessItemUse(f.actor, &f.player);
+        check(f.bridge.finished.empty() && f.bridge.arrivals.empty());
+        auto snapshot = f.bridge.ItemUseSnapshot(&f.player).at("pending").as_object();
+        check(snapshot.at("scope").as_string() == "self_home_bind_v1");
+        check(snapshot.at("arrived_at_home_bind").is_null());
+        check(snapshot.at("cast_emitted").as_bool() == p.go);
+    }
+    {
+        Fixture f;
+        f.atHome(); // Already at the bind does not invent a teleport or bypass the cast.
+        auto& p = f.pending();
+        p.go = true;
+        f.bridge.ProcessItemUse(f.actor, &f.player);
+        check(f.bridge.finished.empty());
+        ++f.actor.teleportAckSerial;
+        f.bridge.ProcessItemUse(f.actor, &f.player);
+        check(f.bridge.finished.size() == 1 && f.bridge.finishedOk[0]);
+        auto const& result = f.bridge.finished[0];
+        check(result.at("status").as_string() == "completed");
+        check(result.at("applied").as_bool() && result.at("arrived_at_home_bind").as_bool());
+        check(result.at("teleport_ack_observed").as_bool());
+        check(result.at("item_use_receipt").as_object().at("scope").as_string() == "self_home_bind_v1");
+        check(result.at("home_bind_destination") == HomeBindSnapshot(&f.player));
+        check(f.bridge.arrivals.size() == 1 && f.bridge._itemUses.empty());
+        check(f.bridge.arrivals[0].at("request_id").as_string() == "hearth-original-uuid");
+        f.bridge.ProcessItemUse(f.actor, &f.player);
+        check(f.bridge.arrivals.size() == 1);
+    }
+    {
+        Fixture f;
+        auto& p = f.pending();
+        p.rejected = true;
+        p.failureSource = "cast_interrupted";
+        p.failure = 12;
+        f.bridge.ProcessItemUse(f.actor, &f.player);
+        check(f.bridge.finished.size() == 1 && !f.bridge.finishedOk[0]);
+        auto const& result = f.bridge.finished[0];
+        check(result.at("status").as_string() == "failed");
+        check(!result.at("arrived_at_home_bind").as_bool() && !result.at("applied").as_bool());
+        check(result.at("home_bind_destination") == HomeBindSnapshot(&f.player));
+        check(f.bridge.arrivals.empty() && f.bridge._itemUses.empty());
+    }
+    for (bool go : {false, true})
+    {
+        Fixture f;
+        auto& p = f.pending();
+        p.go = go;
+        p.started -= std::chrono::seconds(31);
+        f.bridge.ProcessItemUse(f.actor, &f.player);
+        check(f.bridge.finished.size() == 1 && f.bridge.finishedOk[0]);
+        auto const& result = f.bridge.finished[0];
+        check(result.at("status").as_string() == "unknown");
+        check(result.at("pending").as_bool() && result.at("fenced").as_bool());
+        check(result.at("arrived_at_home_bind").is_null() && result.at("applied").is_null());
+        check(f.bridge.arrivals.empty() && !f.bridge._itemUses.empty());
+        f.bridge.ProcessItemUse(f.actor, &f.player);
+        check(f.bridge.finished.size() == 1); // Repeated unknown does not emit duplicate receipts/events.
+        if (go)
+        {
+            f.atHome();
+            ++f.actor.teleportAckSerial;
+            f.bridge.ProcessItemUse(f.actor, &f.player);
+            check(f.bridge.finished.size() == 2 && f.bridge.finished[1].at("arrived_at_home_bind").as_bool());
+            check(f.bridge.arrivals.size() == 1 && f.bridge._itemUses.empty());
+        }
+    }
+    {
+        Fixture f;
+        auto& p = f.pending();
+        p.homeBind = false;
+        p.go = true;
+        p.aura = true;
+        f.player.aura = true;
+        f.bridge.ProcessItemUse(f.actor, &f.player);
+        auto const& result = f.bridge.finished[0];
+        check(result.at("status").as_string() == "completed" && result.at("applied").as_bool());
+        check(!result.if_contains("scope") && !result.if_contains("arrived_at_home_bind"));
+        check(f.bridge.arrivals.empty());
+    }
+    {
+        Fixture f;
+        f.actor.motionId = "old-move";
+        bool checkedBeforeHandler = false;
+        f.actor.session->onUse = [&]()
+        {
+            checkedBeforeHandler = true;
+            check(!f.player.motion.following && f.player.motion.clears == 1 && f.player.stopCalls == 1);
+            check(f.actor.motionId.empty());
+            auto const& p = f.bridge._itemUses.at(f.actor.session.get());
+            check(p.homeBind && p.homeBindDestination == HomeBindSnapshot(&f.player));
+            check(p.teleportAckSerial == f.actor.teleportAckSerial);
+        };
+        auto r = f.bridge.UseItemAction({{"id", "use-hearth"}},
+            {{"type", "use_item"}, {"item_guid", "11"}}, f.actor, &f.player);
+        check(checkedBeforeHandler && f.actor.session->useCalls == 1);
+        check(r.at("result").as_object().at("status").as_string() == "accepted");
+        check(r.at("result").as_object().at("scope").as_string() == "self_home_bind_v1");
+        check(r.at("result").as_object().at("applied").is_null());
+        check(f.bridge.finished.size() == 1 && !f.bridge.finishedOk[0]);
+        check(f.bridge.finished[0].at("reason").as_string() == "superseded_by_hearthstone");
+    }
+    {
+        Fixture f;
+        f.player.item.proto.ItemId = 6372;
+        f.player.item.proto.Class = ITEM_CLASS_CONSUMABLE;
+        f.player.item.proto.SubClass = ITEM_SUBCLASS_POTION;
+        f.player.item.proto.Spells[0].SpellId = 7840;
+        auto& spell = spellMgr.spells[7840];
+        spell.Id = 7840;
+        spell.Effects[0].Effect = SPELL_EFFECT_APPLY_AURA;
+        spell.Effects[0].ApplyAuraName = SPELL_AURA_MOD_INCREASE_SWIM_SPEED;
+        spell.Effects[0].BasePoints = 99;
+        f.actor.motionId = "keep-moving";
+        auto r = f.bridge.UseItemAction({{"id", "use-swim"}},
+            {{"type", "use_item"}, {"item_guid", "11"}}, f.actor, &f.player);
+        check(r.at("result").as_object().at("status").as_string() == "accepted");
+        check(f.player.motion.following && !f.player.motion.clears && !f.player.stopCalls);
+        check(f.actor.motionId == "keep-moving" && f.bridge.finished.empty());
+        check(!f.bridge._itemUses.at(f.actor.session.get()).homeBind);
+    }
+    std::cout << checks << " extracted native Hearthstone readiness/receipt checks passed\n";
+}
