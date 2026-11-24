@@ -392,7 +392,8 @@ Also: we should absolutely teach me to equip the damned bag before I become the 
   Keep output/skill changes separate from actual personal-craft quest progress; traded food is not credit.
 - [x] Hold optional local movement during crafting, book opening, recipe learning and active Basic
   Campfire; require fresh model review before resuming a prior local trip.
-- [ ] Playtest cookbook opening, learning and a real recipe craft; verify ingredients, output and skill.
+- [x] Playtest cookbook opening, learning and a real recipe craft: five recipe items stored, stuffing
+  recipe learned, campfire focus observed, one Spice Bread created; flour/spices 5 to 4 and Cooking 2 to 3/75.
 - [ ] After Vesper accepts Spice Bread Stuffing, verify five normal personal casts advance his own
   objective 0/5 through 5/5. Earlier cooking or traded food must not be counted as this quest's progress.
 - [ ] Add explicit banquet-chair boarding and possessed-ability controls so Vesper can independently

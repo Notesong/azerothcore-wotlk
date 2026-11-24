@@ -570,6 +570,11 @@ the ordinary trainer, including its real fee and prerequisites. On November 24, 
 and Spice Bread from Roberta Carter for 1 silver and 10 copper; Basic Campfire and starter recipes were
 learned normally with the profession.
 
+A live check also opened his purchased cookbook, normally learned Spice Bread Stuffing, created
+a Basic Campfire and cooked one Spice Bread. The craft consumed one flour and one spice, created
+one bread, and raised Cooking from 2 to 3/75. His five stuffing quest crafts remain pending until
+he finishes Sharing a Bountiful Feast and actually accepts Spice Bread Stuffing.
+
 The native `cooking` view reports his skill, known recipes, produced items, carried versus required
 ingredients, tools, cooking-fire focus, readiness and actual held-quest objectives. Body and Social
 receive a short grounded recipe view; direct MCP retains the native data and explicit coverage.

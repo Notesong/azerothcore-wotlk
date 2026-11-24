@@ -3,7 +3,7 @@
   "Root": "C:\\Games\\AzerothCore",
   "CoreRepository": "https://github.com/mod-playerbots/azerothcore-wotlk.git",
   "CoreBranch": "feat/vesper-bag-report-2026-11-14",
-  "CoreCommit": "93eb8d7b0703996fd7703b600afa398babdb1378",
+  "CoreCommit": "df902f2df03d2d2f89e4c74971c3421a957906e7",
   "PlayerbotsCommit": "ecc4a537a3b43056e412fae63fb4a4271849b472",
   "AutoBalanceCommit": "1d707cb61a0962ab01e4123681e2d3b66cc558a2",
   "Configuration": "RelWithDebInfo x64",
@@ -579,5 +579,71 @@
     "ColdBackupFilesVerified": 730,
     "ColdBackupBytesVerified": 9938076573,
     "GatewayAndTunnelHealthy": true
+  },
+  "LastNativeCookingUTC": "2026-11-24T22:36:47.603390+00:00",
+  "PresenceCookingCommit": "20809a9630926d6d68dda67c0503e428e6caa2ba",
+  "GatewayCookingCommit": "73f191e68e2c7bc39b7636a99549c030ae993b1e",
+  "NativeCooking": {
+    "Scope": "known_cooking_recipe_v1",
+    "CookingSkillAndKnownRecipeFacts": true,
+    "NormalKnownRecipeCastPerRequest": 1,
+    "NormalReagentToolFireAndInventoryRules": true,
+    "CreatedItemPacketAndObservedProductRequired": true,
+    "SelfCraftQuestCreditUsesNativeObjectiveCounters": true,
+    "HeldOrTradedFoodDoesNotProveSelfCraftCredit": true,
+    "CookbookOpenAndRecipeLearningScopes": [
+      "cooking_cookbook_open_v1",
+      "cooking_recipe_learn_v1"
+    ],
+    "PendingOriginalRequestFences": true,
+    "PreviousFollowClearedForCraftAndSelfCampfire": true,
+    "NormalTrainerLearningVerified": true,
+    "TrainingSpentCopper": 110,
+    "TrainingLessonSpellIDs": [
+      2551,
+      37836
+    ],
+    "TrainingProofSHA256": "f2319c27acaf2fb52ad711861103035f185683a736604c926e4a16546d646926",
+    "SourceSnapshots": {
+      "presence": {
+        "commit": "20809a9630926d6d68dda67c0503e428e6caa2ba",
+        "receipt_sha256": "df730e1d27434b52c357d6c1e531b204ea5496d608e69638982b626d6a308c35",
+        "file_count": 15,
+        "pushed": false
+      },
+      "gateway": {
+        "commit": "73f191e68e2c7bc39b7636a99549c030ae993b1e",
+        "receipt_sha256": "e8f54fbd9662c6516d8aac363a856922ec1e678c223f1a92da2f63053c34cfaa",
+        "file_count": 3,
+        "pushed": false
+      }
+    },
+    "AppSourceManifestSHA256": "a8ebc69f46f963dd8bacc30152d20b51c034102f2db31f1240679f113b108dfe",
+    "OfflineChecksValidated": true,
+    "LiveCookingPlaytestPending": false,
+    "QuestCompletionNotClaimedByInstallation": true,
+    "LiveCookingProofSHA256": "d592523f2f9c0af5ad5a572f0c0ae111b5338aa317336e65fd9826e0be6f2926",
+    "LiveCookingVerified": {
+      "CookbookRecipesStored": 5,
+      "StuffingRecipeLearned": true,
+      "SpiceBreadCreated": 1,
+      "CraftSkillBefore": 2,
+      "CraftSkillAfter": 3,
+      "NormalCreatedItemPacketObserved": true,
+      "NormalReagentsConsumed": true,
+      "StuffingQuestCreditPlaytestPending": true,
+      "StuffingQuestNotYetHeld": true,
+      "OperatorModelCalls": 0,
+      "MCPConnectorRefreshPending": true
+    },
+    "Checks": {
+      "PresencePassed": 714,
+      "KnownPreexistingCatalogCheckExcluded": 1,
+      "NativePassed": 392,
+      "HarnessPassed": 230,
+      "HarnessSubtestsPassed": 36,
+      "GatewayPassed": 36,
+      "DeploymentHelperPassed": 27
+    }
   }
 }
