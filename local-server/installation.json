@@ -3,7 +3,7 @@
   "Root": "C:\\Games\\AzerothCore",
   "CoreRepository": "https://github.com/mod-playerbots/azerothcore-wotlk.git",
   "CoreBranch": "feat/vesper-bag-report-2026-11-14",
-  "CoreCommit": "df902f2df03d2d2f89e4c74971c3421a957906e7",
+  "CoreCommit": "90856b82b9a608f71e3b67b34b97b30568cdecd8",
   "PlayerbotsCommit": "ecc4a537a3b43056e412fae63fb4a4271849b472",
   "AutoBalanceCommit": "1d707cb61a0962ab01e4123681e2d3b66cc558a2",
   "Configuration": "RelWithDebInfo x64",
@@ -644,6 +644,64 @@
       "HarnessSubtestsPassed": 36,
       "GatewayPassed": 36,
       "DeploymentHelperPassed": 27
+    }
+  },
+  "LastNativeFeastUTC": "2026-11-24T23:29:03.890434+00:00",
+  "PresenceFeastCommit": "20809a9630926d6d68dda67c0503e428e6caa2ba",
+  "GatewayFeastCommit": "4cbce543509f7ce217e0fd00a7420fc7ff15d469",
+  "NativeFeast": {
+    "Scope": "pilgrims_feast_v1",
+    "NormalSpellClickBoarding": true,
+    "NormalVehicleSpellCastAndExit": true,
+    "ReviewedChairEntries": [
+      34812,
+      34819,
+      34822,
+      34823,
+      34824
+    ],
+    "VehicleID": 321,
+    "FoodActionSlots": [
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "OneFoodActionPerRequest": true,
+    "ObservedBoardingExitAndFoodProgressRequired": true,
+    "CastEmissionAloneDoesNotProveEating": true,
+    "NativeHelpingSpiritAndQuestObjectiveFacts": true,
+    "PendingOriginalRequestFences": true,
+    "NoFreeSpellAuraOrQuestCreditGrants": true,
+    "PresenceSourcesUnchanged": true,
+    "SourceSnapshots": {
+      "presence": {
+        "commit": "20809a9630926d6d68dda67c0503e428e6caa2ba",
+        "receipt_sha256": "df730e1d27434b52c357d6c1e531b204ea5496d608e69638982b626d6a308c35",
+        "file_count": 15,
+        "pushed": false
+      },
+      "gateway": {
+        "commit": "4cbce543509f7ce217e0fd00a7420fc7ff15d469",
+        "receipt_sha256": "81ca18541419f8a2d123ab6238f3e03d2d8e25257432747653940f56b4448cea",
+        "file_count": 3,
+        "pushed": false
+      }
+    },
+    "AppSourceManifestSHA256": "947b53421c3ec32a1435d06fb9da7f55c60a2e05e95cb13e7a81e12e7d2d0028",
+    "OfflineChecksValidated": true,
+    "LiveFeastPlaytestPending": true,
+    "QuestCompletionNotClaimedByInstallation": true,
+    "ServerCooldownCorrectionPending": true,
+    "InitialMCPVerification": {
+      "Boarded": true,
+      "Food": "turkey",
+      "FoodStackDelta": 1,
+      "Exited": true,
+      "ConnectorRefreshConfirmed": true,
+      "CastCooldownCardObservedMS": 0,
+      "FullCircuitNotClaimed": true
     }
   }
 }
