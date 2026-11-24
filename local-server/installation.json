@@ -380,5 +380,32 @@
     "BoundAreaIDAtVerification": 3488
   },
   "LastVesperInnBindUpdateUTC": "2026-11-15T04:38:37.036548+00:00",
-  "PresenceInnBindRecoveryCommit": "fc9636089a03d4a217cc571ca12d0639b3ab4718"
+  "PresenceInnBindRecoveryCommit": "fc9636089a03d4a217cc571ca12d0639b3ab4718",
+  "LastVesperMCPAttentionUpdateUTC": "2026-11-24T17:15:46.219088+00:00",
+  "VesperMCPAttention": {
+    "CodeCommit": "0a2456d62dc020c584eb75f52f11b8290a22cbd5",
+    "MCPWorkerLive": true,
+    "RecentPartyAndDirectedMessagesOnActionResults": true,
+    "CurrentTradeStateOnActionResults": true,
+    "FullObservationPreserved": true,
+    "ReadOnlyRetainedTailWithIDsTimestampsAndAge": true,
+    "AutomaticMessageAcknowledgmentOrGameplayOverride": false,
+    "ActionReceiptIdentityAndRetryRulesPreserved": true,
+    "PureTradeAndItemMetricsPreviewImportsFixed": true,
+    "ConnectorRefreshRequired": false,
+    "HarnessTestsPassed": 625,
+    "HarnessSubtestsPassed": 104,
+    "NativeTradeEventKindsVerified": 9,
+    "LiveObservationAndCachedReceiptVerified": true,
+    "LiveModelContextPreviewVerified": true,
+    "NativeTradeWakeBuilt": true,
+    "NativeTradeWakeInstalled": false,
+    "NativeTradeWakePendingCleanRestart": true,
+    "PreparedWorldExeSHA256": "2e096d5943be1c36541ddca4b4b2c8a21235116659e6da5b819f783f248c3965",
+    "PreparedWorldPdbSHA256": "350e5034f2a4620de08b56a60fd820081a556369457dceaac1e5f05a92395ec9",
+    "ActiveMCPVisitPreserved": true,
+    "ServicesRestarted": false,
+    "OperatorGameplayOrModelCalls": 0,
+    "BackupPath": "C:/Games/AzerothCore/mcp-attention-2026-11-24/source-originals"
+  }
 }
