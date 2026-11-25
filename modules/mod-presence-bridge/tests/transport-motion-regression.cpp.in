@@ -1,0 +1,314 @@
+#define BOOST_JSON_NO_LIB
+#define BOOST_CONTAINER_NO_LIB
+#include <boost/json/src.hpp>
+#include <cassert>
+#include <cmath>
+#include <cstdint>
+#include <functional>
+#include <iostream>
+#include <limits>
+#include <map>
+#include <memory>
+#include <set>
+#include <string>
+namespace Json = boost::json;
+using uint32 = std::uint32_t;
+using uint64 = std::uint64_t;
+constexpr uint32 MOVEMENTFLAG_ONTRANSPORT = 1;
+constexpr uint32 UNIT_FLAG_TAXI_FLIGHT = 2;
+namespace VMAP { enum class ModelIgnoreFlags { Nothing }; }
+namespace G3D
+{
+struct Vector3 { float x, y, z; Vector3(float a, float b, float c) : x(a), y(b), z(c) {} };
+struct Ray { Vector3 origin, direction; Ray(Vector3 a, Vector3 b) : origin(a), direction(b) {} };
+}
+struct Guid
+{
+    uint64 value = 0;
+    static Guid const Empty;
+    uint64 GetRawValue() const { return value; }
+    explicit operator bool() const { return value != 0; }
+    bool operator==(Guid const&) const = default;
+};
+inline Guid const Guid::Empty{};
+using ObjectGuid = Guid;
+struct Position
+{
+    float x = 0, y = 0, z = 0;
+    float GetPositionX() const { return x; }
+    float GetPositionY() const { return y; }
+    float GetPositionZ() const { return z; }
+};
+struct Model
+{
+    float surface = 0;
+    bool enabled = true, hit = true;
+    bool isEnabled() const { return enabled; }
+    bool intersectRay(G3D::Ray const& ray, float& distance, bool, uint32, VMAP::ModelIgnoreFlags) const
+    {
+        float hitDistance = ray.origin.z - surface;
+        if (!hit || hitDistance < 0 || hitDistance > distance)
+            return false;
+        distance = hitDistance;
+        return true;
+    }
+};
+struct Map;
+struct Player;
+struct Transport : Position
+{
+    Guid guid{7};
+    Map* map = nullptr;
+    Model* m_model = nullptr;
+    bool world = true, phase = true;
+    int adds = 0, removes = 0;
+    std::set<Player*> passengers;
+    std::function<void()> onAdd, onRemove;
+    bool IsInWorld() const { return world; }
+    bool IsInMap(Player const* player) const;
+    bool InSamePhase(Player const*) const { return phase; }
+    Guid GetGUID() const { return guid; }
+    float GetExactDistSq(float a, float b, float c) const
+    { return (x-a)*(x-a)+(y-b)*(y-b)+(z-c)*(z-c); }
+    std::set<Player*> const& GetPassengers() const { return passengers; }
+    void AddPassenger(Player* player, bool withAll);
+    void RemovePassenger(Player* player, bool withAll);
+};
+struct Map { std::set<Transport*> transports; auto const& GetAllTransports() const { return transports; } };
+struct MotionMaster
+{
+    int clears = 0;
+    std::function<void()> onClear;
+    void Clear() { ++clears; if (onClear) onClear(); }
+};
+struct Session
+{
+    Player* player = nullptr;
+    bool headless = true;
+    Player* GetPlayer() const { return player; }
+    bool IsHeadless() const { return headless; }
+};
+struct Player : Position
+{
+    Player* m_mover = this;
+    Map* map = nullptr;
+    Session* session = nullptr;
+    Transport* transport = nullptr;
+    struct Info { struct Attachment { Guid guid; Position pos; } transport; } m_movementInfo;
+    MotionMaster motion;
+    bool world = true, removing = false, teleporting = false, vehicle = false, taxi = false;
+    bool onTransport = false, taxiFlag = false, oldSpline = true;
+    float hover = 0;
+    uint32 phaseMask = 1;
+    int disable = 0, stops = 0;
+    float GetPositionX() const { return x; }
+    float GetPositionY() const { return y; }
+    float GetPositionZ() const { return z; }
+    float GetHoverHeight() const { return hover; }
+    uint32 GetPhaseMask() const { return phaseMask; }
+    bool IsInWorld() const { return world; }
+    bool IsDuringRemoveFromWorld() const { return removing; }
+    bool IsBeingTeleported() const { return teleporting; }
+    bool GetVehicle() const { return vehicle; }
+    bool IsInFlight() const { return taxi; }
+    bool HasUnitFlag(uint32) const { return taxiFlag; }
+    bool HasUnitMovementFlag(uint32) const { return onTransport; }
+    Map* GetMap() const { return map; }
+    Transport* GetTransport() const { return transport; }
+    MotionMaster* GetMotionMaster() { return &motion; }
+    void DisableSpline() { ++disable; oldSpline = false; }
+    void StopMovingOnCurrentPos() { assert(!oldSpline); ++stops; }
+};
+bool Transport::IsInMap(Player const* player) const { return map == player->map; }
+void Transport::AddPassenger(Player* player, bool withAll)
+{
+    assert(withAll && !player->transport); // Detect the real nested-lock hazard.
+    ++adds; passengers.insert(player); player->transport = this; player->onTransport = true;
+    player->m_movementInfo.transport.guid = guid;
+    player->m_movementInfo.transport.pos = {player->x-x, player->y-y, player->z-z};
+    if (onAdd) onAdd();
+}
+void Transport::RemovePassenger(Player* player, bool withAll)
+{
+    assert(withAll); ++removes;
+    if (passengers.erase(player))
+    {
+        player->transport = nullptr; player->onTransport = false;
+        player->m_movementInfo.transport.guid = {};
+    }
+    if (onRemove) onRemove();
+}
+struct Actor { std::unique_ptr<Session> session = std::make_unique<Session>(); std::string phase = "ready", motionId; };
+@@CONTACT@@
+struct Bridge
+{
+    std::map<std::string, std::shared_ptr<Actor>> _actors;
+    std::map<std::string, Json::object> receipts;
+    void Finish(std::string const& id, bool ok, Json::object receipt)
+    { assert(!ok); receipts[id] = std::move(receipt); }
+@@RECONCILE@@
+};
+struct Fixture
+{
+    Map map;
+    Model model;
+    Transport boat;
+    Player player;
+    Bridge bridge;
+    std::shared_ptr<Actor> actor = std::make_shared<Actor>();
+    Fixture()
+    {
+        boat.map = &map; boat.m_model = &model; map.transports.insert(&boat);
+        player.map = &map; player.session = actor->session.get(); actor->session->player = &player;
+        bridge._actors["Vesper"] = actor;
+    }
+    bool reconcile() { return bridge.ReconcileOwnedTransport("Vesper", *actor, &player); }
+    void board() { boat.AddPassenger(&player, true); player.oldSpline = true; }
+};
+int main()
+{
+    int checks = 0;
+    auto check = [&](bool value) { assert(value); ++checks; };
+    {
+        Fixture f; f.player.x = 4; f.player.y = 3;
+        check(f.reconcile()); check(f.player.transport == &f.boat); check(f.boat.adds == 1);
+        check(f.player.x == 4 && f.player.y == 3 && f.player.z == 0);
+        check(f.player.disable == 1 && f.player.stops == 1 && f.player.motion.clears == 0);
+        check(f.player.m_movementInfo.transport.pos.x == 4);
+        check(f.reconcile()); check(f.boat.adds == 1 && f.player.stops == 1);
+    }
+    for (float height : {-1.0f, 1.0f, 10.0f, 30.0f, 124.87f})
+    {
+        Fixture f; f.player.z = height;
+        check(f.reconcile()); check(f.player.transport == nullptr);
+        check(f.player.z == height && f.player.disable == 0 && f.player.stops == 0);
+    }
+    for (float height : {-0.5f, 0.0f, 0.5f})
+    {
+        Fixture f; f.player.z = height;
+        check(f.reconcile() && f.player.transport == &f.boat); check(f.player.z == height);
+    }
+    for (int unknown = 0; unknown < 5; ++unknown)
+    {
+        Fixture f; Map otherMap;
+        if (unknown == 0) f.boat.map = &otherMap;
+        if (unknown == 1) f.boat.phase = false;
+        if (unknown == 2) f.boat.m_model = nullptr;
+        if (unknown == 3) f.player.x = 76;
+        if (unknown == 4) f.player.z = std::numeric_limits<float>::infinity();
+        check(f.reconcile()); check(f.boat.adds == 0 && f.player.disable == 0);
+    }
+    {
+        Fixture f; f.player.hover = 1; f.player.z = 1;
+        check(f.reconcile() && f.player.transport == &f.boat); check(f.player.z == 1);
+    }
+    for (int skip = 0; skip < 10; ++skip)
+    {
+        Fixture f;
+        switch (skip)
+        {
+            case 0: f.actor->phase = "loading"; break;
+            case 1: f.actor->session->headless = false; break;
+            case 2: f.player.world = false; break;
+            case 3: f.player.removing = true; break;
+            case 4: f.player.teleporting = true; break;
+            case 5: f.player.m_mover = nullptr; break;
+            case 6: f.player.vehicle = true; break;
+            case 7: f.player.taxi = true; break;
+            case 8: f.player.taxiFlag = true; break;
+            case 9: f.actor->session->player = nullptr; break;
+        }
+        check(f.reconcile()); check(f.boat.adds == 0 && f.player.disable == 0);
+    }
+    {
+        Fixture f; f.board(); f.model.hit = false;
+        check(f.reconcile()); check(f.boat.removes == 1 && f.player.transport == nullptr);
+        check(f.player.stops == 1 && f.player.motion.clears == 0 && f.player.z == 0);
+    }
+    {
+        Fixture f; f.actor->motionId = "original-point-uuid";
+        check(f.reconcile()); check(f.player.motion.clears == 1 && f.actor->motionId.empty());
+        auto const& receipt = f.bridge.receipts.at("original-point-uuid");
+        check(receipt.at("arrived").as_bool() == false);
+        check(receipt.at("reason").as_string() == "transport_frame_changed");
+        check(receipt.at("request_id").as_string() == "original-point-uuid");
+    }
+    {
+        Fixture f; f.player.transport = &f.boat; // Orphan pointer must not deadlock in AddPassenger.
+        check(f.reconcile()); check(f.boat.adds == 0 && f.boat.removes == 0 && f.player.disable == 0);
+    }
+    {
+        Fixture f; f.board(); f.player.onTransport = false;
+        check(f.reconcile()); check(f.boat.removes == 1 && f.boat.adds == 2 && f.player.onTransport);
+    }
+    for (int transient = 0; transient < 4; ++transient)
+    {
+        Fixture f; f.board();
+        if (transient == 0) f.player.teleporting = true;
+        if (transient == 1) f.boat.world = false;
+        if (transient == 2) f.model.enabled = false;
+        if (transient == 3) f.boat.phase = false;
+        check(f.reconcile()); check(f.player.transport == &f.boat && f.boat.removes == 0);
+    }
+    {
+        Fixture f; Model otherModel; Transport other; other.map = &f.map; other.m_model = &otherModel;
+        f.map.transports.insert(&other);
+        check(f.reconcile()); check(f.player.transport == nullptr && f.boat.adds == 0 && other.adds == 0);
+    }
+    {
+        Fixture f; f.boat.onAdd = [&]() { f.actor->session->player = nullptr; };
+        check(!f.reconcile()); check(f.player.stops == 0);
+    }
+    {
+        Fixture f; f.actor->motionId = "original-point-uuid";
+        f.player.motion.onClear = [&]() { f.bridge._actors.erase("Vesper"); };
+        check(!f.reconcile()); check(f.player.stops == 0 && f.boat.adds == 0);
+    }
+    for (int transition = 0; transition < 9; ++transition)
+    {
+        Fixture f; f.board(); f.model.hit = false;
+        Map otherMap; Model nextModel; Transport next;
+        next.guid = {8}; next.map = &f.map; next.m_model = &nextModel; f.map.transports.insert(&next);
+        f.boat.onRemove = [&]()
+        {
+            if (transition == 0) f.player.map = &otherMap;
+            if (transition == 1) f.player.teleporting = true;
+            if (transition == 2) f.player.phaseMask = 2;
+            if (transition == 3) next.phase = false;
+            if (transition == 4) f.map.transports.erase(&next);
+            if (transition == 5) next.map = &otherMap;
+            if (transition == 6) nextModel.hit = false;
+            if (transition == 7) f.player.world = false;
+            if (transition == 8) f.player.z = 2;
+        };
+        check(!f.reconcile()); check(next.adds == 0 && f.player.stops == 0);
+    }
+    for (int transition = 0; transition < 9; ++transition)
+    {
+        Fixture f; Map otherMap;
+        f.boat.onAdd = [&]()
+        {
+            if (transition == 0) f.player.map = &otherMap;
+            if (transition == 1) f.player.teleporting = true;
+            if (transition == 2) f.player.phaseMask = 2;
+            if (transition == 3) f.boat.phase = false;
+            if (transition == 4) f.map.transports.erase(&f.boat);
+            if (transition == 5) f.player.vehicle = true;
+            if (transition == 6) f.player.taxiFlag = true;
+            if (transition == 7) f.player.m_mover = nullptr;
+            if (transition == 8) f.player.x = 2;
+        };
+        check(!f.reconcile()); check(f.player.stops == 0);
+    }
+    {
+        Fixture f; f.board(); f.model.hit = false; f.actor->motionId = "original-point-uuid";
+        f.player.motion.onClear = [&]() { f.map.transports.erase(&f.boat); };
+        check(!f.reconcile()); check(f.boat.removes == 0 && f.player.stops == 0);
+    }
+    {
+        Fixture f; f.board(); f.model.hit = false;
+        f.boat.onRemove = [&]() { f.bridge._actors.erase("Vesper"); };
+        check(!f.reconcile()); check(f.player.stops == 0);
+    }
+    std::cout << checks << " actual extracted passenger reconciliation checks passed\n";
+}

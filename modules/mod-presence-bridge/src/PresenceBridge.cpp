@@ -18,6 +18,7 @@
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
 #include "GameObject.h"
+#include "GameObjectModel.h"
 #include "GameTime.h"
 #include "GossipDef.h"
 #include "Group.h"
@@ -69,6 +70,7 @@
 #include "World.h"
 #include "WorldPacket.h"
 #include "Vehicle.h"
+#include "VMapDefinitions.h"
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
 #include "WaypointMovementGenerator.h"
@@ -2080,6 +2082,41 @@ Json::object FeastChairFacts(Player* player, Creature* chair)
             {"target_guid", std::to_string(chair->GetGUID().GetRawValue())}}) : Json::value(nullptr)}};
 }
 
+bool OwnedTransportContact(Player const* player, Transport const* transport)
+{
+    if (!player || !transport || !transport->IsInWorld() || !transport->IsInMap(player)
+        || !transport->InSamePhase(player) || !transport->m_model || !transport->m_model->isEnabled())
+        return false;
+    float x = player->GetPositionX();
+    float y = player->GetPositionY();
+    float feetZ = player->GetPositionZ() - player->GetHoverHeight();
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(feetZ)
+        || transport->GetExactDistSq(x, y, feetZ) > 75.0f * 75.0f)
+        return false;
+    // Unlike Map::GetTransportForPos's broad downward candidate probe, require
+    // actual model surface contact within half a yard of the actor's feet.
+    G3D::Ray ray(G3D::Vector3(x, y, feetZ + 0.5f), G3D::Vector3(0, 0, -1));
+    float distance = 1.0f;
+    return transport->m_model->intersectRay(ray, distance, false, player->GetPhaseMask(),
+        VMAP::ModelIgnoreFlags::Nothing) && std::isfinite(distance) && distance >= 0.0f && distance <= 1.0f;
+}
+
+Transport* OwnedTransportSupport(Player* player)
+{
+    if (Transport* current = player->GetTransport())
+        if (OwnedTransportContact(player, current))
+            return current;
+    Transport* support = nullptr;
+    for (Transport* transport : player->GetMap()->GetAllTransports())
+        if (OwnedTransportContact(player, transport))
+        {
+            if (support)
+                return nullptr; // Overlapping carriers do not identify an unambiguous new frame.
+            support = transport;
+        }
+    return support;
+}
+
 struct Actor
 {
     std::unique_ptr<WorldSession> session;
@@ -3555,6 +3592,111 @@ public:
         return true;
     }
 
+    bool ReconcileOwnedTransport(std::string const& name, Actor& actor, Player* player)
+    {
+        if (!player || actor.phase != "ready" || actor.session->GetPlayer() != player
+            || !actor.session->IsHeadless() || !player->IsInWorld() || player->IsDuringRemoveFromWorld()
+            || player->IsBeingTeleported() || player->m_mover != player || player->GetVehicle()
+            || player->IsInFlight() || player->HasUnitFlag(UNIT_FLAG_TAXI_FLIGHT))
+            return true;
+        Transport* previous = player->GetTransport();
+        // Missing/transitioning collision data is unknown, not evidence to leave
+        // a native carrier during loading, removal or its normal worldport.
+        if (previous && (!previous->IsInWorld() || !previous->IsInMap(player)
+            || !previous->InSamePhase(player) || !previous->m_model || !previous->m_model->isEnabled()))
+            return true;
+        // AddPassenger(withAll) assumes any existing pointer can be removed.
+        // Do not re-enter the same carrier's lock to repair an orphan pointer.
+        if (previous && !previous->GetPassengers().contains(player))
+            return true;
+        Transport* support = OwnedTransportSupport(player);
+        ObjectGuid previousGuid = previous ? previous->GetGUID() : ObjectGuid::Empty;
+        ObjectGuid supportGuid = support ? support->GetGUID() : ObjectGuid::Empty;
+        bool consistent = !previous || (previous->GetPassengers().contains(player)
+            && player->HasUnitMovementFlag(MOVEMENTFLAG_ONTRANSPORT)
+            && player->m_movementInfo.transport.guid == previous->GetGUID());
+        if (previous == support && consistent)
+            return true;
+        auto stillOwned = [this, &name, &actor, player]()
+        {
+            auto found = _actors.find(name);
+            return found != _actors.end() && found->second.get() == &actor
+                && actor.session->GetPlayer() == player;
+        };
+        Map* originalMap = player->GetMap();
+        uint32 originalPhase = player->GetPhaseMask();
+        Position originalPosition(*player);
+        auto stillReady = [&]()
+        {
+            return stillOwned() && actor.phase == "ready" && actor.session->IsHeadless()
+                && player->IsInWorld() && !player->IsDuringRemoveFromWorld() && !player->IsBeingTeleported()
+                && player->m_mover == player && !player->GetVehicle() && !player->IsInFlight()
+                && !player->HasUnitFlag(UNIT_FLAG_TAXI_FLIGHT) && player->GetMap() == originalMap
+                && player->GetPhaseMask() == originalPhase
+                && player->GetPositionX() == originalPosition.GetPositionX()
+                && player->GetPositionY() == originalPosition.GetPositionY()
+                && player->GetPositionZ() == originalPosition.GetPositionZ();
+        };
+        auto resolveCarrier = [&](ObjectGuid guid, bool requireContact) -> Transport*
+        {
+            // Re-resolve after callbacks. A previously sampled raw pointer may
+            // have left this map or been removed without ending the session.
+            for (Transport* current : player->GetMap()->GetAllTransports())
+                if (current->GetGUID() == guid && current->IsInWorld() && current->IsInMap(player)
+                    && current->InSamePhase(player) && current->m_model && current->m_model->isEnabled()
+                    && (!requireContact || OwnedTransportContact(player, current)))
+                    return current;
+            return nullptr;
+        };
+        // Never evaluate an old world/local spline in a newly changed frame.
+        // Preserve normal Follow/Chase generators; only an owned fixed world
+        // point is retired and reported as interrupted, never as arrival.
+        player->DisableSpline();
+        if (!actor.motionId.empty())
+        {
+            player->GetMotionMaster()->Clear();
+            Finish(actor.motionId, false, {{"status", "failed"}, {"action_type", "move_to"},
+                {"request_id", actor.motionId}, {"reason", "transport_frame_changed"}, {"arrived", false},
+                {"previous_transport_guid", std::to_string(previousGuid.GetRawValue())},
+                {"transport_guid", std::to_string(supportGuid.GetRawValue())}});
+            actor.motionId.clear();
+        }
+        if (!stillReady())
+            return false;
+        // Normal Playerbots/owned-creature passenger bookkeeping, with stricter
+        // physical contact and no relocation or automatic boarding destination.
+        if (previousGuid)
+        {
+            Transport* current = resolveCarrier(previousGuid, false);
+            if (!current || player->GetTransport() != current || !current->GetPassengers().contains(player))
+                return false;
+            current->RemovePassenger(player, true);
+        }
+        if (!stillReady() || player->GetTransport())
+            return false;
+        if (supportGuid)
+        {
+            Transport* current = resolveCarrier(supportGuid, true);
+            if (!current)
+                return false;
+            current->AddPassenger(player, true);
+        }
+        if (!stillReady())
+            return false;
+        if (supportGuid)
+        {
+            Transport* current = resolveCarrier(supportGuid, true);
+            if (!current || player->GetTransport() != current || !current->GetPassengers().contains(player)
+                || !player->HasUnitMovementFlag(MOVEMENTFLAG_ONTRANSPORT)
+                || player->m_movementInfo.transport.guid != supportGuid)
+                return false;
+        }
+        else if (player->GetTransport())
+            return false;
+        player->StopMovingOnCurrentPos();
+        return true;
+    }
+
     void Update()
     {
         // World::Update calls this after MapMgr::Update has joined its workers.
@@ -3622,6 +3764,8 @@ public:
             }
             if (actor->phase == "ready")
             {
+                if (!ReconcileOwnedTransport(name, *actor, player) || !registered())
+                    continue;
                 if (!ProcessQuestAreaTriggers(*actor, player))
                     continue;
                 ProcessResurrectionResponse(*actor, player);
