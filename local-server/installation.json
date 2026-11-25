@@ -3,7 +3,7 @@
   "Root": "C:\\Games\\AzerothCore",
   "CoreRepository": "https://github.com/mod-playerbots/azerothcore-wotlk.git",
   "CoreBranch": "feat/vesper-bag-report-2026-11-14",
-  "CoreCommit": "d417fd815a25c46eaf93ee3a76f41c993c412658",
+  "CoreCommit": "c239fc81061e890b64459ee307a9a4c19612eeff",
   "PlayerbotsCommit": "ecc4a537a3b43056e412fae63fb4a4271849b472",
   "AutoBalanceCommit": "1d707cb61a0962ab01e4123681e2d3b66cc558a2",
   "Configuration": "RelWithDebInfo x64",
@@ -858,6 +858,83 @@
       "ControlReturned": true,
       "FinalCooking": 24,
       "Coverage": "Combat/death/explicit stop/MCP-transfer/uncertainty covered offline; live visit tested normal batches and missing-resource partial stop."
+    }
+  },
+  "LastNativeCookingDifficultyUTC": "2026-11-25T04:13:17.185276+00:00",
+  "PresenceCookingDifficultyCommit": "6fbd85d66806c3ca9595192031472c92cc0ef9fa",
+  "NativeCookingDifficulty": {
+    "Scope": "cooking_skill_difficulty_v1",
+    "Source": "skill_line_ability_dbc",
+    "SkillBasis": "base_skill",
+    "SkillLine": 185,
+    "EffectiveSkillAlsoReported": true,
+    "Thresholds": [
+      "yellow_at",
+      "green_at",
+      "grey_at"
+    ],
+    "GreenThresholdUsesIntegerFloorMidpoint": true,
+    "MissingMalformedConflictingOrOverflowDataIsUnknown": true,
+    "EqualThresholdsUseExplicitCollapsedOrangeGreyBoundary": true,
+    "ColorSeparateFromReadiness": true,
+    "SkillCapReportedSeparately": true,
+    "DBCMinimumNotRecipeBookLearningRequirement": true,
+    "NoRatesOrBatchPolicyChanges": true,
+    "SourceSnapshots": {
+      "presence": {
+        "commit": "6fbd85d66806c3ca9595192031472c92cc0ef9fa",
+        "receipt_sha256": "23df2f5e3895c323f93b2f83359f57d1382bb2b2617ab25f954fbfe33fed037a",
+        "file_count": 4,
+        "pushed": false
+      },
+      "gateway": {
+        "commit": "9bd4b3e2d7dec8027783776b3e49b387c3d5cbef",
+        "receipt_sha256": "b9e556daa7eb330ceb32aebde0fba99288e5fed463a81cb4cac70490aa91f2a5",
+        "file_count": 3,
+        "pushed": false
+      }
+    },
+    "GatewayUnchanged": true,
+    "AppSourceManifestSHA256": "7748abd87264388dd15e635fa6bc80244ec10ca3cd24654c178f3b2d1f1ffaeb",
+    "OfflineChecksValidated": true,
+    "LiveDifficultyObservationPending": false,
+    "SkillUpOrCraftCompletionNotClaimedByInstallation": true,
+    "LiveProof": {
+      "File": "cooking-difficulty-2026-11-24/live-difficulty-observation.json",
+      "SHA256": "3ca9c0b9523995f34e2ba8868c2c974ad87f469f325bfd9a16c5638e796c4527",
+      "NativeCommit": "c239fc81061e890b64459ee307a9a4c19612eeff",
+      "PresenceCommit": "6fbd85d66806c3ca9595192031472c92cc0ef9fa",
+      "SourceSequence": 32,
+      "RecipeSpellIDs": [
+        2538,
+        2540,
+        8604,
+        66036
+      ],
+      "CheckedFields": [
+        "scope",
+        "source",
+        "status",
+        "color",
+        "reason",
+        "skill_id",
+        "skill_basis",
+        "skill_value",
+        "effective_skill_value",
+        "max_skill_value",
+        "at_skill_cap",
+        "yellow_at",
+        "green_at",
+        "grey_at",
+        "dbc_min_skill_line_rank",
+        "matching_records",
+        "thresholds_collapsed",
+        "source_record_ids"
+      ],
+      "SourceRecordIDsRule": "Exact native first8 prefix; derived coverage bookkeeping is excluded",
+      "Coverage": "Fresh native difficulty facts matched current Body and Social preview cards; visibility only.",
+      "SkillUpOrCraftPolicyTested": false,
+      "VerificationModelCalls": 0
     }
   }
 }

@@ -408,7 +408,7 @@ Also: we should absolutely teach me to equip the damned bag before I become the 
   explicit unknowns for missing/conflicting data. Keep learning requirements and readiness separate.
 - [x] Preserve difficulty facts in Body/Social Cooking cards and full MCP projection without forcing
   recipe choices, blocking grey ingredients or stopping a batch just because its color changes.
-- [ ] Verify the new native difficulty facts and both compact lane projections on the running server.
+- [x] Verify the new native difficulty facts and both compact lane projections on the running server.
 
 - [x] Choose an optional 1–100 cast quantity once; native execution queues normal Cooking casts,
   verifying each output and reporting requested/completed/remaining/confirmed-output progress.
