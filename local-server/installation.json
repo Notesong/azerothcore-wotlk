@@ -3,7 +3,7 @@
   "Root": "C:\\Games\\AzerothCore",
   "CoreRepository": "https://github.com/mod-playerbots/azerothcore-wotlk.git",
   "CoreBranch": "feat/vesper-bag-report-2026-11-14",
-  "CoreCommit": "5178b8f67b464ff5ffde405fd8685e217285ca49",
+  "CoreCommit": "4d768de68430eafd39d91bda188d1acf82a762c8",
   "PlayerbotsCommit": "ecc4a537a3b43056e412fae63fb4a4271849b472",
   "AutoBalanceCommit": "1d707cb61a0962ab01e4123681e2d3b66cc558a2",
   "Configuration": "RelWithDebInfo x64",
@@ -1368,5 +1368,41 @@
     "OfflineChecksValidated": true,
     "LiveTransferFollowPending": true,
     "TransferFollowSuccessNotClaimedByInstallation": true
+  },
+  "LastNativeTransportExitUTC": "2026-11-25T21:21:49.410793+00:00",
+  "NativeTransportExit": {
+    "Scope": "native_transport_exit_v1",
+    "Source": "shared_native_transport_exit_follow",
+    "NativeCrossingCapsRetained": true,
+    "NearerVerifiedShoreEndpoint": true,
+    "NoWallsOrMissingFloorBypass": true,
+    "NativeFloorBodyAndLineOfSightChecksPreserved": true,
+    "ExistingPassengerRegistrationAndWorldportFollowPreserved": true,
+    "NoTeleportOrPassengerGrantAcrossGaps": true,
+    "NoNewActionsOrModelCalls": true,
+    "ExistingModelsSettingsMoonAndIndependentLaunchersPreserved": true,
+    "UserReportedBoatFollowAcrossMapChange": true,
+    "UserReportSource": "user_report_2026-11-25",
+    "PresenceUnchanged": true,
+    "GatewayUnchanged": true,
+    "ExistingPostInstallTestOnlyRecordPreserved": true,
+    "SourceSnapshots": {
+      "presence": {
+        "commit": "32b0c725b61900be4cc6dddeeb27e87431f9fd45",
+        "receipt_sha256": "2170164cdffd392e26e9f45a44b82dc8b4d7af18a05d6ee7b7954b098b630531",
+        "file_count": 10,
+        "pushed": false
+      },
+      "gateway": {
+        "commit": "9bd4b3e2d7dec8027783776b3e49b387c3d5cbef",
+        "receipt_sha256": "b9e556daa7eb330ceb32aebde0fba99288e5fed463a81cb4cac70490aa91f2a5",
+        "file_count": 3,
+        "pushed": false
+      }
+    },
+    "AppSourceManifestSHA256": "17c0dbaf44061f214150a9b9f7e12e53d860cddb807db1c8641311fd85352f9b",
+    "OfflineChecksValidated": true,
+    "LiveExitPlaytestPending": true,
+    "ExitSuccessNotClaimedByInstallation": true
   }
 }
