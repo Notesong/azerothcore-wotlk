@@ -1975,11 +1975,11 @@ boarding, actual ship translation and rotation, and a joint map 0 disembark. On 
 stalled aboard at observation 387. Observation 588 later found both characters grounded outside
 Orgrimmar at full health. These samples do not prove a continuously successful journey.
 
-Deck-follow is still unsolved; its follow-up is in progress. Full boat, lift and cross-map reliability
-remain pending. Vesper is intentionally parked with both controllers stopped while Aurenne compares
+Deck-follow was still unsolved in that playtest; the installed candidate below awaits a new test.
+Full boat, lift and cross-map reliability remain pending. Vesper is intentionally parked with both controllers stopped while Aurenne compares
 ordinary bot behavior; installation had restored the original Full-running intent before that request.
 
-## Following around a transport deck — November 25 follow-up
+## Following around a transport deck — installed November 25; live test pending
 
 On one verified carrier, follow still prefers the chosen beside position. If
 that route is blocked, it can use another checked position at the same following
@@ -1992,6 +1992,13 @@ walls and unsupported endpoints still reject movement. This does not grant board
 across a gap or teleport the character. Ground follow and carrier registration
 keep the preceding update's rules.
 
-The earlier boarding/contact update passed some boarding, riding and exit checks,
-but still stalled around deck railings. A fresh complete deck-follow playtest
-remains pending for this increment.
+The candidate is installed after 201 offline checks (137 general and 64 actual-carrier-mesh
+cases), the incremental native build and clean restart. The captured stuck-deck case found
+a 10.9233-yard route ending 2.5 yards from its test leader; that replay is not a live journey.
+The native Player radius was 0.75 yard. Search is capped at 128 expansions, 512 nodes, 1,280
+edge checks and 40 yards of route; partial-entry recovery stays within radius plus 0.25 yard.
+
+Fresh startup found Vesper healthy and grounded outside Orgrimmar. Both controllers remain
+intentionally stopped; saved settings and server configs were preserved. The earlier boarding
+update's partial ride and deck stall remain recorded. A fresh complete deck-follow, departure,
+map-transfer and disembarking playtest is still pending; lifts are not established by these checks.

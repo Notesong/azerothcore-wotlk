@@ -3,7 +3,7 @@
   "Root": "C:\\Games\\AzerothCore",
   "CoreRepository": "https://github.com/mod-playerbots/azerothcore-wotlk.git",
   "CoreBranch": "feat/vesper-bag-report-2026-11-14",
-  "CoreCommit": "88a11de54e22f3816a8686a11114322790bd8b5d",
+  "CoreCommit": "32af0725c6f631e85df26a687544acc4123acb39",
   "PlayerbotsCommit": "ecc4a537a3b43056e412fae63fb4a4271849b472",
   "AutoBalanceCommit": "1d707cb61a0962ab01e4123681e2d3b66cc558a2",
   "Configuration": "RelWithDebInfo x64",
@@ -1214,5 +1214,124 @@
       "reason": "user requested normal bot comparison",
       "proof": "parked-control-preservation.json"
     }
+  },
+  "LastNativeDeckFollowUTC": "2026-11-25T08:35:00.114914+00:00",
+  "NativeDeckFollow": {
+    "Scope": "native_carrier_deck_follow_v1",
+    "Source": "shared_native_same_carrier_follow",
+    "PreferredFormationThenValidatedRadialStandoff": true,
+    "BoundedCarrierLocalObstacleRouting": true,
+    "ValidStartInwardEdgeRecovery": true,
+    "CenterFloorBodyAndLineOfSightCapsRetained": true,
+    "CrossingAndOwnedPassengerReconciliationUnchanged": true,
+    "NormalGroundFollowAndVehicleSeparationPreserved": true,
+    "NoTeleportOrPassengerGrantAcrossGaps": true,
+    "NoNewActionsOrModelCalls": true,
+    "ExistingSettingsAndIndependentLaunchersPreserved": true,
+    "SourceSnapshots": {
+      "presence": {
+        "commit": "22bc90c3a7581276a0aea77c998a261a92207c19",
+        "receipt_sha256": "209e304978502e125ae66169ce4fc1cd0966c7ade9ba8b69ebea709bdfce64f9",
+        "file_count": 6,
+        "pushed": false
+      },
+      "gateway": {
+        "commit": "9bd4b3e2d7dec8027783776b3e49b387c3d5cbef",
+        "receipt_sha256": "b9e556daa7eb330ceb32aebde0fba99288e5fed463a81cb4cac70490aa91f2a5",
+        "file_count": 3,
+        "pushed": false
+      }
+    },
+    "PresenceUnchanged": true,
+    "GatewayUnchanged": true,
+    "AppSourceManifestSHA256": "ffdaea9a161f22ccdcc66459d2cc118663aa4e585d629df961daee0fc1346311",
+    "OfflineChecksValidated": true,
+    "LiveDeckFollowingPending": true,
+    "DeckFollowingOrTravelNotClaimedByInstallation": true,
+    "FinalizationStatus": "installed_ready_parked_live_test_pending",
+    "NewBoatPlaytestPerformed": false,
+    "SourceFreeze": {
+      "file": "native-source-manifest.json",
+      "sha256": "8b0fa18ca715d133bb65f8cfcf139c217c9e7aeeeff34049798eef8eb5a03987"
+    },
+    "ProductionSourceSHA256": "6cb1454fb9472d4554d4d9f93ea44d5552120b56b1c6f21037013773218abfa7",
+    "OfflineCheckCount": 201,
+    "SearchCaps": {
+      "expanded": 128,
+      "nodes": 512,
+      "edge_checks": 1280,
+      "total_route_yards": 40,
+      "grid_yards": 0.5,
+      "edge_samples_max_yards": 0.25,
+      "two_goal_budget": "preferred≤64/256;radial gets remaining≥64/256"
+    },
+    "Recovery": {
+      "start": "verified registration and actual carrier center height within.10yd",
+      "maximum_distance": "nativeCollisionRadius+.25yd;state carried between edges",
+      "inward": "nondecreasing8-probe count and positive supported-centroid dot> .01",
+      "completion": "full8 beforewindow/end;fullstatecannotreenterpartial"
+    },
+    "ActualPlayerGeometry": {
+      "radius_yards": 0.75,
+      "height_yards": 2.031,
+      "radius_source": "Unit::GetCollisionWidth Player GetObjectSize special case; GetCollisionRadius=width/2"
+    },
+    "CapturedMeshReplay": {
+      "sequence": 387,
+      "expanded": 118,
+      "nodes": 199,
+      "edge_checks": 931,
+      "route_length_yards": 10.9233,
+      "exact_goal": "validated radial standoff2.5yd",
+      "runtime_model_triangles": 2931,
+      "asset_embedded": false,
+      "scope": "local installed carrier collision mesh with isolated static/dynamic world fixtures; not a live path or successful boat test"
+    },
+    "InstallationProofs": {
+      "native-source-manifest.json": {
+        "file": "native-source-manifest.json",
+        "sha256": "8b0fa18ca715d133bb65f8cfcf139c217c9e7aeeeff34049798eef8eb5a03987"
+      },
+      "native-release-receipt.json": {
+        "file": "native-release-receipt.json",
+        "sha256": "31058cdb3f904794ef51d0a3fae080cc9c18b2f6bcfb6f92d40329232d616b43"
+      },
+      "installation-readiness.json": {
+        "file": "installation-readiness.json",
+        "sha256": "491848bcb70b458e17dd50623827dbd1c2881588d749be296a5f9a06fb2532e5"
+      },
+      "startup-observation.json": {
+        "file": "startup-observation.json",
+        "sha256": "1696a6da72ac77be35d0d0fccad3f36c769263bce3d072944496c3048af8229d"
+      },
+      "native-test-report.json": {
+        "file": "native-test-report.json",
+        "sha256": "385597bc9eda904fe5fa9e5ac22a881bd2d744112eeb4205a5df2ac1387f371f"
+      },
+      "native-style-report.json": {
+        "file": "native-style-report.json",
+        "sha256": "7831a772f5ca996249b1191df910f06d032c3a3a2f9b90f969610687fbb0822e"
+      },
+      "build-receipt.json": {
+        "file": "build-receipt.json",
+        "sha256": "3ee613b9ca01c1a17d90b8ece5662068390016e896e1b8a00fee55b14f20b831"
+      }
+    },
+    "Startup": {
+      "sequence": 2,
+      "map_id": 1,
+      "health": 452,
+      "max_health": 452,
+      "onboard": false
+    },
+    "PreservedParkedIntent": {
+      "generation": 131,
+      "state": "released",
+      "full_stop": true,
+      "social_stop": true,
+      "source": "readiness and exact four settings hashes; user-requested park before maintenance"
+    },
+    "OlderBoardingProofsPreserved": true,
+    "FullTransportReliabilityVerified": false
   }
 }

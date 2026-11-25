@@ -1060,14 +1060,14 @@ Prioritize one observable loop at a time: verify the facts and action contract, 
 - [x] Observe new boarding, actual carrier translation/rotation and joint map 0 disembarking.
   Later map 1 observation 588 found both characters grounded outside Orgrimmar at full health.
 - [ ] Resolve stalled deck-follow: map 1 observation 387 found Vesper stationary aboard while
-  Aurenne had moved away on deck. This remains unsolved; the follow-up is in progress.
+  Aurenne had moved away on deck. The new installed candidate below awaits a fresh live test.
 - [ ] Verify reliable deck following, a complete cross-map journey and clean disembarking without
   assistance. Partial samples do not complete this test; Undercity lift checks remain pending.
 
 Vesper is intentionally parked with both controllers stopped for Aurenne's ordinary-bot comparison.
 The installation restored the original controller intent before this later user-requested stop.
 
-## Same-carrier deck routing — November 25 follow-up
+## Same-carrier deck routing — installed November 25; live test pending
 
 - [x] Separate verified deck support from the remaining blocked follow route.
   Actual carrier collision data shows direct formation routes crossing a rail.
@@ -1077,5 +1077,12 @@ The installation restored the original controller intent before this later user-
   improving support and a fully supported endpoint with all body checks intact.
 - [x] Search a bounded carrier-local route around obstacles using the same
   physical checks on every edge, without changing ground follow or boarding grants.
+- [x] Install the reviewed candidate after 201 offline checks, the native build and clean startup,
+  preserving all four saved model/control files and server configs. Both controllers remain parked.
+- [x] Replay the captured stuck-deck scene against the actual carrier mesh: 118 expansions,
+  199 nodes, 931 edge checks and a 10.9233-yard route to a validated 2.5-yard standoff.
+  This uses isolated world-collision fixtures and does not prove a live boat journey.
+- [x] Verify healthy grounded startup outside Orgrimmar, with released control generation 131.
 - [ ] Verify the installed update on deck, through departure/map transfer and
   onto the destination dock; a path request alone does not complete this test.
+  The earlier deck stall, partial ride evidence and pending Undercity lift tests remain recorded.
