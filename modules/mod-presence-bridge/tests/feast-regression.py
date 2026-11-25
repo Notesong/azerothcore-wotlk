@@ -14,7 +14,7 @@ def section(start, end):
 
 parts = {
     '@@PRODUCTION_HELPERS@@': section('std::string Text(', 'std::string Timestamp('),
-    '@@PRODUCTION_GLOBALS@@': section('struct FeastFood\n', 'struct Actor\n'),
+    '@@PRODUCTION_GLOBALS@@': section('struct FeastFood\n', 'bool OwnedTransportContact('),
     '@@PRODUCTION_PENDING@@': section('struct PendingFeast\n', 'struct TameAttempt\n'),
     '@@PRODUCTION_RESPONSE@@': section('    Json::object Response(', '    Json::object Request('),
     '@@PRODUCTION_METHODS@@': section('    Json::object FeastIdentity(', '    void ClearCookingMotion('),
