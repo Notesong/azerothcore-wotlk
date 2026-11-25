@@ -2091,3 +2091,20 @@ its output count; an accepted use request alone is not learning proof.
 
 Live check on November 25: the owned Cranberry recipe book is supported and ready at Cooking160/225,
 with use_item advertised for its real item GUID. The book remains available for Vesper to learn.
+
+## Normal dungeon and world portal entry
+
+Headless Vesper now sends the normal area-trigger proximity notification when his own
+position actually enters a loaded teleport portal volume. This covers dungeon entrances
+and exits such as Ragefire Chasm, separately from the earlier quest exploration hook.
+The normal server handler still decides entry, including level, group, instance binding,
+capacity and ghost/corpse rules. There is no destination teleport command or entry bypass.
+
+An unchanged denied entry is attempted once until he physically leaves and re-enters.
+Portal/quest overlaps pass through the normal handler once. Ordinary worldport/near-teleport
+acknowledgment completes a successful transfer before further character work resumes.
+No new model call, MCP action or connector refresh is needed.
+
+The November 25 initial observation placed Vesper just outside the Ragefire entrance
+volume. The local data confirms entrance 2230 and exit 2226; live crossing verification
+remains pending until the new build is installed.

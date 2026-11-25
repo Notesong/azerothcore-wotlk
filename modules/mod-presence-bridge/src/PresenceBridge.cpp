@@ -52,6 +52,7 @@
 #include "PresenceQuestCommand.h"
 #include "PresenceQuestLifecyclePolicy.h"
 #include "PresenceQuestExplorationPolicy.h"
+#include "PresenceAreaTriggerPolicy.h"
 #include "PresenceResurrectionPolicy.h"
 #include "PresenceProtectionPolicy.h"
 #include "PresencePickupPolicy.h"
@@ -2250,6 +2251,7 @@ struct Actor
     uint64 resurrectionRevision = 0;
     std::chrono::steady_clock::time_point resurrectionDeadline;
     QuestAreaTriggerEpisodes questAreaTriggers;
+    AreaTriggerEntryEpisodes portalAreaTriggers;
 };
 
 struct ResurrectionOfferFrame
@@ -3641,6 +3643,10 @@ public:
         std::set<uint32> observed;
         for (auto const& [triggerId, expectedQuest] : candidates)
         {
+            // Teleport-linked triggers use one shared normal notification below,
+            // including any quest credit the same handler awards before teleporting.
+            if (sObjectMgr->GetAreaTriggerTeleport(triggerId))
+                continue;
             observed.insert(triggerId);
             uint32 questId = sObjectMgr->GetQuestForAreaTrigger(triggerId);
             AreaTrigger const* area = sObjectMgr->GetAreaTrigger(triggerId);
@@ -3673,6 +3679,72 @@ public:
             }
         }
         actor.questAreaTriggers.Retain(observed);
+        return true;
+    }
+
+    bool PortalAreaTriggerPlayerCurrent(Actor const& actor, Player* player)
+    {
+        if (actor.phase != "ready" || !player || actor.session->GetPlayer() != player
+            || player->GetSession() != actor.session.get() || !actor.session->IsHeadless()
+            || !player->IsInWorld() || player->IsDuringRemoveFromWorld())
+            return false;
+        auto currentActor = _actors.find(player->GetName());
+        if (currentActor == _actors.end() || currentActor->second.get() != &actor)
+            return false;
+        std::lock_guard<std::mutex> lock(_eventMutex);
+        auto owned = _ownedCharacters.find(actor.session.get());
+        return owned != _ownedCharacters.end() && owned->second == player->GetGUID();
+    }
+
+    bool PortalAreaTriggerPlayerReady(Actor const& actor, Player* player)
+    {
+        return PortalAreaTriggerPlayerCurrent(actor, player) && (player->IsAlive() || IsReleasedGhost(player))
+            && player->m_mover == player && !player->IsInFlight() && !player->HasUnitFlag(UNIT_FLAG_TAXI_FLIGHT)
+            && !player->IsBeingTeleportedFar() && !player->IsBeingTeleportedNear()
+            && !player->GetTransport() && !player->GetVehicle();
+    }
+
+    bool ProcessPortalAreaTriggers(Actor& actor, Player*& player)
+    {
+        if (!PortalAreaTriggerPlayerReady(actor, player))
+        {
+            actor.portalAreaTriggers.Reset();
+            return PortalAreaTriggerPlayerCurrent(actor, player)
+                && !player->IsBeingTeleportedFar() && !player->IsBeingTeleportedNear();
+        }
+        ObjectGuid actorGuid = player->GetGUID();
+        uint32 map = player->GetMapId();
+        uint32 instance = player->GetInstanceId();
+        if (!actor.portalAreaTriggers.BeginSample(EmoteMilliseconds(), map, instance))
+            return true;
+        // Keep only IDs across normal handlers: scripts may reload definitions or detach this actor.
+        std::vector<uint32> candidates;
+        for (auto const& relation : sObjectMgr->GetAllAreaTriggerTeleports())
+            candidates.push_back(relation.first);
+        std::sort(candidates.begin(), candidates.end());
+        std::set<uint32> observed;
+        for (uint32 triggerId : candidates)
+        {
+            AreaTrigger const* area = sObjectMgr->GetAreaTrigger(triggerId);
+            if (!sObjectMgr->GetAreaTriggerTeleport(triggerId) || !area || area->map != map)
+                continue;
+            observed.insert(triggerId);
+            if (!actor.portalAreaTriggers.Observe(triggerId, player->IsInAreaTriggerRadius(area)))
+                continue;
+            // Replace only the missing client proximity packet. The normal handler
+            // owns scripts, group/bind/access checks and any resulting instance transfer.
+            WorldPacket packet(CMSG_AREATRIGGER, 4);
+            packet << triggerId;
+            actor.session->HandleAreaTriggerOpcode(packet);
+            player = actor.session->GetPlayer();
+            if (!PortalAreaTriggerPlayerReady(actor, player) || player->GetGUID() != actorGuid
+                || player->GetMapId() != map || player->GetInstanceId() != instance)
+            {
+                actor.portalAreaTriggers.Reset();
+                return false;
+            }
+        }
+        actor.portalAreaTriggers.Retain(observed);
         return true;
     }
 
@@ -3851,6 +3923,8 @@ public:
                 if (!ReconcileOwnedTransport(name, *actor, player) || !registered())
                     continue;
                 if (!ProcessQuestAreaTriggers(*actor, player))
+                    continue;
+                if (!ProcessPortalAreaTriggers(*actor, player))
                     continue;
                 ProcessResurrectionResponse(*actor, player);
                 RefreshResurrectionOffer(player);

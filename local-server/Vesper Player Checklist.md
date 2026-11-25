@@ -1137,3 +1137,14 @@ that earlier test state; they are not the current running state.
   negative computed counts, random dice and scaling in newly accepted negative-base cases.
 - [x] Verify live item46805 advertises cooking_recipe_learn_v1, supported/ready true at Cooking160.
 - [ ] Verify normal learning produces known recipe66035 with output44840/count1.
+
+## Dungeon entrance and exit portals
+
+- [x] Identify missing client proximity notifications: the existing headless hook covered
+  quest exploration triggers, excluding ordinary dungeon teleport triggers.
+- [x] Verify Ragefire Chasm entrance/exit data and normal level-eight entry requirement.
+- [x] Add owned-character actual-volume entry episodes using the normal area-trigger handler,
+  preserving ordinary entry and instance rules and avoiding unchanged-denial retry loops.
+- [x] Deduplicate quest-linked portal triggers and revalidate the actor after callbacks.
+- [ ] Build, install and verify a normal Ragefire entrance crossing into the party instance.
+- [ ] Verify normal exit and future following through a dungeon entrance with Aurenne.
