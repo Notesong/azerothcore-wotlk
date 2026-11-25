@@ -3,7 +3,7 @@
   "Root": "C:\\Games\\AzerothCore",
   "CoreRepository": "https://github.com/mod-playerbots/azerothcore-wotlk.git",
   "CoreBranch": "feat/vesper-bag-report-2026-11-14",
-  "CoreCommit": "593f8f2ac751c06304f045624c53d70cb0e09fb7",
+  "CoreCommit": "73f96eb8b9660836aa1ea711773ea0ee4d080cd3",
   "PlayerbotsCommit": "ecc4a537a3b43056e412fae63fb4a4271849b472",
   "AutoBalanceCommit": "1d707cb61a0962ab01e4123681e2d3b66cc558a2",
   "Configuration": "RelWithDebInfo x64",
@@ -728,5 +728,67 @@
       "AppMetadataAndAllowlistChecks": 10
     }
   },
-  "LastNativeFeastCooldownUTC": "2026-11-24T23:38:58.428495+00:00"
+  "LastNativeFeastCooldownUTC": "2026-11-24T23:38:58.428495+00:00",
+  "LastNativeApproachUTC": "2026-11-25T02:25:31.039712+00:00",
+  "PresenceApproachCommit": "00f520627d92c17ecc20662e9db7cd68e0106c07",
+  "GatewayApproachCommit": "7bc41d9b7048c13267943799e4517410d723e7e8",
+  "NativeApproach": {
+    "Scope": "native_approach_v1",
+    "ExactEntityGUIDBinding": true,
+    "CollisionAndModelClearance": true,
+    "HazardScope": "visible_known_scripted_heat",
+    "KnownHeatScripts": [
+      "go_flames",
+      "go_heat"
+    ],
+    "PathSegmentHazardChecksWithInitialOverlapEgress": true,
+    "RequestedAndResolvedDestinationsKeptDistinct": true,
+    "StoppedArrivalAndLiveClearanceProofRequired": true,
+    "RawUnboundWaypointsPreserved": true,
+    "CloseFollowAndCombatChaseRemainSeparate": true,
+    "NormalInteractionAndMoonProtectionPreserved": true,
+    "SourceSnapshots": {
+      "presence": {
+        "commit": "00f520627d92c17ecc20662e9db7cd68e0106c07",
+        "receipt_sha256": "1bf90cf872153384bd64817423e14d09f7f30321af7a8d80348ac9293f3c1116",
+        "file_count": 11,
+        "pushed": false
+      },
+      "gateway": {
+        "commit": "7bc41d9b7048c13267943799e4517410d723e7e8",
+        "receipt_sha256": "260693a2d9460d08cd8a1595ad27bd069de332db1451e95373873a9f3e0e0a3d",
+        "file_count": 3,
+        "pushed": false
+      }
+    },
+    "AppSourceManifestSHA256": "353bd74fd0b7ee74290bb91235dfbd5cff5384e6d5615a4ab1a39e1821427406",
+    "OfflineChecksValidated": true,
+    "LiveApproachPlaytestPending": false,
+    "ArrivalNotClaimedByInstallation": true,
+    "FocusRange": {
+      "SourceCommit": "73f96eb8b9660836aa1ea711773ea0ee4d080cd3",
+      "SpellFocusGameObjectType": 8,
+      "NormalSpellFocusRangeChecksPreserved": true,
+      "FocusReadinessDoesNotRequireLineOfSight": true,
+      "ApproachGeometryRemainsSeparate": true,
+      "NormalRecipeCastAndReagentChecksPreserved": true,
+      "OfflineChecksValidated": true,
+      "LiveFocusRangePlaytestPending": false,
+      "CraftOrArrivalNotClaimedByInstallation": true,
+      "LiveProofSHA256": "0445de03e48f3653bd5dece23550a1b142edbf76d764f73f335c9a52243b9c14",
+      "RangePredicate": "GameObjectFocusCheck / GameObject::IsInRange3d"
+    },
+    "LiveApproachProof": {
+      "File": "approach-focus-2026-11-24/live-focus-play.json",
+      "SHA256": "0445de03e48f3653bd5dece23550a1b142edbf76d764f73f335c9a52243b9c14",
+      "NativeCommit": "73f96eb8b9660836aa1ea711773ea0ee4d080cd3",
+      "Scope": "one known Pilgrims Bounty cooking fire plus prior NPC approach receipts",
+      "StoppedArrivalVerified": true,
+      "OutsideKnownHeat": true,
+      "CookingFocusReady": true,
+      "RealCraftAfterArrivalVerified": true,
+      "Pilot": "operator MCP; no model call"
+    }
+  },
+  "LastNativeApproachFocusRangeUTC": "2026-11-25T02:47:05.456218+00:00"
 }

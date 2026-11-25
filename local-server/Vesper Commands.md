@@ -596,6 +596,15 @@ failed uses are not mislabeled as meals. A verified feast helping also gives the
 eating gesture, because the stock chair spell has no player visual. These gestures do not create a
 persistent dance/work/eating state or change the underlying cast, aura, cooldown or quest mechanics.
 
+November 24 live checks: Aurenne confirmed visible Cooking handwork and the one-shot eating gesture
+after a verified turkey-chair helping; normal vehicle exit was also confirmed. Ordinary food/drink
+visuals still need their own real-use playtest. NPC approaches passed both old unbound-center and
+explicit target-bound requests with stopped clearance. One target-bound cooking-fire approach then
+passed after the exact spell-focus range correction: native arrival and stopped clearance were
+confirmed, Vesper was outside known heat, and the normal cooking focus was ready. A following real
+bread craft consumed flour/spices and raised Cooking from 15 to 16/75. This verifies that observed
+fire approach, not every fire or hazard in the world.
+
 ## Pilgrim's Bounty feast chairs (direct MCP)
 
 Feast tables use the normal vehicle interface. Generic NPC `interact` does not board a chair.
@@ -642,10 +651,12 @@ the ordinary trainer, including its real fee and prerequisites. On November 24, 
 and Spice Bread from Roberta Carter for 1 silver and 10 copper; Basic Campfire and starter recipes were
 learned normally with the profession.
 
-A live check also opened his purchased cookbook, normally learned Spice Bread Stuffing, created
-a Basic Campfire and cooked one Spice Bread. The craft consumed one flour and one spice, created
-one bread, and raised Cooking from 2 to 3/75. His five stuffing quest crafts remain pending until
-he finishes Sharing a Bountiful Feast and actually accepts Spice Bread Stuffing.
+Live MCP play on November 24, 2026 confirmed cookbook opening, recipe learning and five actual
+Spice Bread Stuffing crafts: Vesper's held quest 14037 advanced from 0/5 to 5/5 and was turned in
+through the normal reward interaction. A later bread-and-stuffing pair reached Cooking 15/75;
+the bread craft after the verified fire approach then reached 16/75. He also bought five Autumnal
+Herbs for 10 copper. The latest verified inventory held three flour, three spices, four herbs,
+one bread and one stuffing. These are dated receipts, not a continuously updated bag report.
 
 The native `cooking` view reports his skill, known recipes, produced items, carried versus required
 ingredients, tools, cooking-fire focus, readiness and actual held-quest objectives. Body and Social
@@ -681,6 +692,14 @@ uses its own vehicle/possess-bar mechanics and does not require the Cooking prof
 Spice Bread uses Simple Flour and Mild Spices; stuffing uses Spice Bread and Autumnal Herbs. Rose
 Standish sells the holiday cookbook and these supplies at the Undercity camp. Later cookbook recipes
 have higher Cooking requirements; possessing them does not make them ready to learn.
+
+For the cheap holiday route, keep making Spice Bread and then Spice Bread Stuffing. Bread becomes
+grey at Cooking 40 but remains a needed ingredient. Stuffing is orange below 90 and grey at 115,
+so it can raise Cooking to 100; skill-ups become less certain above 90. At Cooking 50, train
+**Journeyman Cook** (lesson 3412) from Roberta for **5 silver**, raising the cap from 75 to 150.
+Do this before the Apprentice cap blocks progress. At Cooking 100, learn **Pumpkin Pie** from its
+cookbook recipe; each craft needs one **Ripe Tirisfal Pumpkin** and one **Honey**. Quest 14040 needs
+five actual pie crafts after acceptance, not merely five pies acquired elsewhere.
 
 ## Vesper's shopping, training and gear controls
 

@@ -392,9 +392,15 @@ Also: we should absolutely teach me to equip the damned bag before I become the 
 - [x] Expand recognized historical full-control presets with the missing cookbook/crafting actions,
   preserving intentionally restricted profiles and saved model/settings files.
 - [x] Keep real Cooking handwork; add verified food/drink onset and one-shot feast-bite feedback.
-- [ ] Playtest an old unbound NPC-center request, a bound fire approach and actual stopped clearance.
-- [ ] Verify a real stuffing craft advances the held self-craft objective and emits normal cast feedback;
-  confirm the food/drink and feast gestures on their real success paths.
+- [x] November 24 live MCP checks: old unbound NPC-center and explicit target-bound NPC approaches
+  completed with actual stopped clearance.
+- [x] November 24: one target-bound cooking-fire approach completed after the exact normal focus-range
+  correction, with actual stopped clearance, outside known heat and normal cooking focus ready.
+  A following verified bread craft consumed flour/spices and raised Cooking from 15 to 16/75.
+- [x] Verify normal stuffing crafts advance the held self-craft objective; Aurenne confirmed visible
+  Cooking handwork and the one-shot feast eating gesture after a real turkey helping. Normal exit passed.
+- [ ] Verify ordinary food/drink onset and ongoing visuals on a useful real use; the feast bite does
+  not establish ordinary food/drink coverage.
 
 ### Cooking
 
@@ -408,10 +414,15 @@ Also: we should absolutely teach me to equip the damned bag before I become the 
   Keep output/skill changes separate from actual personal-craft quest progress; traded food is not credit.
 - [x] Hold optional local movement during crafting, book opening, recipe learning and active Basic
   Campfire; require fresh model review before resuming a prior local trip.
-- [x] Playtest cookbook opening, learning and a real recipe craft: five recipe items stored, stuffing
-  recipe learned, campfire focus observed, one Spice Bread created; flour/spices 5 to 4 and Cooking 2 to 3/75.
-- [ ] After Vesper accepts Spice Bread Stuffing, verify five normal personal casts advance his own
-  objective 0/5 through 5/5. Earlier cooking or traded food must not be counted as this quest's progress.
+- [x] Playtest cookbook opening, learning and normal recipe crafting. November 24 live MCP play
+  verified five personal stuffing casts advanced held quest 14037 from 0/5 to 5/5, then a normal turn-in.
+  A follow-up bread-and-stuffing pair reached 15/75; the later bread craft after the verified fire
+  approach reached 16/75. Buying five herbs cost 10 copper.
+  Earlier crafting and traded food were not counted as that held quest's progress.
+- [ ] Continue the cheap holiday route: Stuffing is orange below 90 and grey at 115, so it can level
+  Cooking to 100. Train Journeyman Cook (3412) from Roberta at skill 50 for 5 silver, raising the cap
+  from 75 to 150 before progress stalls. Pumpkin Pie requires skill 100, one Ripe Tirisfal Pumpkin
+  and one Honey per craft; its quest needs five actual personal crafts after acceptance.
 - [x] Expose direct MCP feast-chair boarding, the current chair's food buttons and normal exit,
   with server serving/cooldown/Spirit/quest facts and truthful original-request receipts.
 - [x] Verify normal boarding, one real turkey helping (server stack +1) and normal exit.
