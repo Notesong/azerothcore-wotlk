@@ -3,7 +3,7 @@
   "Root": "C:\\Games\\AzerothCore",
   "CoreRepository": "https://github.com/mod-playerbots/azerothcore-wotlk.git",
   "CoreBranch": "feat/vesper-bag-report-2026-11-14",
-  "CoreCommit": "c239fc81061e890b64459ee307a9a4c19612eeff",
+  "CoreCommit": "1be4f49e4bfb0fc955b9c732569bd7b16ded8118",
   "PlayerbotsCommit": "ecc4a537a3b43056e412fae63fb4a4271849b472",
   "AutoBalanceCommit": "1d707cb61a0962ab01e4123681e2d3b66cc558a2",
   "Configuration": "RelWithDebInfo x64",
@@ -934,6 +934,88 @@
       "SourceRecordIDsRule": "Exact native first8 prefix; derived coverage bookkeeping is excluded",
       "Coverage": "Fresh native difficulty facts matched current Body and Social preview cards; visibility only.",
       "SkillUpOrCraftPolicyTested": false,
+      "VerificationModelCalls": 0
+    }
+  },
+  "LastNativeTransportAwarenessUTC": "2026-11-25T05:04:11.712519+00:00",
+  "PresenceTransportAwarenessCommit": "647b2c6a8b01d9284e331ec98b278043a7d653c6",
+  "NativeTransportAwareness": {
+    "Scope": "native_transport_awareness_v1",
+    "Source": "native_gameobject_and_transport_state",
+    "ObjectSemanticsScope": "native_gameobject_semantics_v1",
+    "ObjectSemanticsSource": "gameobject_type_and_display_model",
+    "StaticRouteSignExample": {
+      "Entry": 195458,
+      "DisplayId": 9036,
+      "GameObjectType": 5,
+      "Meaning": "route_sign_not_moving_transport"
+    },
+    "SignageIsNotProofOfBoardingOrArrival": true,
+    "WorldObjectNamesDoNotAloneEstablishInteractionMeaning": true,
+    "CurrentTransportMembershipAndMovementFrameFacts": true,
+    "ActualNearbyTransportsReportedSeparately": true,
+    "NearbyTransportLimit": 16,
+    "UnknownMovingOrDockedStateNotInferredFromProgress": true,
+    "NoInteractionMovementOrAutomaticBoardingPolicyChanges": true,
+    "ExistingGameRulesAndControlOwnershipPreserved": true,
+    "SourceSnapshots": {
+      "presence": {
+        "commit": "647b2c6a8b01d9284e331ec98b278043a7d653c6",
+        "receipt_sha256": "f8baadfc882c12dfaa343ac68eb65149e4f9b0d3c8de0ce4a99ba09412d40ff4",
+        "file_count": 5,
+        "pushed": false
+      },
+      "gateway": {
+        "commit": "9bd4b3e2d7dec8027783776b3e49b387c3d5cbef",
+        "receipt_sha256": "b9e556daa7eb330ceb32aebde0fba99288e5fed463a81cb4cac70490aa91f2a5",
+        "file_count": 3,
+        "pushed": false
+      }
+    },
+    "GatewayUnchanged": true,
+    "AppSourceManifestSHA256": "255a94a196fb7ec640da7f24ed9a01ded6454ecf1a80843fb81c0ed1a814e6bf",
+    "OfflineChecksValidated": true,
+    "LiveTransportObservationPending": true,
+    "BoardingOrArrivalNotClaimedByInstallation": true,
+    "PartialLiveProof": {
+      "File": "transport-awareness-2026-11-24/live-transport-observation.json",
+      "SHA256": "62ac6fd09daae6820dbd33c143478d004893424ca1b0e4c0ef73ffa37cd18da9",
+      "NativeCommit": "1be4f49e4bfb0fc955b9c732569bd7b16ded8118",
+      "PresenceCommit": "647b2c6a8b01d9284e331ec98b278043a7d653c6",
+      "SourceSequence": 9,
+      "ProjectionSequences": {
+        "body": 3,
+        "social": 4
+      },
+      "ReleasedControlGeneration": 123,
+      "ObservedSignGUIDs": [
+        "17370387042009090839",
+        "17370387041992313622"
+      ],
+      "ObservedTransportGUIDs": [],
+      "SelfPassengerFactsMatchedBothProjections": true,
+      "FullSignAndTransportObservation": false,
+      "CheckedProjectionRules": {
+        "OtherCheckedFacts": "Exact native values, including null motion and coordinate frames",
+        "SignStrings": {
+          "Rule": "Exact native prefix up to the projection limit",
+          "Limits": {
+            "model_asset": 256,
+            "label": 256,
+            "meaning": 256
+          }
+        },
+        "CarrierStrings": {
+          "Rule": "Exact native prefix up to the projection limit",
+          "Limits": {
+            "name": 160,
+            "motion_evidence": 160
+          }
+        },
+        "SelfTransportCarrier": "The same carrier-string prefix limits apply within self.transport"
+      },
+      "Coverage": "Visibility only; empty/partial nearby observations do not verify signs or ships elsewhere.",
+      "BoardingTravelOrGameplayTested": false,
       "VerificationModelCalls": 0
     }
   }
