@@ -1,0 +1,347 @@
+#include "transport-follow-fakes.h"
+@@PRODUCTION@@
+static unsigned checks = 0;
+static void Check(bool value, char const *name)
+{
+    ++checks;
+    if (!value)
+    {
+        std::cerr << "FAIL " << name << "\n";
+        std::exit(1);
+    }
+}
+static bool Near(float a, float b)
+{
+    return std::fabs(a - b) < .001f;
+}
+static void Board(Unit &u, Transport &t, Position pos = {})
+{
+    u.transport = &t;
+    u.flag = true;
+    u.map = t.map;
+    u.m_movementInfo.transport.guid = t.guid;
+    u.m_movementInfo.transport.pos = pos;
+    t.passengers.insert(&u);
+}
+int main()
+{
+    MotionTransport ship;
+    Player owner, target;
+    Board(owner, ship, {-3, 0, 0});
+    Board(target, ship, {0, 0, 0});
+    FollowMovementGenerator<Player> follow;
+    Check(follow.UpdateTransportFollow(&owner, &target, 50), "same ship handled");
+    Check(owner.launches == 1 && !owner.transformed, "local spline no double transformation");
+    Check(Near(owner.launched.back().x, 1) && Near(owner.launched.back().z, 0), "local destination");
+    Check(owner.stops == 1 && owner.disables >= 1, "prior frame spline retired");
+    unsigned launches = owner.launches;
+    for (int i = 0; i < 20; ++i)
+    {
+        ship.x += 17;
+        ship.y -= 8;
+        ship.z += 4.825f;
+        ship.o += float(M_PI / 2);
+        follow.UpdateTransportFollow(&owner, &target, 50);
+    }
+    Check(owner.launches == launches, "translation rotation elevator no false follow churn");
+    owner.spline.done = true;
+    follow.UpdateTransportFollow(&owner, &target, 50);
+    Check(owner.informs == 0 && owner.launches == launches + 1,
+          "interrupted short spline replans without false arrival");
+    owner.m_movementInfo.transport.pos = {owner.launched.back().x, owner.launched.back().y, owner.launched.back().z};
+    owner.spline.done = true;
+    launches = owner.launches;
+    follow.UpdateTransportFollow(&owner, &target, 50);
+    Check(owner.informs == 1 && !owner.HasUnitState(UNIT_STATE_FOLLOW_MOVE), "local arrival once");
+    follow.UpdateTransportFollow(&owner, &target, 50);
+    Check(owner.informs == 1, "no duplicate arrival");
+    target.m_movementInfo.transport.pos = {0, 2, 0, float(M_PI / 2)};
+    follow.UpdateTransportFollow(&owner, &target, 50);
+    Check(owner.launches == launches + 1, "actual local motion replans");
+    Check(Near(owner.launched.back().x, 0) && Near(owner.launched.back().y, 3), "local heading correct");
+    Check(Near(owner.facing, float(M_PI / 2)), "facing is local");
+    Movement::PointsArray path;
+    owner.m_movementInfo.transport.pos = {-3, 0, 0};
+    ship.o = float(M_PI / 2);
+    ship.x = 2700;
+    ship.y = -900;
+    ship.z = 146.5f;
+    Check(BuildTransportFollowPath(&ship, &owner, {3, 0, 0}, path), "rotated translated deck path");
+    Check(path.size() == 13 && Near(path.front().x, -3) && Near(path.back().x, 3), "bounded local samples");
+    ship.model.wall = true;
+    Check(!BuildTransportFollowPath(&ship, &owner, {3, 0, 0}, path), "carrier wall blocks body corridor");
+    ship.model.wall = false;
+    owner.worldMap.door = true;
+    Check(!BuildTransportFollowPath(&ship, &owner, {3, 0, 0}, path),
+          "separate world doorway blocks local carrier path");
+    owner.worldMap.door = false;
+    owner.worldMap.floor = ship.z;
+    owner.worldMap.headBlock = true;
+    Check(!BuildTransportFollowPath(&ship, &owner, {3, 0, 0}, path),
+          "head height obstruction blocks local carrier path");
+    owner.worldMap.headBlock = false;
+    ship.model.hole = true;
+    Check(!BuildTransportFollowPath(&ship, &owner, {3, 0, 0}, path), "deck hole blocks intermediate path");
+    ship.model.hole = false;
+    Check(!BuildTransportFollowPath(&ship, &owner, {8, 0, 0}, path), "body width cannot overhang deck edge");
+    ship.model.floor = -20;
+    Check(!BuildTransportFollowPath(&ship, &owner, {3, 0, 0}, path), "lower deck not contact");
+    ship.model.floor = 0;
+    Check(!BuildTransportFollowPath(&ship, &owner, {3, 0, 2}, path), "midair destination rejected");
+    Check(!BuildTransportFollowPath(&ship, &owner, {50, 0, 0}, path), "bounded path length");
+    Check(!BuildTransportFollowPath(&ship, &owner, {NAN, 0, 0}, path), "nonfinite path rejected");
+    owner.phase = 2;
+    Check(!BuildTransportFollowPath(&ship, &owner, {0, 0, 0}, path), "wrong phase no deck contact");
+    owner.phase = 1;
+    ship.model.enabled = false;
+    Check(!BuildTransportFollowPath(&ship, &owner, {0, 0, 0}, path), "disabled model held");
+    ship.model.enabled = true;
+    Check(IsVerifiedFollowPassenger(&owner, &ship), "dynamic passenger membership");
+    ship.passengers.erase(&owner);
+    ship.crew.insert(&owner);
+    Check(IsVerifiedFollowPassenger(&owner, &ship), "static NPC crew membership");
+    ship.crew.erase(&owner);
+    Check(!IsVerifiedFollowPassenger(&owner, &ship), "pointer alone no membership");
+    ship.passengers.insert(&owner);
+    owner.m_movementInfo.transport.guid = {99};
+    Check(!IsVerifiedFollowPassenger(&owner, &ship), "raw stale GUID not pointer-derived GUID");
+    owner.m_movementInfo.transport.guid = ship.guid;
+    owner.flag = false;
+    Check(!IsVerifiedFollowPassenger(&owner, &ship), "raw flag required");
+    owner.flag = true;
+    owner.vehicle = true;
+    Check(!IsVerifiedFollowPassenger(&owner, &ship), "vehicles distinct");
+    owner.vehicle = false;
+    for (int variant = 0; variant < 7; ++variant)
+    {
+        Player a, b;
+        Board(a, ship, {-3, 0, 0});
+        Board(b, ship, {0, 0, 0});
+        FollowMovementGenerator<Player> f;
+        if (variant == 0)
+            a.m_movementInfo.transport.guid = {77};
+        if (variant == 1)
+            b.map = 1;
+        if (variant == 2)
+            a.teleport = true;
+        if (variant == 3)
+            b.world = false;
+        if (variant == 4)
+            b.phase = 2;
+        if (variant == 5)
+            a.state = UNIT_STATE_NOT_MOVE;
+        if (variant == 6)
+            b.transport = nullptr;
+        Check(f.UpdateTransportFollow(&a, &b, 50), "inconsistent frame remains handled");
+        Check(a.launches == 0, "inconsistent frame never world chase or teleport");
+        ship.passengers.erase(&a);
+        ship.passengers.erase(&b);
+    }
+    target.map = 7;
+    target.teleport = true;
+    launches = owner.launches;
+    Check(follow.UpdateTransportFollow(&owner, &target, 50), "same carrier ACK hold survives map split");
+    Check(owner.launches == launches, "ACK hold no local/world motion");
+    target.map = ship.map;
+    target.teleport = false;
+    follow.UpdateTransportFollow(&owner, &target, 50);
+    Check(owner.launches == launches + 1, "ACK finished resumes local intent");
+    Creature bot, lead;
+    Board(bot, ship, {-3, 0, 0});
+    Board(lead, ship, {0, 0, 0});
+    FollowMovementGenerator<Creature> botFollow;
+    botFollow.UpdateTransportFollow(&bot, &lead, 50);
+    Check(bot.launches == 1, "normal Creature follower local path");
+    bot.casting = true;
+    botFollow.UpdateTransportFollow(&bot, &lead, 50);
+    Check(bot.launches == 1 && !bot.HasUnitState(UNIT_STATE_FOLLOW_MOVE), "Creature casting keeps normal pause");
+    Player shore, aboard;
+    Board(aboard, ship, {0, 0, 0});
+    FollowMovementGenerator<Player> ashore;
+    Check(ashore.UpdateTransportFollow(&shore, &aboard, 50) && shore.launches == 0,
+          "ashore to aboard no invented boarding");
+    FollowMovementGenerator<Player> onShip;
+    Check(onShip.UpdateTransportFollow(&aboard, &shore, 50) && aboard.launches == 0,
+          "aboard to ashore no walk into water");
+    Player groundA, groundB;
+    FollowMovementGenerator<Player> ground;
+    Check(!ground.UpdateTransportFollow(&groundA, &groundB, 50), "ordinary ground falls through unchanged");
+    Check(groundA.disables == 0 && groundA.stops == 0, "ordinary ground no transport intervention");
+    owner.transport = nullptr;
+    owner.flag = false;
+    owner.m_movementInfo.transport.guid = {};
+    target.transport = nullptr;
+    target.flag = false;
+    target.m_movementInfo.transport.guid = {};
+    Check(!follow.UpdateTransportFollow(&owner, &target, 50), "disembark returns to ground Follow");
+    Check(!follow._lastTargetPosition && !follow._lastTransportTargetPosition, "old frame targets invalidated");
+    MotionTransport docked;
+    docked.x = 0;
+    docked.y = 0;
+    docked.z = 0;
+    docked.model.minX = 0;
+    Player shoreFollower, deckLead;
+    shoreFollower.worldPosition = {-3, 0, 0};
+    shoreFollower.worldMap.ground = true;
+    Board(deckLead, docked, {3, 0, 0});
+    Movement::PointsArray transition;
+    Check(BuildTransportTransitionPath(&docked, &shoreFollower, {4, 0, 0}, transition), "connected gangplank support");
+    Check(Near(transition.front().x, -3) && Near(transition.back().x, -2.5f), "transition executes half yard only");
+    FollowMovementGenerator<Player> boarding;
+    Check(boarding.UpdateTransportFollow(&shoreFollower, &deckLead, 50) && shoreFollower.launches == 1,
+          "existing Follow intent walks connected gangplank");
+    Check(shoreFollower.transformed, "ashore segment remains world frame");
+    unsigned crossingQueries = docked.model.rayCalls;
+    boarding.UpdateTransportFollow(&shoreFollower, &deckLead, 50);
+    Check(docked.model.rayCalls == crossingQueries, "transition collision work bounded by recheck timer");
+    shoreFollower.worldMap.edgeX = -1;
+    Check(!BuildTransportTransitionPath(&docked, &shoreFollower, {4, 0, 0}, transition),
+          "missing gangplank gap rejected");
+    boarding.UpdateTransportFollow(&shoreFollower, &deckLead, 100);
+    Check(shoreFollower.stops >= 2 && !shoreFollower.HasUnitState(UNIT_STATE_FOLLOW_MOVE),
+          "departure stops old crossing segment");
+    unsigned failedQueries = docked.model.rayCalls;
+    boarding.UpdateTransportFollow(&shoreFollower, &deckLead, 200);
+    Check(docked.model.rayCalls == failedQueries, "unsafe connection uses bounded retry backoff");
+    shoreFollower.worldMap.edgeX = 0;
+    shoreFollower.worldMap.floor = -10;
+    Check(!BuildTransportTransitionPath(&docked, &shoreFollower, {4, 0, 0}, transition),
+          "water or lower world floor rejected");
+    shoreFollower.worldMap.floor = 0;
+    shoreFollower.worldMap.door = true;
+    Check(!BuildTransportTransitionPath(&docked, &shoreFollower, {4, 0, 0}, transition),
+          "closed doorway rejects crossing");
+    shoreFollower.worldMap.door = false;
+    docked.model.wall = true;
+    Check(!BuildTransportTransitionPath(&docked, &shoreFollower, {4, 0, 0}, transition),
+          "carrier railing rejects crossing");
+    docked.model.wall = false;
+    docked.z = 96.5f;
+    Check(!BuildTransportTransitionPath(&docked, &shoreFollower, {4, 0, 96.5f}, transition),
+          "lift on different floor cannot board");
+    docked.z = 0;
+    docked.model.minX = .1f;
+    Check(!BuildTransportTransitionPath(&docked, &shoreFollower, {4, 0, 0}, transition),
+          "small unsupported edge gap is detected");
+    docked.model.minX = 0;
+    Player leaving, landLead;
+    Board(leaving, docked, {3, 0, 0});
+    leaving.worldMap.ground = true;
+    landLead.worldPosition = {-3, 0, 0};
+    FollowMovementGenerator<Player> disembark;
+    Check(disembark.UpdateTransportFollow(&leaving, &landLead, 50) && leaving.launches == 1,
+          "connected disembark follows normally");
+    Check(!leaving.transformed && Near(leaving.launched.back().x, 2.5f),
+          "disembark segment local until real contact ends");
+    Player edgeFollower;
+    Board(edgeFollower, docked, {.1f, 0, 0});
+    edgeFollower.worldMap.ground = true;
+    Check(BuildTransportFollowPath(&docked, &edgeFollower, {3, 0, 0}, transition),
+          "new passenger can clear supported gangplank edge");
+    edgeFollower.worldMap.ground = false;
+    Check(!BuildTransportFollowPath(&docked, &edgeFollower, {3, 0, 0}, transition),
+          "unsupported body overhang still held");
+    shoreFollower.worldMap.floor = 0;
+    shoreFollower.worldMap.edgeX = 0;
+    Board(shoreFollower, docked, {.1f, 0, 0});
+    unsigned beforeBoard = shoreFollower.launches;
+    boarding.UpdateTransportFollow(&shoreFollower, &deckLead, 50);
+    Check(shoreFollower.launches == beforeBoard + 1 && !shoreFollower.transformed,
+          "real boarding rebases world segment to local");
+    Check(Near(shoreFollower.launched.back().x, 4), "boarding never reuses old world destination");
+    docked.passengers.erase(&leaving);
+    leaving.transport = nullptr;
+    leaving.flag = false;
+    leaving.m_movementInfo.transport.guid = {};
+    leaving.worldPosition = {-.1f, 0, 0};
+    unsigned beforeLeave = leaving.launches;
+    disembark.UpdateTransportFollow(&leaving, &landLead, 50);
+    Check(leaving.launches == beforeLeave && leaving.disables > 0,
+          "real disembark retires local spline before ground path");
+    Transport elevator;
+    Player rider, liftLead;
+    Board(rider, elevator, {-2, 0, 0});
+    Board(liftLead, elevator, {0, 0, 0});
+    FollowMovementGenerator<Player> liftFollow;
+    liftFollow.UpdateTransportFollow(&rider, &liftLead, 50);
+    unsigned liftLaunches = rider.launches;
+    elevator.z += 96.5f;
+    liftFollow.UpdateTransportFollow(&rider, &liftLead, 50);
+    Check(rider.launches == liftLaunches, "static elevator uses unchanged local offsets");
+    rider.m_movementInfo.transport.pos = {rider.launched.back().x, rider.launched.back().y, rider.launched.back().z};
+    rider.spline.done = true;
+    liftFollow.UpdateTransportFollow(&rider, &liftLead, 50);
+    Check(rider.informs == 1, "elevator local endpoint arrival observed");
+    rider.m_movementInfo.transport.pos.x = -3;
+    liftFollow.UpdateTransportFollow(&rider, &liftLead, 50);
+    Check(rider.launches == liftLaunches + 1 && rider.informs == 1, "displaced follower replans for stationary lead");
+    liftLaunches = rider.launches;
+    Transport otherCarrier;
+    otherCarrier.guid = {99};
+    Board(liftLead, otherCarrier, {0, 0, 0});
+    liftFollow.UpdateTransportFollow(&rider, &liftLead, 50);
+    Check(rider.launches == liftLaunches && !rider.HasUnitState(UNIT_STATE_FOLLOW_MOVE),
+          "different verified carriers hold");
+    Player ackOwner, ackLead;
+    Board(ackOwner, docked, {2, 0, 0});
+    Board(ackLead, docked, {3, 0, 0});
+    FollowMovementGenerator<Player> ackFollow;
+    ackFollow.followTarget = &ackLead;
+    ackLead.world = false;
+    ackLead.map = 9;
+    Check(ackFollow.DoUpdate(&ackOwner, 50), "actual DoUpdate retains same-carrier map ACK Follow");
+    ackOwner.alive = false;
+    Check(!ackFollow.DoUpdate(&ackOwner, 50), "dead owner keeps normal lifecycle");
+    ackOwner.alive = true;
+    ackFollow.followTarget = nullptr;
+    Check(!ackFollow.DoUpdate(&ackOwner, 50), "lost target keeps normal lifecycle");
+    FollowMovementGenerator<Player> groundMain;
+    groundMain.followTarget = &groundB;
+    Check(!groundMain.DoUpdate(&groundA, 50), "actual ground preamble reaches unchanged normal path");
+    Transport hoverCarrier;
+    hoverCarrier.x = 500;
+    hoverCarrier.y = -300;
+    hoverCarrier.z = 96.5f;
+    hoverCarrier.o = float(M_PI / 2);
+    Creature hoverOwner, hoverLead;
+    hoverOwner.hover = 1;
+    hoverLead.hover = 2;
+    Board(hoverOwner, hoverCarrier, {-3, 0, 1});
+    Board(hoverLead, hoverCarrier, {0, 0, 2});
+    FollowMovementGenerator<Creature> hoverFollow;
+    Check(hoverFollow.UpdateTransportFollow(&hoverOwner, &hoverLead, 50) && hoverOwner.launches == 1,
+          "hover owner and lead keep real deck contact");
+    Check(Near(hoverOwner.launched.front().z, 1) && Near(hoverOwner.launched.back().z, 1),
+          "local path preserves owner hover origin independently of lead hover");
+    hoverCarrier.z += 96.5f;
+    hoverCarrier.o += float(M_PI / 2);
+    hoverFollow.UpdateTransportFollow(&hoverOwner, &hoverLead, 50);
+    Check(hoverOwner.launches == 1, "hover follow remains local during rotating elevator travel");
+    Player hoveringShore;
+    hoveringShore.hover = 1;
+    hoveringShore.worldPosition = {-3, 0, 1};
+    hoveringShore.worldMap.ground = true;
+    Check(BuildTransportTransitionPath(&docked, &hoveringShore, {4, 0, 1}, transition),
+          "hovering connected transition probes feet rather than floating origin");
+    Check(Near(transition.front().z, 1) && Near(transition.back().z, 1), "world transition preserves hover origin");
+    Player groundFollower, vehicleRider, groundVehicle;
+    vehicleRider.vehicle = true;
+    vehicleRider.vehicleBase = &groundVehicle;
+    vehicleRider.flag = true;
+    vehicleRider.m_movementInfo.transport.guid = {77};
+    FollowMovementGenerator<Player> riderFollow;
+    Check(!riderFollow.UpdateTransportFollow(&groundFollower, &vehicleRider, 50),
+          "target ground-vehicle frame preserves ordinary world Follow");
+    Check(groundFollower.disables == 0 && groundFollower.stops == 0,
+          "target vehicle flag alone does not pause ground follower");
+    Player seatedOwner, unseatedLead;
+    seatedOwner.vehicle = true;
+    seatedOwner.vehicleBase = &groundVehicle;
+    FollowMovementGenerator<Player> seatedFollow;
+    Check(seatedFollow.UpdateTransportFollow(&seatedOwner, &unseatedLead, 50) && seatedOwner.launches == 0,
+          "seated follower cannot walk its vehicle");
+    groundVehicle.transport = &docked;
+    Check(riderFollow.UpdateTransportFollow(&groundFollower, &vehicleRider, 50) && groundFollower.launches == 0,
+          "vehicle rider nested on real carrier safely holds unverified crossing");
+    std::cout << checks << " transport Follow checks passed\n";
+}

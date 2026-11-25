@@ -96,9 +96,11 @@ public:
 
     Unit* GetTarget() const { return AbstractFollower::GetTarget(); }
 
-    void unitSpeedChanged() { _lastTargetPosition.reset(); }
+    void unitSpeedChanged() { _lastTargetPosition.reset(); _lastTransportTargetPosition.reset(); }
 
     bool PositionOkay(Unit* target, bool isPlayerPet, bool& targetIsMoving, uint32 diff);
+
+    bool UpdateTransportFollow(T* owner, Unit* target, uint32 diff);
 
     static void _clearUnitStateMove(T* u) { u->ClearUnitState(UNIT_STATE_FOLLOW_MOVE); }
     static void _addUnitStateMove(T* u) { u->AddUnitState(UNIT_STATE_FOLLOW_MOVE); }
@@ -112,6 +114,13 @@ private:
 
     Optional<Position> _lastTargetPosition;
     Optional<Position> _lastPredictedPosition;
+    Optional<Position> _lastTransportTargetPosition;
+    Optional<Position> _transportDestination;
+    ObjectGuid _transportFrame;
+    TimeTrackerSmall _transportRecheckTimer{0};
+    TimeTrackerSmall _transportTransitionTimer{0};
+    bool _transportFollowActive = false;
+    bool _transportTransitionActive = false;
     float _range;
     ChaseAngle _angle;
     bool _inheritWalkState;

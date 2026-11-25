@@ -18,6 +18,9 @@
 #include "TargetedMovementGenerator.h"
 #include "Creature.h"
 #include "CreatureAI.h"
+#include "GameObjectModel.h"
+#include "Map.h"
+#include <G3D/Ray.h>
 #include "MoveSplineInit.h"
 #include "Pet.h"
 #include "Player.h"
@@ -607,13 +610,420 @@ bool FollowMovementGenerator<T>::PositionOkay(Unit* target, bool isPlayerPet, bo
     return true;
 }
 
+// Transport paths are local to the carrier. World terrain paths can select the ground below its deck.
+static bool IsVerifiedFollowPassenger(Unit const* unit, Transport const* transport)
+{
+    if (!transport || unit->GetVehicle() || unit->GetTransport() != transport ||
+        !unit->HasUnitMovementFlag(MOVEMENTFLAG_ONTRANSPORT) ||
+        unit->m_movementInfo.transport.guid != transport->GetGUID())
+        return false;
+
+    if (transport->GetPassengers().count(const_cast<Unit*>(unit)))
+        return true;
+
+    MotionTransport const* motion = transport->ToMotionTransport();
+    return motion && motion->GetStaticPassengers().count(const_cast<Unit*>(unit));
+}
+
+static bool FollowPassengerTeleporting(Unit const* unit)
+{
+    Player const* player = unit->ToPlayer();
+    return player && player->IsBeingTeleported();
+}
+
+static bool TransportFollowDeckPoint(Transport const* transport, Unit const* owner, G3D::Vector3& local)
+{
+    if (!transport->m_model || !transport->m_model->isEnabled() ||
+        !std::isfinite(local.x) || !std::isfinite(local.y) || !std::isfinite(local.z))
+        return false;
+
+    G3D::Vector3 world = local;
+    world.z -= owner->GetHoverHeight();
+    transport->CalculatePassengerPosition(world.x, world.y, world.z);
+    // Only a surface at the expected feet height is contact, not another deck far below the passenger.
+    float distance = 1.2f;
+    G3D::Ray ray(world + G3D::Vector3(0.0f, 0.0f, 0.6f), G3D::Vector3(0.0f, 0.0f, -1.0f));
+    if (!transport->m_model->intersectRay(ray, distance, false, owner->GetPhaseMask(),
+        VMAP::ModelIgnoreFlags::Nothing) || !std::isfinite(distance) || distance < 0.0f || distance > 1.2f)
+        return false;
+
+    world.z += 0.6f - distance + owner->GetHoverHeight();
+    transport->CalculatePassengerOffset(world.x, world.y, world.z);
+    local = world;
+    return true;
+}
+
+static bool TransportFollowSegmentClear(Transport const* transport, Unit const* owner,
+    G3D::Vector3 const& from, G3D::Vector3 const& to)
+{
+    if (!owner->GetMap()->isInLineOfSight(from.x, from.y, from.z, to.x, to.y, to.z,
+        owner->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing) ||
+        !owner->GetMap()->GetDynamicMapTree().isInLineOfSight(from.x, from.y, from.z,
+            to.x, to.y, to.z, owner->GetPhaseMask(), VMAP::ModelIgnoreFlags::Nothing))
+        return false;
+    G3D::Vector3 delta = to - from;
+    float length = delta.length();
+    if (length <= 0.001f)
+        return true;
+    G3D::Ray ray(from, delta / length);
+    return !transport->m_model->intersectRay(ray, length, false, owner->GetPhaseMask(),
+        VMAP::ModelIgnoreFlags::Nothing);
+}
+
+static bool TransportFollowWorldPoint(Transport const* transport, Unit const* owner, G3D::Vector3& point);
+
+static bool BuildTransportFollowPath(Transport const* transport, Unit const* owner, Position const& destination,
+    Movement::PointsArray& path)
+{
+    G3D::Vector3 start(owner->GetTransOffsetX(), owner->GetTransOffsetY(), owner->GetTransOffsetZ());
+    G3D::Vector3 end(destination.GetPositionX(), destination.GetPositionY(), destination.GetPositionZ());
+    float distance = (end - start).length();
+    if (!std::isfinite(distance) || distance > 40.0f || !transport->m_model)
+        return false;
+
+    uint32 steps = std::max<uint32>(1, static_cast<uint32>(std::ceil(distance / 0.5f)));
+    G3D::Vector3 side(-(end.y - start.y), end.x - start.x, 0.0f);
+    float width = side.length();
+    if (width > 0.001f)
+        side *= owner->GetCollisionRadius() / width;
+    else
+        side = G3D::Vector3(owner->GetCollisionRadius(), 0.0f, 0.0f);
+
+    path.clear();
+    for (uint32 index = 0; index <= steps; ++index)
+    {
+        G3D::Vector3 point = start + (end - start) * (float(index) / float(steps));
+        if (!TransportFollowDeckPoint(transport, owner, point))
+            return false;
+
+        for (uint32 sample = 0; sample < 8; ++sample)
+        {
+            float angle = float(sample) * float(M_PI / 4.0f);
+            G3D::Vector3 edge = point + G3D::Vector3(std::cos(angle), std::sin(angle), 0.0f) *
+                owner->GetCollisionRadius();
+            // A gangplank may support part of the body while the feet have just reached the deck edge.
+            G3D::Vector3 worldEdge = edge;
+            transport->CalculatePassengerPosition(worldEdge.x, worldEdge.y, worldEdge.z);
+            if (!TransportFollowWorldPoint(transport, owner, worldEdge))
+                return false;
+            transport->CalculatePassengerOffset(worldEdge.x, worldEdge.y, worldEdge.z);
+            if (std::fabs(worldEdge.z - point.z) > 0.6f)
+                return false;
+        }
+
+        if (!path.empty())
+        {
+            // Validate the body corridor against this carrier's own model, never the world ground below it.
+            for (float offset : {-1.0f, 0.0f, 1.0f})
+                for (float height : {0.3f, std::max(0.3f, owner->GetCollisionHeight() * 0.75f),
+                    std::max(0.3f, owner->GetCollisionHeight() - 0.05f)})
+                {
+                    G3D::Vector3 from = path.back() + side * offset + G3D::Vector3(0.0f, 0.0f, height);
+                    G3D::Vector3 to = point + side * offset + G3D::Vector3(0.0f, 0.0f, height);
+                    transport->CalculatePassengerPosition(from.x, from.y, from.z);
+                    transport->CalculatePassengerPosition(to.x, to.y, to.z);
+                    if (!TransportFollowSegmentClear(transport, owner, from, to))
+                        return false;
+                }
+        }
+        path.push_back(point);
+    }
+    return true;
+}
+
+static bool TransportFollowWorldPoint(Transport const* transport, Unit const* owner, G3D::Vector3& point)
+{
+    G3D::Vector3 local = point;
+    transport->CalculatePassengerOffset(local.x, local.y, local.z);
+    bool deck = TransportFollowDeckPoint(transport, owner, local);
+    if (deck)
+        transport->CalculatePassengerPosition(local.x, local.y, local.z);
+
+    float feetZ = point.z - owner->GetHoverHeight();
+    float floor = owner->GetMap()->GetHeight(owner->GetPhaseMask(), point.x, point.y, feetZ + 0.6f, true, 1.2f);
+    bool ground = std::isfinite(floor) && std::fabs(floor - feetZ) <= 0.6f;
+    floor += owner->GetHoverHeight();
+    if (!deck && !ground)
+        return false;
+
+    point.z = ground && (!deck || floor > local.z) ? floor : local.z;
+    return true;
+}
+
+static bool BuildTransportTransitionPath(Transport const* transport, Unit const* owner, Position const& destination,
+    Movement::PointsArray& path)
+{
+    G3D::Vector3 start(owner->GetPositionX(), owner->GetPositionY(), owner->GetPositionZ());
+    G3D::Vector3 end(destination.GetPositionX(), destination.GetPositionY(), destination.GetPositionZ());
+    float distance = (end - start).length();
+    if (!transport->m_model || !std::isfinite(distance) || distance > 12.0f || distance < 0.01f)
+        return false;
+
+    if (!owner->GetTransport())
+    {
+        G3D::Vector3 local = end;
+        transport->CalculatePassengerOffset(local.x, local.y, local.z);
+        if (!TransportFollowDeckPoint(transport, owner, local))
+            return false;
+    }
+    else
+    {
+        float feetZ = end.z - owner->GetHoverHeight();
+        float floor = owner->GetMap()->GetHeight(owner->GetPhaseMask(), end.x, end.y, feetZ + 0.6f, true, 1.2f);
+        if (!std::isfinite(floor) || std::fabs(floor - feetZ) > 0.6f)
+            return false;
+    }
+
+    uint32 steps = std::max<uint32>(1, static_cast<uint32>(std::ceil(distance / 0.25f)));
+    G3D::Vector3 side(-(end.y - start.y), end.x - start.x, 0.0f);
+    float width = side.length();
+    if (width > 0.001f)
+        side *= owner->GetCollisionRadius() / width;
+    else
+        side = G3D::Vector3(owner->GetCollisionRadius(), 0.0f, 0.0f);
+
+    Movement::PointsArray supported;
+    for (uint32 index = 0; index <= steps; ++index)
+    {
+        G3D::Vector3 point = start + (end - start) * (float(index) / float(steps));
+        if (!TransportFollowWorldPoint(transport, owner, point))
+            return false;
+        for (uint32 sample = 0; sample < 8; ++sample)
+        {
+            float angle = float(sample) * float(M_PI / 4.0f);
+            G3D::Vector3 edge = point + G3D::Vector3(std::cos(angle), std::sin(angle), 0.0f) *
+                owner->GetCollisionRadius();
+            if (!TransportFollowWorldPoint(transport, owner, edge) || std::fabs(edge.z - point.z) > 0.6f)
+                return false;
+        }
+
+        if (!supported.empty())
+            for (float offset : {-1.0f, 0.0f, 1.0f})
+                for (float height : {0.3f, std::max(0.3f, owner->GetCollisionHeight() * 0.75f),
+                    std::max(0.3f, owner->GetCollisionHeight() - 0.05f)})
+                {
+                    G3D::Vector3 from = supported.back() + side * offset + G3D::Vector3(0.0f, 0.0f, height);
+                    G3D::Vector3 to = point + side * offset + G3D::Vector3(0.0f, 0.0f, height);
+                    if (!TransportFollowSegmentClear(transport, owner, from, to))
+                        return false;
+                }
+        supported.push_back(point);
+    }
+
+    // Recheck the connection before another half yard. Departure must not leave a long world spline active.
+    path.clear();
+    path.push_back(supported.front());
+    float travel = 0.0f;
+    for (std::size_t index = 1; index < supported.size(); ++index)
+    {
+        float length = (supported[index] - path.back()).length();
+        if (travel + length > 0.5f)
+        {
+            path.push_back(path.back() + (supported[index] - path.back()) * ((0.5f - travel) / length));
+            break;
+        }
+        path.push_back(supported[index]);
+        travel += length;
+        if (travel >= 0.5f)
+            break;
+    }
+    return path.size() > 1;
+}
+
+template<class T>
+bool FollowMovementGenerator<T>::UpdateTransportFollow(T* owner, Unit* target, uint32 diff)
+{
+    Transport* ownerTransport = owner->GetTransport();
+    Transport* targetTransport = target->GetTransport();
+    bool targetVehicleOnCarrier = target->GetVehicle() && target->GetVehicleBase() &&
+        target->GetVehicleBase()->GetTransport();
+    // A ground vehicle rider still has a normal world follow position; its ONTRANSPORT flag is a vehicle frame.
+    bool transportFrame = ownerTransport || targetTransport || owner->GetVehicle() || targetVehicleOnCarrier ||
+        owner->HasUnitMovementFlag(MOVEMENTFLAG_ONTRANSPORT) ||
+        (!target->GetVehicle() && target->HasUnitMovementFlag(MOVEMENTFLAG_ONTRANSPORT));
+    if (!transportFrame && !_transportFollowActive)
+        return false;
+
+    ObjectGuid frame = ownerTransport ? ownerTransport->GetGUID() : ObjectGuid::Empty;
+    bool frameChanged = !_transportFollowActive || _transportFrame != frame;
+    bool ownerFrameReady = owner->IsInWorld() && !FollowPassengerTeleporting(owner) &&
+        (ownerTransport ? owner->IsInMap(ownerTransport) && IsVerifiedFollowPassenger(owner, ownerTransport) :
+            !owner->GetVehicle() && !owner->HasUnitMovementFlag(MOVEMENTFLAG_ONTRANSPORT) &&
+            !owner->m_movementInfo.transport.guid);
+    if (frameChanged)
+    {
+        // Do not sample an old world/carrier spline after its coordinate frame has changed.
+        owner->DisableSpline();
+        if (ownerFrameReady)
+            owner->StopMovingOnCurrentPos();
+        owner->ClearUnitState(UNIT_STATE_FOLLOW_MOVE);
+        i_path = nullptr;
+        _lastTargetPosition.reset();
+        _lastPredictedPosition.reset();
+        _lastTransportTargetPosition.reset();
+        _transportDestination.reset();
+        _transportTransitionActive = false;
+        _transportRecheckTimer.Reset(0);
+        _transportTransitionTimer.Reset(0);
+        _transportFrame = frame;
+    }
+    _transportFollowActive = transportFrame;
+    if (!transportFrame)
+        return false;
+
+    bool crossing = bool(ownerTransport) != bool(targetTransport);
+    Transport* connection = ownerTransport ? ownerTransport : targetTransport;
+    bool crossingReady = crossing && !owner->GetVehicle() && !target->GetVehicle() && ownerFrameReady &&
+        (ownerTransport ? IsVerifiedFollowPassenger(owner, connection) &&
+            !target->HasUnitMovementFlag(MOVEMENTFLAG_ONTRANSPORT) && !target->m_movementInfo.transport.guid :
+            IsVerifiedFollowPassenger(target, connection)) && owner->IsInMap(target) && owner->IsInMap(connection) &&
+        owner->InSamePhase(target) && owner->InSamePhase(connection) && target->IsInWorld() &&
+        connection->IsInWorld() && !FollowPassengerTeleporting(target);
+    Creature* creature = owner->ToCreature();
+    bool movementBlocked = owner->HasUnitState(UNIT_STATE_NOT_MOVE) ||
+        (creature && creature->IsMovementPreventedByCasting());
+    if (crossingReady && !movementBlocked)
+    {
+        if (!_transportTransitionActive)
+        {
+            owner->StopMovingOnCurrentPos();
+            _transportTransitionActive = true;
+            _transportTransitionTimer.Reset(0);
+        }
+        if (!_transportTransitionTimer.Passed())
+        {
+            _transportTransitionTimer.Update(diff);
+            if (!_transportTransitionTimer.Passed())
+                return true;
+        }
+        _lastTransportTargetPosition.reset();
+        float range = owner->GetCombatReach() + _range;
+        float angle = target->GetOrientation() + _angle.RelativeAngle;
+        Position destination(target->GetPositionX() + std::cos(angle) * range,
+            target->GetPositionY() + std::sin(angle) * range,
+            target->GetPositionZ() - target->GetHoverHeight() + owner->GetHoverHeight(), target->GetOrientation());
+        Movement::PointsArray path;
+        if (!BuildTransportTransitionPath(connection, owner, destination, path))
+        {
+            _transportTransitionTimer.Reset(500);
+            if (!owner->movespline->Finalized())
+                owner->StopMovingOnCurrentPos();
+            owner->ClearUnitState(UNIT_STATE_FOLLOW_MOVE);
+            return true;
+        }
+        _transportTransitionTimer.Reset(100);
+        if (!owner->movespline->Finalized())
+            return true;
+
+        Movement::MoveSplineInit init(owner);
+        if (ownerTransport)
+        {
+            for (G3D::Vector3& point : path)
+                connection->CalculatePassengerOffset(point.x, point.y, point.z);
+            init.DisableTransportPathTransformations();
+        }
+        init.MovebyPath(path);
+        if (_inheritWalkState)
+            init.SetWalk(target->IsWalking());
+        owner->AddUnitState(UNIT_STATE_FOLLOW_MOVE);
+        init.Launch();
+        return true;
+    }
+    if (_transportTransitionActive)
+    {
+        owner->DisableSpline();
+        if (ownerFrameReady)
+            owner->StopMovingOnCurrentPos();
+        _transportTransitionActive = false;
+        _lastTransportTargetPosition.reset();
+    }
+
+    bool verified = ownerTransport && ownerTransport == targetTransport &&
+        IsVerifiedFollowPassenger(owner, ownerTransport) && IsVerifiedFollowPassenger(target, ownerTransport);
+    bool coherent = verified && owner->IsInWorld() && target->IsInWorld() && ownerTransport->IsInWorld() &&
+        owner->IsInMap(target) && owner->IsInMap(ownerTransport) && owner->InSamePhase(target) &&
+        owner->InSamePhase(ownerTransport) && !FollowPassengerTeleporting(owner) && !FollowPassengerTeleporting(target);
+    if (!coherent || movementBlocked)
+    {
+        if (!owner->movespline->Finalized() || frameChanged)
+        {
+            owner->DisableSpline();
+            if (ownerFrameReady)
+                owner->StopMovingOnCurrentPos();
+        }
+        owner->ClearUnitState(UNIT_STATE_FOLLOW_MOVE);
+        _lastTransportTargetPosition.reset();
+        return true;
+    }
+
+    if (!_transportRecheckTimer.Passed())
+    {
+        _transportRecheckTimer.Update(diff);
+        if (!_transportRecheckTimer.Passed())
+            return true;
+    }
+
+    Position local = target->m_movementInfo.transport.pos;
+    bool unchanged = _lastTransportTargetPosition && local.GetExactDistSq(&*_lastTransportTargetPosition) <= 0.25f &&
+        std::fabs(std::remainder(local.GetOrientation() - _lastTransportTargetPosition->GetOrientation(),
+            float(2.0f * M_PI))) <= 0.1f;
+    bool arrived = _transportDestination && owner->m_movementInfo.transport.pos.GetExactDistSq(
+        &*_transportDestination) <= 0.0625f;
+    if (unchanged && (!owner->movespline->Finalized() || arrived))
+    {
+        if (owner->HasUnitState(UNIT_STATE_FOLLOW_MOVE) && owner->movespline->Finalized())
+        {
+            owner->ClearUnitState(UNIT_STATE_FOLLOW_MOVE);
+            MovementInform(owner);
+        }
+        return true;
+    }
+
+    float angle = local.GetOrientation() + _angle.RelativeAngle;
+    float range = owner->GetCombatReach() + _range;
+    Position destination(local.GetPositionX() + std::cos(angle) * range,
+        local.GetPositionY() + std::sin(angle) * range,
+        local.GetPositionZ() - target->GetHoverHeight() + owner->GetHoverHeight(), local.GetOrientation());
+    Movement::PointsArray path;
+    if (!BuildTransportFollowPath(ownerTransport, owner, destination, path))
+    {
+        if (!owner->movespline->Finalized())
+            owner->StopMovingOnCurrentPos();
+        owner->ClearUnitState(UNIT_STATE_FOLLOW_MOVE);
+        _transportRecheckTimer.Reset(500);
+        return true;
+    }
+
+    _lastTransportTargetPosition = local;
+    _transportDestination = Position(path.back().x, path.back().y, path.back().z, local.GetOrientation());
+    owner->AddUnitState(UNIT_STATE_FOLLOW_MOVE);
+    Movement::MoveSplineInit init(owner);
+    init.DisableTransportPathTransformations();
+    init.MovebyPath(path);
+    init.SetFacing(local.GetOrientation());
+    if (_inheritWalkState)
+        init.SetWalk(target->IsWalking());
+    if (_inheritSpeed)
+    {
+        G3D::Vector3 world = path.back();
+        ownerTransport->CalculatePassengerPosition(world.x, world.y, world.z);
+        if (Optional<float> velocity = GetVelocity(owner, target, world, owner->IsGuardian()))
+            init.SetVelocity(*velocity);
+    }
+    init.Launch();
+    return true;
+}
+
 template<class T>
 bool FollowMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
 {
-    if (!GetTarget() || !GetTarget()->IsInWorld() || !owner->IsInMap(GetTarget()))
+    if (!owner || !owner->IsAlive() || !GetTarget())
         return false;
 
-    if (!owner || !owner->IsAlive())
+    if (UpdateTransportFollow(owner, GetTarget(), time_diff))
+        return true;
+
+    if (!GetTarget()->IsInWorld() || !owner->IsInMap(GetTarget()))
         return false;
 
     Creature* cOwner = owner->ToCreature();
@@ -752,6 +1162,13 @@ void FollowMovementGenerator<T>::DoInitialize(T* owner)
 {
     i_path = nullptr;
     _lastTargetPosition.reset();
+    _lastTransportTargetPosition.reset();
+    _transportDestination.reset();
+    _transportFollowActive = false;
+    _transportTransitionActive = false;
+    _transportFrame.Clear();
+    _transportRecheckTimer.Reset(0);
+    _transportTransitionTimer.Reset(0);
     owner->AddUnitState(UNIT_STATE_FOLLOW);
 }
 
