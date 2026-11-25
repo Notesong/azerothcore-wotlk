@@ -2088,3 +2088,6 @@ item-ID exception or unrestricted item use.
 The same existing use_item action should advertise cooking_recipe_learn_v1 for an eligible
 owned recipe book. After normal learning succeeds, inspect the known Cooking recipe and
 its output count; an accepted use request alone is not learning proof.
+
+Live check on November 25: the owned Cranberry recipe book is supported and ready at Cooking160/225,
+with use_item advertised for its real item GUID. The book remains available for Vesper to learn.

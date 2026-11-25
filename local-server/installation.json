@@ -3,7 +3,7 @@
   "Root": "C:\\Games\\AzerothCore",
   "CoreRepository": "https://github.com/mod-playerbots/azerothcore-wotlk.git",
   "CoreBranch": "feat/vesper-bag-report-2026-11-14",
-  "CoreCommit": "4d768de68430eafd39d91bda188d1acf82a762c8",
+  "CoreCommit": "b903209b877c5a94feb53862b678fb257efe59e1",
   "PlayerbotsCommit": "ecc4a537a3b43056e412fae63fb4a4271849b472",
   "AutoBalanceCommit": "1d707cb61a0962ab01e4123681e2d3b66cc558a2",
   "Configuration": "RelWithDebInfo x64",
@@ -1404,5 +1404,37 @@
     "OfflineChecksValidated": true,
     "LiveExitPlaytestPending": true,
     "ExitSuccessNotClaimedByInstallation": true
+  },
+  "LastNativeCookingRecipeLearningUTC": "2026-11-25T22:32:31.710970+00:00",
+  "NativeCookingRecipeLearning": {
+    "Scope": "cooking_recipe_learn_v1",
+    "Source": "native_item_template_and_spell_dbc",
+    "NormalDBCBoundClassification": true,
+    "ZeroBaseCreateItemQuantityUsesNormalMinimumOne": true,
+    "ClassificationNotUniversalRecipeSupport": true,
+    "NormalOwnedItemUseAndRecipeKnowledgeProofPreserved": true,
+    "NoRecipeGrantOrFreeLearning": true,
+    "CraftingRecipeExecutionGuardsPreserved": true,
+    "UncertainOriginalRequestFencesPreserved": true,
+    "PresenceUnchanged": true,
+    "GatewayUnchanged": true,
+    "ExistingModelsSettingsMoonAndIndependentLaunchersPreserved": true,
+    "SourceSnapshots": {
+      "presence": {
+        "commit": "194858cb4d844303325103128343042ba771fa86",
+        "receipt_sha256": "ceca7644aa7739a08ed4cb0e83e4c69c57c72b00f798e3fdf00b6cf20543e04a",
+        "file_count": 7,
+        "pushed": false
+      },
+      "gateway": {
+        "commit": "9bd4b3e2d7dec8027783776b3e49b387c3d5cbef",
+        "receipt_sha256": "b9e556daa7eb330ceb32aebde0fba99288e5fed463a81cb4cac70490aa91f2a5",
+        "file_count": 3,
+        "pushed": false
+      }
+    },
+    "AppSourceManifestSHA256": "834f79eb5b76d67f9e1434e30e9919b55959cc601a4cab3b43ac1fd5396c853a",
+    "OfflineChecksValidated": true,
+    "LiveRecipeLearningPending": true
   }
 }

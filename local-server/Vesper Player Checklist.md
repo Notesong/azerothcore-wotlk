@@ -1135,5 +1135,5 @@ that earlier test state; they are not the current running state.
 - [x] Match the core's minimum-one count normalization without adding an item-ID exception.
 - [x] Retain the recipe family's normal eligibility/effect/target/script checks and reject
   negative computed counts, random dice and scaling in newly accepted negative-base cases.
-- [ ] Verify live book use advertises cooking_recipe_learn_v1 and ordinary learning produces
-  known recipe66035 with output44840/count1.
+- [x] Verify live item46805 advertises cooking_recipe_learn_v1, supported/ready true at Cooking160.
+- [ ] Verify normal learning produces known recipe66035 with output44840/count1.
