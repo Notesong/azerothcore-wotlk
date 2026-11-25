@@ -1105,6 +1105,21 @@ spending and additional targeted item mechanics. Ordinary game-object
 interaction and known unit-targeted spell casting already exist, but do not cover
 every quest mechanic.
 
+## Ships, zeppelins and route signs — prepared November 24
+
+A route sign can have the same label as a ship. The confirmed “Orgrimmar Zeppelin” object at the
+Tirisfal tower is a static signpost, not the moving transport. Its name does not establish arrival,
+boarding or a destination to walk toward. Interacting with a sign is not evidence of boarding.
+
+The transport-awareness update adds native sign semantics, nearby actual moving-transport objects
+and current passenger/coordinate-frame facts. These are observations, not new boarding controls.
+A missing nearby entry means not observed within that snapshot's map, visibility and radius limits.
+Unknown movement stays unknown; a route's elapsed progress alone does not prove departure.
+
+Installation and live observation checks are pending. Walking to deck coordinates is not verified
+passenger registration. Reliable boarding, movement aboard, disembarkation and cross-map journeys
+remain separate work; no teleport or automatic boarding bypass is introduced here.
+
 ## Flight masters and flightpaths
 
 Bring Vesper beside a friendly flight master. You can ask in party chat:

@@ -602,6 +602,15 @@ is not proof that an item exists on this corpse.
 - [ ] Broaden grounded role facts for direct healing, damage and utility abilities beyond the current support subset.
 - [ ] Demonstrate interrupt, cleanse, stun and emergency healing when actually available and appropriate. Respect protection/taming restrictions and verify the spell's real outcome.
 
+## Transport perception — prepared November 24
+
+- [x] Diagnose the Tirisfal route-sign confusion from native data and exact MCP action receipts:
+  entry 195458, “Orgrimmar Zeppelin,” is a generic signpost using display 9036, not the moving ship.
+- [ ] Install and verify native sign/transport facts and both compact model projections during play.
+- [ ] Implement reliable ordinary transport boarding, movement aboard, disembarkation and cross-map
+  continuation. The socketless Presence actor does not yet use native Playerbots' passenger checks;
+  deck coordinates or an accepted interaction are not proof that Vesper is aboard.
+
 ## 12. Travel, hearth, taxis, inn binding and mounts — partial
 
 - [x] Short-range same-map pathfinding and persistent following provide local travel mechanics.

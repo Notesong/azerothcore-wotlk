@@ -1,0 +1,129 @@
+#include "transport-awareness-fakes.h"
+@@PRODUCTION_FACTS@@
+int main()
+{
+    unsigned checks = 0;
+    auto check = [&checks](bool value)
+    {
+        ++checks;
+        if (!value)
+            std::cerr << "Failed awareness check " << checks << "\n";
+        assert(value);
+    };
+    {
+        GameObject sign; sign.name = "Orgrimmar Zeppelin"; sign.entry = 195458; sign.info.displayId = 9036;
+        sGameObjectDisplayInfoStore.rows[9036] = {R"(WORLD\EXPANSION02\DOODADS\GENERIC\FORSAKEN\FK_SIGNPOST_SIGN.MDX)"};
+        auto facts = ObjectSemantics(&sign);
+        check(facts.at("kind") == "route_sign" && facts.at("source") == "gameobject_type_and_display_model");
+        check(facts.at("model_asset") == "fk_signpost_sign.mdx"
+            && std::string(facts.at("label").as_string()) == sign.name);
+        check(!facts.at("is_transport").as_bool() && !facts.at("builtin_interaction").as_bool());
+        check(!facts.at("presence_proves_transport_arrival").as_bool());
+        sign.name = "Unrelated label"; sign.entry = 1;
+        check(ObjectSemantics(&sign).at("kind") == "route_sign"); // Model/type, never an entry/name blacklist.
+        sign.type = GAMEOBJECT_TYPE_MO_TRANSPORT;
+        check(ObjectSemantics(&sign).empty());
+        sign.type = GAMEOBJECT_TYPE_GENERIC;
+        sGameObjectDisplayInfoStore.rows[9036] = {"world/forsaken/fk_signpost_sign.mdx"};
+        check(ObjectSemantics(&sign).at("kind") == "route_sign");
+        sGameObjectDisplayInfoStore.rows[9036] = {"world/fk_signpost_sign.mdx/zeppelin.mdx"};
+        check(ObjectSemantics(&sign).empty());
+        sGameObjectDisplayInfoStore.rows[9036] = {"world/zeppelin.mdx"};
+        check(ObjectSemantics(&sign).empty());
+        sGameObjectDisplayInfoStore.rows[9036] = {nullptr};
+        check(ObjectSemantics(&sign).empty());
+        sign.info.displayId = 0;
+        check(ObjectSemantics(&sign).empty());
+    }
+    {
+        Map map, otherMap;
+        Player player; player.map = &map;
+        MotionTransport boat; boat.map = &map; boat.guid = ObjectGuid(100); boat.name = "Actual Zeppelin";
+        boat.progress = 0;
+        auto absent = UnitTransportState(&player);
+        check(absent.at("state") == "not_on_transport" && !absent.at("onboard").as_bool());
+        check(absent.at("transport").is_null() && absent.at("passenger_local_position").is_null());
+        player.transport = &boat;
+        auto pointerOnly = UnitTransportState(&player);
+        check(pointerOnly.at("state") == "inconsistent" && pointerOnly.at("onboard").is_null());
+        boat.passengers.insert(&player); player.flag = true; player.m_movementInfo.transport.guid = boat.guid;
+        player.m_movementInfo.transport.pos = {2, -3, 4, 1};
+        auto onboard = UnitTransportState(&player);
+        check(onboard.at("state") == "onboard" && onboard.at("onboard").as_bool());
+        check(onboard.at("registered_passenger").as_bool() && onboard.at("on_transport_flag").as_bool());
+        check(onboard.at("passenger_local_position").as_object().at("y").to_number<double>() == -3);
+        check(onboard.at("transport").as_object().at("guid") == "100");
+        check(onboard.at("transport").as_object().at("moving").is_null()
+            && onboard.at("transport").as_object().at("docked").is_null());
+        boat.progress = 12345;
+        auto progress = UnitTransportState(&player).at("transport").as_object();
+        check(progress.at("path_progress_ms") == 12345 && progress.at("moving").is_null());
+        player.m_movementInfo.transport.guid = ObjectGuid();
+        check(player.GetTransGUID() == boat.guid); // Core getter is pointer-derived, not independent raw evidence.
+        auto missingFrame = UnitTransportState(&player);
+        check(missingFrame.at("onboard").is_null() && missingFrame.at("movement_info_guid") == "0");
+        player.m_movementInfo.transport.guid = ObjectGuid(101);
+        check(UnitTransportState(&player).at("onboard").is_null());
+        player.vehicle = true;
+        check(UnitTransportState(&player).at("state") == "vehicle_attachment");
+        player.vehicle = false;
+        player.m_movementInfo.transport.guid = boat.guid; boat.passengers.clear();
+        check(UnitTransportState(&player).at("onboard").is_null());
+        boat.passengers.insert(&player); boat.map = &otherMap;
+        check(UnitTransportState(&player).at("onboard").is_null());
+        boat.map = &map; boat.world = false;
+        check(UnitTransportState(&player).at("onboard").is_null());
+        player.transport = nullptr; player.vehicle = true;
+        auto vehicle = UnitTransportState(&player);
+        check(vehicle.at("state") == "vehicle_attachment" && vehicle.at("onboard").is_null());
+        check(boat.passengers.size() == 1 && player.flag); // Facts don't change physical attachment.
+    }
+    {
+        Map map; MotionTransport boat; boat.map = &map; boat.guid = ObjectGuid(200);
+        Unit crew; crew.map = &map; crew.transport = &boat; crew.flag = true;
+        crew.m_movementInfo.transport.guid = boat.guid;
+        boat.staticPassengers.insert(&crew);
+        auto state = UnitTransportState(&crew);
+        check(state.at("registered_passenger").as_bool() && state.at("onboard").as_bool());
+        check(boat.passengers.empty() && boat.staticPassengers.size() == 1);
+    }
+    {
+        Map map, otherMap; Player player; player.map = &map;
+        MotionTransport near; near.map = &map; near.guid = ObjectGuid(1); near.x = 10;
+        MotionTransport far; far.map = &map; far.guid = ObjectGuid(2); far.x = 100;
+        MotionTransport hidden; hidden.map = &map; hidden.guid = ObjectGuid(3); hidden.visible = false;
+        MotionTransport phase; phase.map = &map; phase.guid = ObjectGuid(4); phase.phase = false;
+        MotionTransport gone; gone.map = &map; gone.guid = ObjectGuid(5); gone.world = false;
+        MotionTransport foreign; foreign.map = &otherMap; foreign.guid = ObjectGuid(6);
+        StaticTransport elevator; elevator.map = &map; elevator.guid = ObjectGuid(7); elevator.x = 5;
+        map.transports = {&near, &far, &hidden, &phase, &gone, &foreign, &elevator, nullptr};
+        Json::object result;
+        AddNearbyTransportFacts(&player, 60, result);
+        auto const& rows = result.at("nearby_transports").as_array();
+        check(rows.size() == 2 && rows[0].as_object().at("guid") == "7" && rows[1].as_object().at("guid") == "1");
+        check(rows[0].as_object().at("period_ms") == 12000 && rows[0].as_object().at("type") == 11);
+        auto const& coverage = result.at("nearby_transports_coverage").as_object();
+        check(coverage.at("total") == 2 && coverage.at("complete").as_bool());
+        check(!coverage.at("boarding_action_available").as_bool());
+        check(map.transports.size() == 8 && player.transport == nullptr);
+        map.transports.clear(); AddNearbyTransportFacts(&player, 60, result);
+        check(result.at("nearby_transports").as_array().empty());
+        check(result.at("nearby_transports_coverage").as_object().at("complete").as_bool());
+    }
+    {
+        Map map; Player player; player.map = &map;
+        std::vector<MotionTransport> boats(20);
+        for (uint32 index = 0; index < boats.size(); ++index)
+        {
+            auto& boat = boats[index]; boat.map = &map; boat.guid = ObjectGuid(index + 1); boat.x = float(index);
+            map.transports.insert(&boat);
+        }
+        Json::object result; AddNearbyTransportFacts(&player, 60, result);
+        check(result.at("nearby_transports").as_array().size() == 16);
+        auto const& coverage = result.at("nearby_transports_coverage").as_object();
+        check(coverage.at("total") == 20 && coverage.at("included") == 16 && coverage.at("omitted") == 4);
+        check(!coverage.at("complete").as_bool());
+        check(result.at("nearby_transports").as_array().back().as_object().at("guid") == "16");
+    }
+    std::cout << checks << " extracted read-only object and transport awareness checks passed\n";
+}

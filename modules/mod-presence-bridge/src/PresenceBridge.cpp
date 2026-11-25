@@ -64,6 +64,7 @@
 #include "SpellMgr.h"
 #include "SpellAuras.h"
 #include "Trainer.h"
+#include "Transport.h"
 #include "Util.h"
 #include "World.h"
 #include "WorldPacket.h"
@@ -180,6 +181,106 @@ Json::object PositionOf(WorldObject const* object)
 {
     return {{"x", object->GetPositionX()}, {"y", object->GetPositionY()},
         {"z", object->GetPositionZ()}, {"orientation", object->GetOrientation()}};
+}
+
+Json::object ObjectSemantics(GameObject const* object)
+{
+    auto model = sGameObjectDisplayInfoStore.LookupEntry(object->GetGOInfo()->displayId);
+    if (object->GetGoType() != GAMEOBJECT_TYPE_GENERIC || !model || !model->filename)
+        return {};
+    std::string asset = model->filename;
+    auto separator = asset.find_last_of("\\/");
+    if (separator != std::string::npos)
+        asset.erase(0, separator + 1);
+    for (char& character : asset)
+        if (character >= 'A' && character <= 'Z')
+            character = char(character - 'A' + 'a');
+    if (!asset.ends_with("_signpost_sign.mdx"))
+        return {};
+    return {{"scope", "native_gameobject_semantics_v1"}, {"source", "gameobject_type_and_display_model"},
+        {"kind", "route_sign"}, {"display_id", object->GetGOInfo()->displayId}, {"model_asset", asset},
+        {"label", object->GetName()}, {"is_transport", false}, {"builtin_interaction", false},
+        {"presence_proves_transport_arrival", false},
+        {"meaning", "Static signage carrying a route label, not a transport or boarding target. Its presence does not "
+            "show whether the named transport is here. Generic signs have no built-in Use effect; a dispatched "
+            "interaction does not prove activation, boarding or travel."}};
+}
+
+Json::object TransportIdentity(Transport const* transport)
+{
+    Json::value period = nullptr;
+    if (auto motion = transport->ToMotionTransport())
+        period = motion->GetPeriod();
+    else if (auto fixed = transport->ToStaticTransport())
+        period = fixed->GetPeriod();
+    return {{"guid", std::to_string(transport->GetGUID().GetRawValue())}, {"name", transport->GetName()},
+        {"entry", transport->GetEntry()}, {"type", uint32(transport->GetGoType())},
+        {"map_id", transport->GetMapId()}, {"position", PositionOf(transport)},
+        {"path_progress_ms", transport->GetPathProgress()}, {"period_ms", std::move(period)},
+        {"moving", nullptr}, {"docked", nullptr},
+        {"motion_evidence", "not_sampled; path progress alone is not movement or docking proof"}};
+}
+
+Json::object UnitTransportState(Unit const* unit)
+{
+    Transport const* transport = unit->GetTransport();
+    bool flag = unit->HasUnitMovementFlag(MOVEMENTFLAG_ONTRANSPORT);
+    ObjectGuid movement = unit->m_movementInfo.transport.guid;
+    bool vehicle = unit->GetVehicle() != nullptr;
+    auto contains = [unit](auto const& passengers)
+    {
+        return std::find(passengers.begin(), passengers.end(), unit) != passengers.end();
+    };
+    bool registered = transport && contains(transport->GetPassengers());
+    if (auto motion = transport ? transport->ToMotionTransport() : nullptr)
+        registered = registered || contains(motion->GetStaticPassengers());
+    bool sameMap = transport && transport->IsInWorld() && transport->GetMap() == unit->GetMap();
+    bool verified = !vehicle && transport && sameMap && registered && flag && movement == transport->GetGUID();
+    bool absent = !transport && !flag && !movement && !vehicle;
+    Json::value onboard = verified ? Json::value(true) : absent ? Json::value(false) : Json::value(nullptr);
+    Json::value local = nullptr;
+    if (flag || movement)
+        local = Json::object{{"x", unit->GetTransOffsetX()}, {"y", unit->GetTransOffsetY()},
+            {"z", unit->GetTransOffsetZ()}, {"orientation", unit->GetTransOffsetO()}};
+    return {{"scope", "native_transport_awareness_v1"}, {"source", "native_transport_membership_and_movement_info"},
+        {"state", verified ? "onboard" : absent ? "not_on_transport"
+            : vehicle ? "vehicle_attachment" : "inconsistent"},
+        {"onboard", std::move(onboard)}, {"registered_passenger", registered}, {"on_transport_flag", flag},
+        {"movement_info_guid", std::to_string(movement.GetRawValue())}, {"vehicle_attached", vehicle},
+        {"same_map", sameMap}, {"passenger_local_position", std::move(local)},
+        {"transport", transport ? Json::value(TransportIdentity(transport)) : Json::value(nullptr)}};
+}
+
+void AddNearbyTransportFacts(Player* player, float radius, Json::object& result)
+{
+    std::vector<Transport*> transports;
+    for (Transport* transport : player->GetMap()->GetAllTransports())
+        if (transport && transport->IsInWorld() && transport->GetMap() == player->GetMap()
+            && player->IsWithinDistInMap(transport, radius) && player->CanSeeOrDetect(transport))
+            transports.push_back(transport);
+    std::sort(transports.begin(), transports.end(), [player](Transport* first, Transport* second)
+    {
+        float a = player->GetDistance(first);
+        float b = player->GetDistance(second);
+        return a != b ? a < b : first->GetGUID() < second->GetGUID();
+    });
+    Json::array nearby;
+    for (Transport* transport : transports)
+    {
+        if (nearby.size() == 16)
+            break;
+        Json::object row = TransportIdentity(transport);
+        row["distance"] = player->GetDistance(transport);
+        nearby.emplace_back(std::move(row));
+    }
+    uint32 included = uint32(nearby.size());
+    result["nearby_transports"] = std::move(nearby);
+    result["nearby_transports_coverage"] = Json::object{{"scope", "native_transport_awareness_v1"},
+        {"source", "map_transport_container"}, {"total", transports.size()}, {"included", included},
+        {"omitted", transports.size() - included}, {"complete", transports.size() == included},
+        {"limit", 16}, {"radius_yards", radius}, {"boarding_action_available", false},
+        {"meaning", "Actual visible native transports in this radius, not sign labels. Coordinates alone do not "
+            "prove passenger attachment. No boarding action is provided; movement/docking is not inferred."}};
 }
 
 Json::object HomeBindSnapshot(Player const* player)
@@ -309,7 +410,7 @@ Json::object UnitState(Unit const* unit, uint32 auraLimit = 24)
         {"attack_victim_guid", unit->GetVictim() ? std::to_string(unit->GetVictim()->GetGUID().GetRawValue()) : "0"},
         {"channel_spell_id", unit->GetUInt32Value(UNIT_CHANNEL_SPELL)},
         {"channel_target_guid", std::to_string(unit->GetGuidValue(UNIT_FIELD_CHANNEL_OBJECT).GetRawValue())},
-        {"current_spells", std::move(casts)}};
+        {"current_spells", std::move(casts)}, {"transport_state", UnitTransportState(unit)}};
     if (Creature const* creature = unit->ToCreature())
     {
         if (CreatureTemplate const* info = creature->GetCreatureTemplate())
@@ -8188,6 +8289,8 @@ private:
             state["interact_in_range"] = object->IsWithinDistInMap(player);
             state["line_of_sight"] = player->IsWithinLOSInMap(object);
             state["quest_relevant"] = object->ActivateToQuest(player);
+            if (auto semantics = ObjectSemantics(object); !semantics.empty())
+                state["object_semantics"] = std::move(semantics);
             SpellInfo const* opening = chest ? object->GetSpellForLock(player) : nullptr;
             state["opening_spell_available"] = opening != nullptr;
             if (opening)
@@ -8203,6 +8306,7 @@ private:
             nearbyObjects.push_back(std::move(state));
         }
         result["nearby_objects"] = std::move(nearbyObjects);
+        AddNearbyTransportFacts(player, radius, result);
         Json::array quests;
         for (uint16 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
         {
