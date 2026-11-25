@@ -1036,5 +1036,7 @@ Prioritize one observable loop at a time: verify the facts and action contract, 
   ordinary interaction, without adding a centre-point line-of-sight restriction.
 - [x] Expose scoped native interaction readiness to Body, Social and MCP; keep
   centre LOS diagnostic and preserve NPC, chest-loot, combat and safe-path checks.
-- [ ] Verify Silvermoon Orb of Translocation activation and actual arrival in
-  Undercity in play, then restore the saved autonomous-controller intent.
+- [x] Verify Silvermoon Orb of Translocation activation and actual arrival in
+  Undercity through direct MCP normal interaction, then restore the saved controller intent.
+  Live range was 2 yd and centre LOS remained false; actual arrival matched spell 25649's
+  map 0 destination. Autonomous orb choice remains a separate playtest.

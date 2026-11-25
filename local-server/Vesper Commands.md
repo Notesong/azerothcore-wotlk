@@ -1950,3 +1950,7 @@ Readiness means those prechecks passed, not that an object script completed its
 effect. Verify a teleport using the fresh actor location and map. NPC interaction,
 chest opening, combat, Moon protection, safe approach paths and body clearance
 keep their action-specific validation.
+
+Verified in play on November 25: one normal direct-MCP orb interaction with centre
+LOS false teleported Vesper from Silvermoon to the normal Undercity destination.
+Fresh actor coordinates confirmed arrival, and Qwen resumed after hand-back.

@@ -3,7 +3,7 @@
   "Root": "C:\\Games\\AzerothCore",
   "CoreRepository": "https://github.com/mod-playerbots/azerothcore-wotlk.git",
   "CoreBranch": "feat/vesper-bag-report-2026-11-14",
-  "CoreCommit": "666092030f19a0137b0cc21cfa1ed34ded4895d8",
+  "CoreCommit": "958efe3c5087d8bcdff351686a53899c16c97e70",
   "PlayerbotsCommit": "ecc4a537a3b43056e412fae63fb4a4271849b472",
   "AutoBalanceCommit": "1d707cb61a0962ab01e4123681e2d3b66cc558a2",
   "Configuration": "RelWithDebInfo x64",
@@ -1076,5 +1076,53 @@
       "PhysicalTransportPlaytestPerformed": false,
       "Meaning": "Fresh native/controller and installed-binary verification only; rides and crossings remain untested."
     }
+  },
+  "LastNativeGameObjectInteractionUTC": "2026-11-25T06:37:23.825840+00:00",
+  "PresenceGameObjectInteractionCommit": "22bc90c3a7581276a0aea77c998a261a92207c19",
+  "NativeGameObjectInteraction": {
+    "Scope": "normal_gameobject_use_v1",
+    "Source": "CMSG_GAMEOBJ_USE_prechecks",
+    "SpawnedObjectRequired": true,
+    "NormalGameObjectSidedTwoArgumentInteractionRange": true,
+    "NormalMoverAndMountedUseRestrictionsPreserved": true,
+    "ExtraGameObjectCentreLineOfSightRequirementRemoved": true,
+    "NPCCombatAndLootLineOfSightUnchanged": true,
+    "NativeUsePacketAndContentRulesPreserved": true,
+    "GameObjectInteractionReadinessProjectedToBody": true,
+    "NoNewActionSchemaOrAutomaticInteraction": true,
+    "ExistingGameRulesControlOwnershipAndTransportMotionPreserved": true,
+    "SourceSnapshots": {
+      "presence": {
+        "commit": "22bc90c3a7581276a0aea77c998a261a92207c19",
+        "receipt_sha256": "209e304978502e125ae66169ce4fc1cd0966c7ade9ba8b69ebea709bdfce64f9",
+        "file_count": 6,
+        "pushed": false
+      },
+      "gateway": {
+        "commit": "9bd4b3e2d7dec8027783776b3e49b387c3d5cbef",
+        "receipt_sha256": "b9e556daa7eb330ceb32aebde0fba99288e5fed463a81cb4cac70490aa91f2a5",
+        "file_count": 3,
+        "pushed": false
+      }
+    },
+    "GatewayUnchanged": true,
+    "AppSourceManifestSHA256": "6b074b0bd4b16b7e59f2ebde8d774671191fa728282fd8d9c8decab968955d02",
+    "OfflineChecksValidated": true,
+    "LiveInteractionPending": false,
+    "TeleportSuccessNotClaimedByInstallation": true,
+    "LiveInteractionVerifiedUTC": "2026-11-25T06:39:42Z",
+    "LiveInteractionProof": {
+      "Path": "C:\\Games\\AzerothCore\\orb-interaction-2026-11-25\\live-orb-interaction.json",
+      "SHA256": "c53608ad345a4010281f56356c9f9b8d32a96877b57ddfbc14719cc4a68106dd",
+      "OperationId": "fdf337cd-8afd-481d-991d-ba9765b26fbd",
+      "Mode": "direct_mcp_normal_interact",
+      "BeforeMap": 530,
+      "AfterMap": 0,
+      "AfterZone": 1497,
+      "CentreLineOfSight": false,
+      "ActualDestinationVerified": true
+    },
+    "AutonomousOrbChoicePlaytestPending": true,
+    "SavedControllerIntentRestored": true
   }
 }
