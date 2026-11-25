@@ -1,6 +1,7 @@
 """Compile actual native Cooking policies, dispatch and receipts against isolated fixtures."""
 from pathlib import Path
 import subprocess
+import json
 import tempfile
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -32,4 +33,14 @@ with tempfile.TemporaryDirectory(prefix='presence-cooking-') as work:
         f'/I"{ROOT/"src"}" /I"{ROOT/"tests"}" "{cpp}" /Fe:"{cpp.with_suffix(".exe")}" /Fo:"{cpp.with_suffix(".obj")}"\n'
         'if errorlevel 1 exit /b %errorlevel%\n'
         f'"{cpp.with_suffix(".exe")}"\n',encoding='utf-8',newline='\r\n')
-    subprocess.run(['cmd.exe','/d','/c',str(cmd)],check=True,cwd=work)
+    result = subprocess.run(['cmd.exe', '/d', '/c', str(cmd)], cwd=work, capture_output=True, text=True)
+    for line in result.stdout.splitlines():
+        if line.startswith('COOKING_BATCH_FIXTURES='):
+            fixtures = json.loads(line.split('=', 1)[1])
+            (ROOT / 'cooking-batch-native-fixtures.json').write_text(
+                json.dumps(fixtures, indent=2) + '\n', encoding='utf-8')
+        else:
+            print(line)
+    if result.stderr:
+        print(result.stderr)
+    result.check_returncode()

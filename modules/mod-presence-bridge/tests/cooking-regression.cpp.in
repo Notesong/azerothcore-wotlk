@@ -22,6 +22,8 @@ struct Bridge
         finishedOk.push_back(ok);
     }
     void ClearCosmeticEmote(Actor&, Player*) {}
+    bool protectionUncertain = false;
+    bool ProtectionUncertain(Player*) { return protectionUncertain; }
     void JournalAppend(Player*, std::string const&, Json::object) {}
 @@PRODUCTION_RESPONSE@@
 @@PRODUCTION_METHODS@@
@@ -91,18 +93,47 @@ struct Fixture
         packet << owner << owner << count << spell;
         bridge.CaptureCookingPacket(actor.session.get(), packet);
     }
-    void push(bool created = true, ObjectGuid owner = ObjectGuid(102), uint32 output = 44837)
+    void push(bool created = true, ObjectGuid owner = ObjectGuid(102), uint32 output = 44837, uint32 count = 1)
     {
         WorldPacket packet(SMSG_ITEM_PUSH_RESULT);
         packet << owner << uint32(1) << uint32(created) << uint32(1) << uint8(255)
-            << uint32(23) << output << uint32(0) << int32(0) << uint32(1) << player.GetItemCount(output);
+            << uint32(23) << output << uint32(0) << int32(0) << count << player.GetItemCount(output);
         bridge.CaptureCookingPacket(actor.session.get(), packet);
+    }
+    Json::object batch(uint32 count)
+    {
+        return bridge.CraftRecipeAction({{"id", "00000000-0000-4000-8000-000000000501"},
+            {"op", "action"}, {"character", "Vesper"}},
+            {{"type", "craft_recipe"}, {"spell_id", uint32(66038)}, {"count", count}}, actor, &player);
+    }
+    void confirmCurrent(bool process = true)
+    {
+        auto current = bridge._cookingCrafts.at(actor.session.get());
+        go(current.spell, current.count);
+        auto info = sSpellMgr->GetSpellInfo(current.spell);
+        for (uint8 index = 0; index < MAX_SPELL_REAGENTS; ++index)
+            if (info->Reagent[index] > 0 && info->ReagentCount[index] && !player.noReagent)
+                player.inventory[uint32(info->Reagent[index])] -= info->ReagentCount[index];
+        player.inventory[current.output] += current.expected;
+        push(true, player.GetGUID(), current.output, current.expected);
+        if (current.spell == 66038)
+            player.questCredit = std::min(player.questCredit + 1, 5u);
+        ++player.skill;
+        if (process)
+            bridge.ProcessCooking(actor, &player);
     }
 };
 int main()
 {
     unsigned checks = 0;
-    auto check = [&checks](bool value) { assert(value); ++checks; };
+    Json::object fixtures;
+    auto check = [&checks](bool value)
+    {
+        ++checks;
+        if (!value)
+            std::cerr << "Failed Cooking check " << checks << "\n";
+        assert(value);
+    };
     {
         Fixture f;
         auto recipe = ReviewedCookingRecipe(sSpellMgr->GetSpellInfo(66038));
@@ -295,5 +326,276 @@ int main()
             {{"type", "craft_recipe"}, {"spell_id", uint64(0)}}, f.actor, &f.player);
         check(!result.at("ok").as_bool() && f.actor.session->castCalls == 0);
     }
+    for (Json::value invalid : {Json::value(0), Json::value(-1), Json::value(101), Json::value(1.5),
+        Json::value(true), Json::value(nullptr), Json::value("3")})
+    {
+        Fixture f;
+        auto response = f.bridge.CraftRecipeAction({{"id", "invalid-count"}},
+            {{"type", "craft_recipe"}, {"spell_id", 66038}, {"count", invalid}}, f.actor, &f.player);
+        check(!response.at("ok").as_bool() && f.actor.session->castCalls == 0);
+    }
+    {
+        Fixture f;
+        auto response = f.batch(5);
+        fixtures["initial_accepted_5"] = response.at("result");
+        check(response.at("result").as_object().at("batch_requested") == 5);
+        check(response.at("result").as_object().at("attempted_action").as_object().at("count") == 5);
+        check(f.actor.session->castCalls == 1 && f.player.questCredit == 0 && f.player.inventory[44837] == 5);
+        for (uint32 index = 1; index <= 5; ++index)
+        {
+            f.confirmCurrent();
+            auto const& progress = f.bridge.finished.back();
+            if (index == 1)
+                fixtures["between_casts_1_of_5"] = progress;
+            check(progress.at("request_id") == "00000000-0000-4000-8000-000000000501");
+            check(progress.at("batch_completed") == index && progress.at("batch_remaining") == 5 - index);
+            check(progress.at("batch_confirmed_output_count") == index);
+            if (index < 5)
+            {
+                check(progress.at("status") == "accepted" && progress.at("phase") == "between_casts");
+                check(progress.at("crafted").is_null() && progress.at("current_cast").as_object()
+                    .at("cast_count").is_null());
+                check(f.actor.session->castCalls == index);
+                f.bridge.ProcessCooking(f.actor, &f.player);
+                check(f.actor.session->castCalls == index + 1);
+            }
+        }
+        auto const& result = f.bridge.finished.back();
+        check(result.at("status") == "completed" && result.at("crafted").as_bool());
+        fixtures["completed_5_of_5"] = result;
+        check(result.at("expected_output_count_total") == 5 && f.actor.session->castCalls == 5);
+        check(f.player.inventory[44837] == 10 && f.player.questCredit == 5 && f.bridge._cookingCrafts.empty());
+        check(result.at("batch_quest_objective_deltas").as_array()[0].as_object().at("delta") == 5);
+    }
+    {
+        Fixture f;
+        spellMgr.spells[66038].Effects[0].BasePoints = 1;
+        f.batch(3);
+        for (uint32 index = 0; index < 3; ++index)
+        {
+            f.confirmCurrent();
+            if (index != 2)
+                f.bridge.ProcessCooking(f.actor, &f.player);
+        }
+        auto const& result = f.bridge.finished.back();
+        check(result.at("expected_output_count") == 2 && result.at("expected_output_count_total") == 6);
+        check(result.at("batch_completed") == 3 && result.at("batch_confirmed_output_count") == 6);
+        check(f.actor.session->castCalls == 3); // Count is casts, not output item units.
+    }
+    {
+        Fixture f;
+        f.batch(3); f.confirmCurrent();
+        f.player.busy = true;
+        f.bridge.ProcessCooking(f.actor, &f.player);
+        check(f.actor.session->castCalls == 1 && !f.bridge._cookingCrafts.empty());
+        f.player.busy = false; f.player.cooldown = 100;
+        f.bridge.ProcessCooking(f.actor, &f.player);
+        check(f.actor.session->castCalls == 1);
+        f.player.cooldown = 0;
+        f.bridge.ProcessCooking(f.actor, &f.player);
+        check(f.actor.session->castCalls == 2 && f.bridge.finished.back().at("phase") == "casting");
+    }
+    for (uint32 missing : {0u, 1u, 2u})
+    {
+        Fixture f;
+        f.batch(3); f.confirmCurrent();
+        if (missing == 0) f.player.inventory[44835] = 0;
+        if (missing == 1) f.fire.spawned = false;
+        if (missing == 2) f.player.capacity = false;
+        f.bridge.ProcessCooking(f.actor, &f.player);
+        auto const& result = f.bridge.finished.back();
+        check(result.at("status") == "failed" && result.at("batch_completed") == 1);
+        check(result.at("batch_stopped").as_bool() && !result.at("outcome_uncertain").as_bool());
+        check(f.actor.session->castCalls == 1 && f.bridge._cookingCrafts.empty());
+    }
+    for (uint32 interruption : {0u, 1u, 2u, 3u, 4u})
+    {
+        Fixture f;
+        f.batch(3); f.confirmCurrent();
+        if (interruption == 0) f.player.combat = true;
+        if (interruption == 1) f.player.alive = false;
+        if (interruption == 2) f.actor.protectionMode = "evading";
+        if (interruption == 3) f.player.moving = true;
+        if (interruption == 4) f.bridge.protectionUncertain = true;
+        f.bridge.ProcessCooking(f.actor, &f.player);
+        check(f.bridge.finished.back().at("status") == "failed");
+        check(f.bridge.finished.back().at("batch_completed") == 1 && f.actor.session->castCalls == 1);
+    }
+    {
+        Fixture f;
+        f.batch(3); f.confirmCurrent();
+        auto stopped = f.bridge.StopCookingBatch(f.actor, &f.player, "superseded_by_stop");
+        check(stopped && stopped->at("request_id") == "00000000-0000-4000-8000-000000000501"
+            && stopped->at("spell_id") == 66038 && stopped->at("batch_requested") == 3);
+        check(stopped->at("further_casts_blocked").as_bool() && stopped->at("stop_requested").as_bool());
+        check(f.bridge._cookingCrafts.at(f.actor.session.get()).stopRequested && f.player.interrupts == 0);
+        f.bridge.ProcessCooking(f.actor, &f.player);
+        check(f.bridge.finished.back().at("status") == "failed" && f.actor.session->castCalls == 1);
+        check(f.bridge.finished.back().at("last_cast").as_object().at("crafted").as_bool());
+    }
+    {
+        Fixture f;
+        f.batch(3); f.confirmCurrent(); f.bridge.ProcessCooking(f.actor, &f.player);
+        f.player.onInterrupt = [&f](uint32 spell)
+        {
+            auto current = f.bridge._cookingCrafts.at(f.actor.session.get());
+            assert(current.stopRequested);
+            WorldPacket failed(SMSG_CAST_FAILED); failed << current.count << spell << uint8(12);
+            f.bridge.CaptureCookingPacket(f.actor.session.get(), failed);
+        };
+        f.bridge.StopCookingBatch(f.actor, &f.player, "superseded_by_move_to");
+        f.bridge.ProcessCooking(f.actor, &f.player);
+        check(f.player.interrupts == 1 && f.actor.session->castCalls == 2);
+        check(f.bridge.finished.back().at("batch_completed") == 1 && f.bridge.finished.back().at("status") == "failed");
+        check(f.bridge._cookingCrafts.empty());
+    }
+    {
+        Fixture f;
+        f.batch(3); f.confirmCurrent(); f.bridge.ProcessCooking(f.actor, &f.player);
+        auto& current = f.bridge._cookingCrafts.at(f.actor.session.get());
+        current.started -= std::chrono::seconds(31);
+        f.bridge.ProcessCooking(f.actor, &f.player);
+        check(f.bridge.finished.back().at("status") == "unknown"
+            && f.bridge.finished.back().at("batch_completed") == 1);
+        check(f.bridge._cookingCrafts.at(f.actor.session.get()).stopRequested);
+        f.bridge.StopCookingBatch(f.actor, &f.player, "control_handback");
+        f.bridge.ProcessCooking(f.actor, &f.player);
+        check(!f.batch(2).at("ok").as_bool() && f.actor.session->castCalls == 2);
+        check(!f.bridge._cookingCrafts.empty()); // Stop acknowledgement cannot erase an uncertain current cast.
+    }
+    {
+        Fixture f;
+        f.actor.nextCookingCastCount = 254;
+        f.batch(2);
+        check(f.bridge._cookingCrafts.at(f.actor.session.get()).count == 255);
+        f.confirmCurrent(); f.bridge.ProcessCooking(f.actor, &f.player);
+        check(f.bridge._cookingCrafts.at(f.actor.session.get()).count == 1);
+        f.go(66038, 255); // Old cast packets cannot authorize the successor.
+        check(!f.bridge._cookingCrafts.at(f.actor.session.get()).go);
+        f.confirmCurrent();
+        check(f.bridge.finished.back().at("batch_completed") == 2 && f.bridge._cookingCrafts.empty());
+    }
+    {
+        Fixture f;
+        for (auto const* type : {"stop", "move_to", "follow", "attack", "cast", "interact", "trade_begin"})
+            check(f.bridge.CookingBatchSupersededBy(type));
+        for (auto const* type : {"say", "emote", "target", "trainer_list", "vendor_list", "query_quest"})
+            check(!f.bridge.CookingBatchSupersededBy(type));
+        f.craft();
+        check(!f.bridge.StopCookingBatch(f.actor, &f.player, "single-cast-compatibility"));
+    }
+    {
+        Fixture f;
+        f.batch(3); f.confirmCurrent();
+        f.bridge._cookingCrafts.at(f.actor.session.get()).owner = ObjectGuid(103);
+        f.bridge.ProcessCooking(f.actor, &f.player);
+        check(f.bridge.finished.back().at("status") == "unknown" && f.actor.session->castCalls == 1);
+        check(f.bridge._cookingCrafts.at(f.actor.session.get()).stopRequested);
+        f.bridge.ProcessCooking(f.actor, &f.player);
+        check(f.actor.session->castCalls == 1);
+    }
+    {
+        Fixture f;
+        auto result = f.batch(100);
+        check(result.at("ok").as_bool() && result.at("result").as_object().at("batch_requested") == 100);
+        check(f.actor.session->castCalls == 1); // Accepting a plan never dispatches all casts at once.
+    }
+    {
+        Fixture f;
+        f.batch(2); f.confirmCurrent();
+        f.actor.session->onCast = [&f](WorldPacket&) { f.confirmCurrent(false); };
+        f.bridge.ProcessCooking(f.actor, &f.player);
+        check(f.bridge._cookingCrafts.at(f.actor.session.get()).go);
+        f.bridge.ProcessCooking(f.actor, &f.player);
+        check(f.bridge.finished.back().at("status") == "completed"
+            && f.bridge.finished.back().at("batch_completed") == 2);
+    }
+    {
+        Fixture f;
+        f.batch(3); f.confirmCurrent(); f.player.cooldown = 1000;
+        f.bridge._cookingCrafts.at(f.actor.session.get()).started -= std::chrono::seconds(31);
+        f.bridge.ProcessCooking(f.actor, &f.player);
+        check(f.bridge.finished.back().at("status") == "failed"
+            && f.bridge.finished.back().at("reason") == "normal_cast_readiness_timeout");
+        check(f.bridge.finished.back().at("batch_completed") == 1 && f.actor.session->castCalls == 1);
+    }
+    {
+        Fixture f;
+        f.batch(3);
+        auto stale = f.bridge._cookingCrafts.at(f.actor.session.get());
+        f.bridge.StopCookingBatch(f.actor, &f.player, "control_handback");
+        f.bridge.PublishCookingReceipt(f.actor, stale, {{"status", "accepted"}}, true, true);
+        check(f.bridge._cookingCrafts.at(f.actor.session.get()).stopRequested);
+        check(f.bridge.finished.back().at("batch_stop_requested").as_bool());
+    }
+    {
+        Fixture f;
+        f.batch(5); f.confirmCurrent(); f.bridge.ProcessCooking(f.actor, &f.player); f.confirmCurrent();
+        auto stopped = f.bridge.StopCookingBatch(f.actor, &f.player, "control_handback");
+        assert(stopped);
+        fixtures["stop_ack"] = f.bridge.Response({{"id", "00000000-0000-4000-8000-000000000502"},
+            {"op", "action"}, {"character", "Vesper"}}, true,
+            {{"status", "completed"}, {"request_id", "00000000-0000-4000-8000-000000000502"},
+                {"cooking_batch_stop", *stopped}});
+        f.bridge.ProcessCooking(f.actor, &f.player);
+        fixtures["partial_failed_2_of_5"] = f.bridge.finished.back();
+        check(f.bridge.finished.back().at("batch_completed") == 2);
+        check(f.bridge.finished.back().at("status") == "failed");
+    }
+    {
+        Fixture f;
+        f.batch(5); f.confirmCurrent(); f.bridge.ProcessCooking(f.actor, &f.player); f.confirmCurrent();
+        f.bridge.ProcessCooking(f.actor, &f.player);
+        f.bridge._cookingCrafts.at(f.actor.session.get()).started -= std::chrono::seconds(31);
+        f.bridge.ProcessCooking(f.actor, &f.player);
+        fixtures["unknown_2_of_5"] = f.bridge.finished.back();
+        check(f.bridge.finished.back().at("batch_completed") == 2);
+        check(f.bridge.finished.back().at("status") == "unknown");
+    }
+    {
+        Fixture f;
+        f.batch(5); f.confirmCurrent();
+        f.bridge.FinalizeCookingSession(f.actor, &f.player, "detached");
+        check(f.bridge._cookingCrafts.empty() && f.actor.session->castCalls == 1);
+        check(f.bridge.finished.back().at("status") == "failed"
+            && f.bridge.finished.back().at("batch_completed") == 1);
+        check(!f.bridge.finished.back().at("outcome_uncertain").as_bool());
+    }
+    {
+        Fixture f;
+        f.batch(5); f.confirmCurrent(false); // Product raced shutdown, but was already fully proven.
+        f.bridge.FinalizeCookingSession(f.actor, &f.player, "server_shutdown");
+        check(f.bridge._cookingCrafts.empty() && f.player.inventory[44837] == 6 && f.player.questCredit == 1);
+        check(f.bridge.finished.back().at("status") == "failed"
+            && f.bridge.finished.back().at("batch_completed") == 1);
+        check(f.bridge.finished.back().at("last_cast").as_object().at("crafted").as_bool());
+    }
+    {
+        Fixture f;
+        f.batch(5);
+        f.bridge.FinalizeCookingSession(f.actor, &f.player, "server_shutdown");
+        check(f.bridge._cookingCrafts.empty() && f.actor.session->castCalls == 1);
+        check(f.bridge.finished.back().at("status") == "unknown"
+            && f.bridge.finished.back().at("batch_completed") == 0);
+        check(f.bridge.finished.back().at("fenced").as_bool()
+            && f.bridge.finished.back().at("further_casts_blocked").as_bool());
+    }
+    {
+        Fixture f;
+        f.batch(5); f.confirmCurrent();
+        f.bridge.FinalizeCookingSession(f.actor, nullptr, "actor_session_ended");
+        check(f.bridge._cookingCrafts.empty() && f.actor.session->castCalls == 1);
+        check(f.bridge.finished.back().at("status") == "failed"
+            && f.bridge.finished.back().at("batch_completed") == 1);
+        check(!f.bridge.finished.back().at("batch_after_is_current").as_bool());
+    }
+    {
+        Fixture f;
+        f.batch(5);
+        f.bridge.FinalizeCookingSession(f.actor, nullptr, "actor_session_ended");
+        check(f.bridge.finished.back().at("status") == "unknown" && f.bridge._cookingCrafts.empty());
+        check(!f.bridge.finished.back().at("batch_after_is_current").as_bool());
+    }
+    std::cout << "COOKING_BATCH_FIXTURES=" << Json::serialize(fixtures) << "\n";
     std::cout<<checks<<" extracted native Cooking checks passed\n";
 }

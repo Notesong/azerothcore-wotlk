@@ -34,7 +34,7 @@ _spec('resurrection_respond', {'resurrection_offer_id': {'type': 'string', 'patt
     'caster_guid': _GUID, 'choice': {'enum': ['accept', 'decline']}})
 _spec('cast', {'target_guid': _GUID, 'spell_id': _POSITIVE})
 _spec('use_item', {'item_guid': _GUID})
-_spec('craft_recipe', {'spell_id': _POSITIVE})
+_spec('craft_recipe', {'spell_id': _POSITIVE}, {'count': {**_POSITIVE, 'maximum': 100}})
 _spec('open_item', {'item_guid': _GUID})
 _spec('vehicle_board', {'target_guid': _GUID})
 _spec('vehicle_action', {'vehicle_guid': _GUID, 'action_slot': {'type': 'integer', 'minimum': 2, 'maximum': 6}})

@@ -128,9 +128,12 @@ def _safe_result(value: dict[str, Any]) -> dict[str, Any]:
 class McpControlManager:
     def __init__(self, runtime=None, client=None, *, control_path: Path | None = None,
                  receipt_root: Path | None = None, lock_factory=None, lifecycle_lock_factory=None,
-                 authorization_mode: str = 'sdk_session') -> None:
+                 authorization_mode: str = 'sdk_session', stop_crafting_on_transition: bool = False) -> None:
         if not isinstance(authorization_mode, str) or authorization_mode not in _AUTHORIZATION_MODES:
             raise ControlError('invalid_authorization_mode')
+        if type(stop_crafting_on_transition) is not bool:
+            raise ControlError('invalid_cooking_transition_policy')
+        self.stop_crafting_on_transition = stop_crafting_on_transition
         self.authorization_mode = authorization_mode
         self.runtime = runtime if runtime is not None else PresenceRuntimeAdapter()
         self.client = client
@@ -242,6 +245,208 @@ class McpControlManager:
             return result['declined'] and not result['recovered']
         return (result['recovered'] and result['alive_after'] and not result['is_ghost_after']
             and not result['declined'])
+
+    @staticmethod
+    def _craft_identity(record: dict[str, Any], result: Any) -> bool:
+        action = record.get('request', {}).get('action', {})
+        requested = action.get('count', 1)
+        if (not isinstance(result, dict) or action.get('type') != 'craft_recipe'
+                or type(requested) is not int or not 1 <= requested <= 100
+                or result.get('scope') != 'known_cooking_recipe_v1'
+                or result.get('action_type') != 'craft_recipe'
+                or result.get('request_id') != record.get('operation_id')
+                or type(result.get('spell_id')) is not int
+                or result['spell_id'] != action.get('spell_id')
+                or not 1 <= result['spell_id'] <= 0xFFFFFFFF
+                or type(result.get('batch_requested', 1)) is not int
+                or result.get('batch_requested', 1) != requested):
+            return False
+        attempted = result.get('attempted_action')
+        if attempted is not None:
+            if (not isinstance(attempted, dict) or set(attempted) - {'type', 'spell_id', 'count'}
+                    or attempted.get('type') != 'craft_recipe'
+                    or type(attempted.get('spell_id')) is not int
+                    or attempted['spell_id'] != action['spell_id']
+                    or type(attempted.get('count', 1)) is not int
+                    or attempted.get('count', 1) != requested):
+                return False
+        return True
+
+    @classmethod
+    def _craft_valid_result(cls, record: dict[str, Any], result: Any) -> bool:
+        if not cls._craft_identity(record, result):
+            return False
+        status = result.get('status')
+        if status not in {'accepted', 'unknown', 'completed', 'failed'}:
+            return False
+        for key in ('output_item_id', 'expected_output_count'):
+            if type(result.get(key)) is not int or not 1 <= result[key] <= 0xFFFFFFFF:
+                return False
+        requested = record['request']['action'].get('count', 1)
+        # Legacy one-cast receipts predate batch counters. Their original
+        # identity and explicit craft truth still have to match exactly.
+        batch = 'batch_requested' in result
+        if requested > 1 and not batch:
+            return False
+        if batch:
+            completed, remaining = result.get('batch_completed'), result.get('batch_remaining')
+            confirmed, total = result.get('batch_confirmed_output_count'), result.get('expected_output_count_total')
+            if (type(completed) is not int or not 0 <= completed <= requested
+                    or type(remaining) is not int or remaining != requested - completed
+                    or type(confirmed) is not int or confirmed != completed * result['expected_output_count']
+                    or type(total) is not int or total != requested * result['expected_output_count']
+                    or any(type(result.get(key)) is not bool for key in
+                        ('pending', 'fenced', 'outcome_uncertain', 'batch_stop_requested', 'batch_stopped'))):
+                return False
+            if status in {'accepted', 'unknown'}:
+                if not result['pending'] or not result['fenced']:
+                    return False
+                if result['outcome_uncertain'] != (status == 'unknown'):
+                    return False
+            elif result['pending'] or result['fenced'] or result['outcome_uncertain']:
+                return False
+            if status == 'completed' and (completed != requested or remaining):
+                return False
+            if status == 'failed' and completed >= requested:
+                return False
+        else:
+            for key in ('pending', 'fenced', 'outcome_uncertain'):
+                if key in result and type(result[key]) is not bool:
+                    return False
+            if status in {'completed', 'failed'} and any(result.get(key) is True
+                    for key in ('pending', 'fenced', 'outcome_uncertain')):
+                return False
+        crafted = result.get('crafted')
+        if status == 'completed':
+            return crafted is True
+        if status == 'failed':
+            return crafted is False
+        return crafted is None
+
+    @staticmethod
+    def _native_envelope(polled: Any, operation_id: str) -> dict[str, Any] | None:
+        envelope = polled.get('response') if isinstance(polled, dict) else None
+        if (not isinstance(envelope, dict) or polled.get('request_id') != operation_id
+                or type(envelope.get('v')) is not int or envelope['v'] != 1
+                or envelope.get('id') != operation_id or envelope.get('op') != 'action'
+                or envelope.get('character') != CHARACTER or type(envelope.get('ok')) is not bool):
+            return None
+        return envelope
+
+    def _cooking_stop_result(self, hook: dict[str, Any], result: Any) -> bool:
+        if (not isinstance(result, dict) or result.get('status') != 'completed'
+                or result.get('request_id') != hook['stop_request_id']):
+            return False
+        stopped = result.get('cooking_batch_stop')
+        return (isinstance(stopped, dict) and stopped.get('request_id') == hook['request_id']
+            and type(stopped.get('spell_id')) is int and stopped['spell_id'] == hook['spell_id']
+            and type(stopped.get('batch_requested')) is int
+            and stopped['batch_requested'] == hook['batch_requested']
+            and stopped.get('further_casts_blocked') is True and stopped.get('stop_requested') is True)
+
+    def _stop_native_cooking(self, record: dict[str, Any]) -> bool:
+        """Drain only queued successors; never repeat a submitted stop after uncertainty.
+
+        Call only while the lifecycle lock is held and both local controllers
+        are proved stopped. The preparing/releasing interlock excludes ordinary
+        MCP actions until this durable sub-operation has a bound acknowledgement.
+        """
+        if not self.stop_crafting_on_transition:
+            return True
+        hook = record.get('native_cooking_stop')
+        if hook is not None and not isinstance(hook, dict):
+            return False
+        if hook and hook.get('phase') == 'no_batch':
+            return set(hook) == {'phase'}
+        if hook:
+            try:
+                if (set(hook) - {'phase', 'request_id', 'spell_id', 'batch_requested', 'stop_request_id', 'proof'}
+                        or hook.get('phase') not in {'dispatching', 'unknown', 'completed'}
+                        or type(hook.get('spell_id')) is not int or not 1 <= hook['spell_id'] <= 0xFFFFFFFF
+                        or type(hook.get('batch_requested')) is not int or not 2 <= hook['batch_requested'] <= 100
+                        or _operation(hook.get('request_id')) != hook.get('request_id')
+                        or hook.get('stop_request_id') != str(uuid.uuid5(uuid.NAMESPACE_URL,
+                            'presence-mcp-cooking-stop:' + record['operation_id'] + ':' + hook['request_id']))):
+                    return False
+            except (ControlError, KeyError, TypeError):
+                return False
+            if hook['phase'] == 'completed':
+                return hook.get('proof') in {'bound_stop_acknowledgement', 'bound_terminal_batch_receipt'}
+        try:
+            if hook is None:
+                observed = self.client.observe(CHARACTER)
+                cooking = observed.get('cooking') if isinstance(observed, dict) else None
+                if (not isinstance(cooking, dict) or cooking.get('scope') != 'known_cooking_recipe_v1'
+                        or 'pending' not in cooking):
+                    return False
+                pending = cooking['pending']
+                if pending is None:
+                    record['native_cooking_stop'] = {'phase': 'no_batch'}
+                    self._save(record)
+                    return True
+                if not isinstance(pending, dict):
+                    return False
+                count = pending.get('batch_requested', 1)
+                identity = _operation(pending.get('request_id'))
+                if identity != pending.get('request_id'):
+                    return False
+                binding = {'operation_id': identity, 'request': {'action': {'type': 'craft_recipe',
+                    'spell_id': pending.get('spell_id'), 'count': count}}}
+                if not self._craft_identity(binding, pending) or pending.get('pending') is not True:
+                    return False
+                if count == 1:
+                    record['native_cooking_stop'] = {'phase': 'no_batch'}
+                    self._save(record)
+                    return True
+                stop_id = str(uuid.uuid5(uuid.NAMESPACE_URL,
+                    'presence-mcp-cooking-stop:' + record['operation_id'] + ':' + identity))
+                hook = {'phase': 'dispatching', 'request_id': identity, 'spell_id': pending['spell_id'],
+                    'batch_requested': count, 'stop_request_id': stop_id}
+                record['native_cooking_stop'] = hook
+                self._save(record)  # Durable intent precedes the one possible dispatch.
+                try:
+                    result = self.client.execute(CHARACTER, {'type': 'stop'}, request_id=stop_id)
+                    if self._cooking_stop_result(hook, result):
+                        hook['phase'] = 'completed'
+                        hook['proof'] = 'bound_stop_acknowledgement'
+                        self._save(record)
+                        return True
+                except Exception:
+                    pass
+            else:
+                try:
+                    polled = self.client.action_result(CHARACTER, hook['stop_request_id'])
+                    envelope = self._native_envelope(polled, hook['stop_request_id'])
+                except Exception:
+                    envelope = None
+                if envelope and envelope['ok'] and self._cooking_stop_result(hook, envelope.get('result')):
+                    hook['phase'] = 'completed'
+                    hook['proof'] = 'bound_stop_acknowledgement'
+                    self._save(record)
+                    return True
+            # The batch can naturally finish between observation and stop. Only
+            # its exact terminal native receipt can substitute for the stop ack.
+            polled = self.client.action_result(CHARACTER, hook['request_id'])
+            envelope = self._native_envelope(polled, hook['request_id'])
+            binding = {'operation_id': hook['request_id'], 'request': {'action': {'type': 'craft_recipe',
+                'spell_id': hook['spell_id'], 'count': hook['batch_requested']}}}
+            result = envelope.get('result') if envelope else None
+            if (self._craft_valid_result(binding, result) and result['status'] in {'completed', 'failed'}
+                    and envelope['ok'] is (result['status'] != 'failed')
+                    and result.get('pending') is False and result.get('fenced') is False
+                    and result.get('outcome_uncertain') is False
+                    and isinstance(result.get('current_cast'), dict)
+                    and result['current_cast'].get('pending') is False):
+                hook['phase'] = 'completed'
+                hook['proof'] = 'bound_terminal_batch_receipt'
+                self._save(record)
+                return True
+        except Exception:
+            pass
+        if hook:
+            hook['phase'] = 'unknown'
+            self._save(record)
+        return False
 
     def _pending_taxi(self) -> str | None:
         # The prepared receipt is durable before dispatch. Use it as the fence,
@@ -435,6 +640,7 @@ class McpControlManager:
             stopped = self.runtime.proves_stopped()
         except Exception:
             stopped = False
+        cooking_stopped = stopped and self._stop_native_cooking(record)
         with self.lock_factory():
             latest = self._record(operation_id)
             if latest and latest.get('phase') == 'completed':
@@ -446,6 +652,12 @@ class McpControlManager:
                 record['phase'] = 'pending'
                 record['response'] = {'available': False, 'character': CHARACTER, 'status': 'preparing',
                     'operation_id': operation_id, 'reason': 'controllers_not_confirmed_stopped'}
+                self._save(record)
+                return dict(record['response'])
+            if not cooking_stopped:
+                record.update(phase='pending', response={'available': False, 'character': CHARACTER,
+                    'status': 'preparing', 'operation_id': operation_id,
+                    'reason': 'native_cooking_stop_unconfirmed'})
                 self._save(record)
                 return dict(record['response'])
             current['state'] = 'active'
@@ -512,6 +724,7 @@ class McpControlManager:
             stopped = self.runtime.proves_stopped()
         except Exception:
             stopped = False
+        cooking_stopped = stopped and self._stop_native_cooking(record)
         with self.lock_factory():
             latest = self._record(operation_id)
             if latest and latest.get('phase') == 'completed':
@@ -523,6 +736,12 @@ class McpControlManager:
                 record.update(phase='pending', response={'available': False, 'character': CHARACTER,
                     'status': 'releasing', 'operation_id': operation_id,
                     'reason': 'controllers_not_confirmed_stopped'})
+                self._save(record)
+                return dict(record['response'])
+            if not cooking_stopped:
+                record.update(phase='pending', response={'available': False, 'character': CHARACTER,
+                    'status': 'releasing', 'operation_id': operation_id,
+                    'reason': 'native_cooking_stop_unconfirmed'})
                 self._save(record)
                 return dict(record['response'])
             record['phase'] = 'restoring'
@@ -644,6 +863,8 @@ class McpControlManager:
                     raise ControlError('invalid_response')
                 if wire['type'] == 'resurrection_respond' and not self._resurrection_valid_result(record, result):
                     raise ControlError('invalid_response')
+                if wire['type'] == 'craft_recipe' and not self._craft_valid_result(record, result):
+                    raise ControlError('invalid_response')
                 response = {'available': True, 'character': CHARACTER, 'operation_id': operation_id,
                     'request_id': operation_id, 'action_type': wire['type'], 'status': result.get('status', 'unknown'),
                     'result': result, 'outcome_uncertain': result.get('status') not in {'accepted', 'completed', 'failed'}}
@@ -688,13 +909,17 @@ class McpControlManager:
                 action_type = record['request']['action']['type']
                 # Taxi rejections carry their exact terminal identity in result
                 # even when the normal game envelope is unsuccessful.
-                bound_result = action_type in {'taxi_start', 'resurrection_respond'}
+                bound_result = action_type in {'taxi_start', 'resurrection_respond', 'craft_recipe'}
                 result = envelope.get('result') if envelope['ok'] or bound_result else envelope.get('error')
                 if not isinstance(result, dict) or result.get('request_id', operation_id) != operation_id:
                     raise ControlError('mismatched_action_result')
                 if action_type == 'taxi_start' and not self._taxi_valid_result(record, result):
                     raise ControlError('mismatched_action_result')
                 if action_type == 'resurrection_respond' and not self._resurrection_valid_result(record, result):
+                    raise ControlError('mismatched_action_result')
+                if action_type == 'craft_recipe' and not self._craft_valid_result(record, result):
+                    raise ControlError('mismatched_action_result')
+                if action_type == 'craft_recipe' and envelope['ok'] is not (result['status'] != 'failed'):
                     raise ControlError('mismatched_action_result')
                 if result.get('action_type', action_type) != action_type:
                     raise ControlError('mismatched_action_result')
@@ -971,7 +1196,11 @@ class PresenceRuntimeAdapter:
 
 
 def default_manager(client, *, authorization_mode: str = 'sdk_session') -> McpControlManager:
-    return McpControlManager(client=client, authorization_mode=authorization_mode)
+    if client is None:
+        from .client import Client
+        client = Client()  # Inert construction: credentials/transport are resolved only on a call.
+    return McpControlManager(client=client, authorization_mode=authorization_mode,
+        stop_crafting_on_transition=True)
 
 
 def main(argv=None) -> int:

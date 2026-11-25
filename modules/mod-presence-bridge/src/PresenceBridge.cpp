@@ -2027,6 +2027,14 @@ struct PendingCookingRecipe
     uint32 failure = 0;
     Json::object before;
     std::chrono::steady_clock::time_point started;
+    uint32 batchRequested = 1;
+    uint32 batchCompleted = 0;
+    uint64 confirmedOutput = 0;
+    bool betweenCasts = false;
+    bool stopRequested = false;
+    std::string stopReason;
+    Json::object batchBefore;
+    Json::object lastCast;
 };
 
 struct PendingCookingBook
@@ -2546,6 +2554,7 @@ public:
                 {
                     if (actor->second->phase == "creating" || actor->second->phase == "loading")
                         return Error(request, "busy", "Wait for the pending creation/login before detaching");
+                    FinalizeCookingSession(*actor->second, actor->second->session->GetPlayer(), "detached");
                     CancelOpeningLoot(*actor->second, "detached");
                     if (Player* player = actor->second->session->GetPlayer())
                         RestorePetReactions(*actor->second, player);
@@ -3416,7 +3425,10 @@ public:
             }
             Player* player = actor->session->GetPlayer();
             if (!player)
+            {
+                FinalizeCookingSession(*actor, nullptr, "actor_session_ended");
                 continue;
+            }
             if (player->IsBeingTeleportedFar())
             {
                 actor->session->HandleMoveWorldportAck();
@@ -3492,6 +3504,7 @@ public:
     {
         for (auto const& [name, actor] : _actors)
         {
+            FinalizeCookingSession(*actor, actor->session->GetPlayer(), "server_shutdown");
             CancelOpeningLoot(*actor, "server_shutdown");
             if (Player* player = actor->session->GetPlayer())
                 RestorePetReactions(*actor, player);
@@ -7877,6 +7890,7 @@ private:
         {
             if (previous->second->phase == "created" || previous->second->phase == "failed")
             {
+                FinalizeCookingSession(*previous->second, previous->second->session->GetPlayer(), "actor_replaced");
                 RemoveCreationResult(previous->second->session.get());
                 _actors.erase(previous);
             }
@@ -9340,10 +9354,24 @@ private:
 
     Json::object CraftIdentity(PendingCookingRecipe const& pending)
     {
+        Json::object action{{"type", "craft_recipe"}, {"spell_id", pending.spell}};
+        if (pending.batchRequested != 1)
+            action["count"] = pending.batchRequested;
         return {{"scope", "known_cooking_recipe_v1"}, {"request_id", pending.request},
             {"action_type", "craft_recipe"}, {"spell_id", pending.spell}, {"cast_count", pending.count},
             {"output_item_id", pending.output}, {"expected_output_count", pending.expected},
-            {"attempted_action", Json::object{{"type", "craft_recipe"}, {"spell_id", pending.spell}}}};
+            {"attempted_action", std::move(action)}, {"batch_requested", pending.batchRequested},
+            {"batch_completed", pending.batchCompleted},
+            {"batch_remaining", pending.batchRequested - pending.batchCompleted},
+            {"batch_confirmed_output_count", pending.confirmedOutput},
+            {"expected_output_count_total", uint64(pending.expected) * pending.batchRequested},
+            {"batch_stop_requested", pending.stopRequested},
+            {"batch_stopped", pending.stopRequested || pending.unknown},
+            {"batch_stop_reason", pending.stopReason.empty() ? Json::value(nullptr) : Json::value(pending.stopReason)},
+            {"current_cast", Json::object{{"index", std::min(pending.batchCompleted + 1, pending.batchRequested)},
+                {"cast_count", pending.betweenCasts ? Json::value(nullptr) : Json::value(pending.count)},
+                {"spell_id", pending.spell}, {"pending", !pending.betweenCasts},
+                {"dispatched", !pending.betweenCasts}, {"cast_emitted", !pending.betweenCasts && pending.go}}}};
     }
 
     Json::object CraftSample(Player* player, SpellInfo const* info, uint32 output)
@@ -9374,10 +9402,11 @@ private:
             {
                 Json::object pending = CraftIdentity(found->second);
                 pending["status"] = found->second.unknown ? "unknown" : "accepted";
-                pending["phase"] = found->second.go ? "awaiting_product_receipt" : "casting";
+                pending["phase"] = found->second.betweenCasts ? "between_casts"
+                    : found->second.go ? "awaiting_product_receipt" : "casting";
                 pending["pending"] = true;
                 pending["fenced"] = true;
-                pending["cast_emitted"] = found->second.go;
+                pending["cast_emitted"] = !found->second.betweenCasts && found->second.go;
                 result["pending"] = std::move(pending);
                 fenced = true;
             }
@@ -9451,6 +9480,8 @@ private:
         if (found == _cookingCrafts.end())
             return;
         auto& pending = found->second;
+        if (pending.betweenCasts)
+            return;
         try
         {
             WorldPacket copy(packet);
@@ -9495,6 +9526,234 @@ private:
         }
     }
 
+    bool CookingBatchSupersededBy(std::string const& type)
+    {
+        static std::set<std::string> const actions{"stop", "move_to", "follow", "attack", "cast", "loot",
+            "interact", "gossip_select", "accept_quest", "complete_quest", "request_reward", "reward_quest",
+            "taxi_start", "vehicle_board", "vehicle_action", "vehicle_exit", "trade_begin", "trade_accept",
+            "trade_offer_item", "trade_offer_money", "trade_clear_item", "vendor_buy", "vendor_sell",
+            "vendor_repair", "vendor_buyback", "train_spell", "equip_item", "unequip_item", "use_item",
+            "open_item", "destroy_item", "resurrection_respond"};
+        return actions.contains(type);
+    }
+
+    std::optional<Json::object> StopCookingBatch(Actor& actor, Player* player, std::string const& reason)
+    {
+        uint32 interrupt = 0;
+        std::optional<Json::object> stopped;
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            auto found = _cookingCrafts.find(actor.session.get());
+            if (found == _cookingCrafts.end() || found->second.batchRequested <= 1)
+                return std::nullopt;
+            auto& pending = found->second;
+            // Latch this before any normal interrupt or replacement action can produce packets.
+            pending.stopRequested = true;
+            if (pending.stopReason.empty())
+                pending.stopReason = reason;
+            if (!pending.betweenCasts && !pending.go && player && pending.owner == player->GetGUID())
+                interrupt = pending.spell;
+            stopped = Json::object{{"request_id", pending.request}, {"spell_id", pending.spell},
+                {"batch_requested", pending.batchRequested}, {"further_casts_blocked", true}, {"stop_requested", true}};
+        }
+        if (interrupt)
+            player->InterruptNonMeleeSpells(false, interrupt);
+        return stopped;
+    }
+
+    Json::array CookingObjectiveDeltas(Json::object const& before, Json::object const& after)
+    {
+        Json::array result;
+        for (auto const& old : before.at("quest_progress").as_array())
+            for (auto const& current : after.at("quest_progress").as_array())
+                if (old.as_object().at("quest_id") == current.as_object().at("quest_id")
+                    && old.as_object().at("index") == current.as_object().at("index"))
+                {
+                    Json::object change = current.as_object();
+                    change["before"] = old.as_object().at("current");
+                    change["delta"] = int64(Unsigned(current.as_object(), "current"))
+                        - int64(Unsigned(old.as_object(), "current"));
+                    result.emplace_back(std::move(change));
+                }
+        return result;
+    }
+
+    void AddCookingBatchProgress(Json::object& receipt, PendingCookingRecipe const& pending,
+        Json::object const& after)
+    {
+        for (auto const& field : CraftIdentity(pending))
+            receipt[field.key()] = field.value();
+        auto const& before = pending.batchBefore.empty() ? pending.before : pending.batchBefore;
+        receipt["batch_before"] = before;
+        receipt["batch_after"] = after;
+        receipt["batch_quest_objective_deltas"] = CookingObjectiveDeltas(before, after);
+        receipt["last_cast"] = pending.lastCast.empty() ? Json::value(nullptr) : Json::value(pending.lastCast);
+    }
+
+    void PublishCookingReceipt(Actor& actor, PendingCookingRecipe pending,
+        Json::object receipt, bool retain, bool ok)
+    {
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            auto found = _cookingCrafts.find(actor.session.get());
+            if (found == _cookingCrafts.end() || found->second.request != pending.request
+                || found->second.count != pending.count)
+                return;
+            if (found->second.stopRequested)
+            {
+                pending.stopRequested = true;
+                pending.stopReason = found->second.stopReason;
+                receipt["batch_stop_requested"] = true;
+                receipt["batch_stopped"] = true;
+                receipt["batch_stop_reason"] = pending.stopReason;
+            }
+            if (retain)
+                found->second = pending;
+            else
+                _cookingCrafts.erase(found);
+            _cookingReceipts[actor.session.get()] = receipt;
+        }
+        Json::object result = receipt;
+        result["craft_receipt"] = std::move(receipt);
+        Finish(pending.request, ok, std::move(result));
+    }
+
+    void FinishStoppedCookingBatch(Actor& actor, Player* player, PendingCookingRecipe pending,
+        std::string const& reason, Json::value readiness = nullptr)
+    {
+        pending.stopRequested = true;
+        if (pending.stopReason.empty())
+            pending.stopReason = reason;
+        Json::object after = CraftSample(player, sSpellMgr->GetSpellInfo(pending.spell), pending.output);
+        Json::object receipt{{"status", "failed"}, {"phase", "batch_stopped"}, {"pending", false},
+            {"fenced", false}, {"outcome_uncertain", false}, {"dispatched", pending.batchCompleted != 0},
+            {"cast_emitted", false}, {"crafted", false}, {"output_count_delta", nullptr},
+            {"reason", pending.stopReason}, {"next_cast_readiness", std::move(readiness)}, {"timestamp", Timestamp()}};
+        AddCookingBatchProgress(receipt, pending, after);
+        PublishCookingReceipt(actor, pending, std::move(receipt), false, false);
+    }
+
+    void DispatchCookingCast(Actor& actor, Player* player, PendingCookingRecipe const& pending)
+    {
+        WorldPacket packet(CMSG_CAST_SPELL, 32);
+        packet << pending.count << pending.spell << uint8(0);
+        SpellCastTargets targets;
+        targets.SetUnitTarget(player);
+        targets.Write(packet);
+        actor.session->HandleCastSpellOpcode(packet);
+    }
+
+    void AdvanceCookingBatch(Actor& actor, Player* player, PendingCookingRecipe pending)
+    {
+        if (pending.stopRequested)
+        {
+            FinishStoppedCookingBatch(actor, player, pending, pending.stopReason);
+            return;
+        }
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(pending.spell);
+        CookingRecipe recipe = ReviewedCookingRecipe(info);
+        if (!recipe.spell || !player->HasActiveSpell(pending.spell))
+        {
+            FinishStoppedCookingBatch(actor, player, pending, "recipe_not_known_or_supported");
+            return;
+        }
+        Json::object facts = CookingRecipeFacts(player, info, CookingFocusFacts(player, info->RequiresSpellFocus));
+        if (!facts.at("ready").as_bool())
+        {
+            auto const& reasons = facts.at("reasons").as_array();
+            bool timingOnly = !reasons.empty() && std::all_of(reasons.begin(), reasons.end(),
+                [](Json::value const& value)
+            {
+                return value == "spell_in_progress" || value == "spell_cooldown" || value == "global_cooldown"
+                    || value == "spell_not_ready";
+            });
+            if (timingOnly && std::chrono::steady_clock::now() - pending.started < std::chrono::seconds(30))
+                return;
+            FinishStoppedCookingBatch(actor, player, pending, timingOnly ? "normal_cast_readiness_timeout"
+                : "next_cooking_cast_not_ready", facts);
+            return;
+        }
+        if (!++actor.nextCookingCastCount)
+            ++actor.nextCookingCastCount;
+        pending.count = actor.nextCookingCastCount;
+        pending.go = false;
+        pending.rejected = false;
+        pending.failure = 0;
+        pending.createdCount = 0;
+        pending.betweenCasts = false;
+        pending.before = CraftSample(player, info, pending.output);
+        pending.reagentsRequired = !player->CanNoReagentCast(info);
+        pending.started = std::chrono::steady_clock::now();
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            auto found = _cookingCrafts.find(actor.session.get());
+            if (found == _cookingCrafts.end() || found->second.request != pending.request
+                || found->second.stopRequested || !found->second.betweenCasts)
+                return;
+            found->second = pending;
+        }
+        DispatchCookingCast(actor, player, pending);
+        Json::object receipt = CraftIdentity(pending);
+        receipt["status"] = "accepted";
+        receipt["phase"] = "casting";
+        receipt["pending"] = true;
+        receipt["fenced"] = true;
+        receipt["outcome_uncertain"] = false;
+        receipt["dispatched"] = true;
+        receipt["crafted"] = nullptr;
+        receipt["output_count_delta"] = nullptr;
+        AddCookingBatchProgress(receipt, pending, pending.before);
+        // Do not overwrite synchronous GO/product capture with this pre-dispatch copy.
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            _cookingReceipts[actor.session.get()] = receipt;
+        }
+        Json::object result = receipt;
+        result["craft_receipt"] = std::move(receipt);
+        Finish(pending.request, true, std::move(result));
+    }
+
+    void FinalizeCookingSession(Actor& actor, Player* player, std::string const& reason)
+    {
+        StopCookingBatch(actor, player, reason);
+        if (player)
+            ProcessCooking(actor, player); // Consume already verified product or definite normal interruption first.
+        std::optional<PendingCookingRecipe> pending;
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            if (auto found = _cookingCrafts.find(actor.session.get()); found != _cookingCrafts.end())
+                pending = found->second;
+        }
+        if (!pending)
+            return;
+        pending->stopRequested = true;
+        if (pending->stopReason.empty())
+            pending->stopReason = reason;
+        bool currentSample = player && player->GetGUID() == pending->owner;
+        Json::object after;
+        if (currentSample)
+            after = CraftSample(player, sSpellMgr->GetSpellInfo(pending->spell), pending->output);
+        else if (pending->lastCast.if_contains("after"))
+            after = pending->lastCast.at("after").as_object();
+        else
+            after = pending->batchBefore.empty() ? pending->before : pending->batchBefore;
+        bool unknown = !pending->betweenCasts;
+        pending->unknown = unknown;
+        Json::object receipt{{"status", unknown ? "unknown" : "failed"},
+            {"phase", unknown ? "session_ended_product_unconfirmed" : "batch_stopped"},
+            {"pending", unknown}, {"fenced", unknown}, {"outcome_uncertain", unknown},
+            {"dispatched", !pending->betweenCasts || pending->batchCompleted != 0},
+            {"cast_emitted", !pending->betweenCasts && pending->go},
+            {"crafted", unknown ? Json::value(nullptr) : Json::value(false)},
+            {"output_count_delta", nullptr}, {"reason", pending->stopReason},
+            {"native_execution_ended", true}, {"further_casts_blocked", true},
+            {"batch_after_is_current", currentSample}, {"timestamp", Timestamp()}};
+        AddCookingBatchProgress(receipt, *pending, after);
+        // Keep the original cached UUID receipt. Session cleanup may remove its per-session map,
+        // but an unproven current cast never becomes a definite failure or permission to repeat it.
+        PublishCookingReceipt(actor, *pending, std::move(receipt), false, unknown);
+    }
+
     void ProcessCooking(Actor& actor, Player* player)
     {
         std::optional<PendingCookingRecipe> pending;
@@ -9505,6 +9764,39 @@ private:
         }
         if (!pending)
             return;
+        if (pending->owner != player->GetGUID())
+        {
+            if (pending->unknown && pending->stopReason == "craft_actor_changed")
+                return;
+            pending->stopRequested = true;
+            pending->unknown = true;
+            pending->stopReason = "craft_actor_changed";
+            Json::object receipt = CraftIdentity(*pending);
+            receipt["status"] = "unknown";
+            receipt["phase"] = "actor_identity_unconfirmed";
+            receipt["pending"] = true;
+            receipt["fenced"] = true;
+            receipt["outcome_uncertain"] = true;
+            receipt["crafted"] = nullptr;
+            PublishCookingReceipt(actor, *pending, std::move(receipt), true, true);
+            return;
+        }
+        if (pending->batchRequested > 1 && (!player->IsAlive() || player->IsInCombat() || player->isMoving()
+            || actor.protectionMode == "evading" || actor.protectionMode == "stopped_no_safe_path"
+            || ProtectionUncertain(player)))
+        {
+            StopCookingBatch(actor, player, !player->IsAlive() ? "character_died"
+                : player->IsInCombat() ? "combat_started" : player->isMoving() ? "character_moved"
+                : "protected_creature_avoidance");
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            if (auto found = _cookingCrafts.find(actor.session.get()); found != _cookingCrafts.end())
+                pending = found->second;
+        }
+        if (pending->betweenCasts)
+        {
+            AdvanceCookingBatch(actor, player, *pending);
+            return;
+        }
         SpellInfo const* info = sSpellMgr->GetSpellInfo(pending->spell);
         Json::object after = CraftSample(player, info, pending->output);
         int64 delta = int64(Unsigned(after, "output_count")) - int64(Unsigned(pending->before, "output_count"));
@@ -9574,32 +9866,81 @@ private:
         receipt["reason"] = crafted ? "normal_cooking_product_verified"
             : rejected ? "normal_cooking_cast_rejected" : "cooking_product_unconfirmed_do_not_retry";
         receipt["timestamp"] = Timestamp();
+        if (crafted)
         {
-            std::lock_guard<std::mutex> lock(_eventMutex);
-            auto found = _cookingCrafts.find(actor.session.get());
-            if (found == _cookingCrafts.end() || found->second.request != pending->request)
+            receipt.at("current_cast").as_object()["pending"] = false;
+            pending->lastCast = receipt;
+            ++pending->batchCompleted;
+            pending->confirmedOutput += pending->expected;
+            pending->betweenCasts = true;
+            if (pending->batchCompleted < pending->batchRequested && !pending->stopRequested)
+            {
+                pending->started = std::chrono::steady_clock::now();
+                receipt["status"] = "accepted";
+                receipt["phase"] = "between_casts";
+                receipt["pending"] = true;
+                receipt["fenced"] = true;
+                receipt["crafted"] = nullptr;
+                receipt["cast_emitted"] = false;
+                receipt["output_count_delta"] = nullptr;
+                AddCookingBatchProgress(receipt, *pending, after);
+                PublishCookingReceipt(actor, *pending, std::move(receipt), true, true);
                 return;
-            _cookingReceipts[actor.session.get()] = receipt;
-            if (unknown)
-                found->second.unknown = true;
-            else
-                _cookingCrafts.erase(found);
+            }
+            if (pending->batchCompleted < pending->batchRequested)
+            {
+                receipt["status"] = "failed";
+                receipt["phase"] = "batch_stopped";
+                receipt["crafted"] = false;
+                receipt["reason"] = pending->stopReason;
+                rejected = true;
+            }
         }
-        Json::object result = receipt;
-        result["craft_receipt"] = receipt;
-        Finish(pending->request, !rejected, std::move(result));
+        if (rejected && pending->batchRequested > 1)
+        {
+            pending->stopRequested = true;
+            if (pending->stopReason.empty())
+                pending->stopReason = "normal_cooking_cast_rejected";
+        }
+        if (unknown)
+        {
+            pending->unknown = true;
+            if (pending->batchRequested > 1)
+            {
+                pending->stopRequested = true;
+                if (pending->stopReason.empty())
+                    pending->stopReason = "cooking_product_unconfirmed_do_not_retry";
+            }
+        }
+        AddCookingBatchProgress(receipt, *pending, after);
+        if (!unknown)
+            receipt.at("current_cast").as_object()["pending"] = false;
+        PublishCookingReceipt(actor, *pending, std::move(receipt), unknown, !rejected);
     }
 
     Json::object CraftRecipeAction(Json::object const& request, Json::object const& action,
         Actor& actor, Player* player)
     {
         auto value = action.if_contains("spell_id");
-        if (action.size() != 2 || Text(action, "type") != "craft_recipe" || !value
+        auto countValue = action.if_contains("count");
+        if (action.size() != (countValue ? 3 : 2) || Text(action, "type") != "craft_recipe" || !value
             || (!value->is_uint64() && !value->is_int64())
             || (value->is_int64() && value->as_int64() <= 0) || !value->to_number<uint64>()
             || value->to_number<uint64>() > 0xFFFFFFFF)
-            return Error(request, "invalid_craft_recipe", "Expected only type and a positive known Cooking spell_id");
+            return Error(request, "invalid_craft_recipe", "Expected type, a known Cooking spell_id and optional count");
+        uint32 batchCount = 1;
+        if (countValue)
+        {
+            if ((!countValue->is_int64() && !countValue->is_uint64())
+                || (countValue->is_int64() && countValue->as_int64() <= 0)
+                || !countValue->to_number<uint64>() || countValue->to_number<uint64>() > 100)
+                return Error(request, "invalid_craft_recipe", "count is the number of casts, from 1 through 100");
+            batchCount = uint32(countValue->to_number<uint64>());
+        }
         uint32 spellId = uint32(value->to_number<uint64>());
+        if (actor.protectionMode == "evading" || actor.protectionMode == "stopped_no_safe_path"
+            || ProtectionUncertain(player))
+            return Error(request, "protection_escape", "Protected creature avoidance owns execution");
         {
             std::lock_guard<std::mutex> lock(_eventMutex);
             if (auto found = _cookingCrafts.find(actor.session.get()); found != _cookingCrafts.end())
@@ -9635,23 +9976,21 @@ private:
             ++actor.nextCookingCastCount;
         pending.count = actor.nextCookingCastCount;
         pending.before = CraftSample(player, info, recipe.output);
+        pending.batchBefore = pending.before;
+        pending.batchRequested = batchCount;
         pending.started = std::chrono::steady_clock::now();
         {
             std::lock_guard<std::mutex> lock(_eventMutex);
             _cookingCrafts[actor.session.get()] = pending;
         }
         ClearCookingMotion(actor, player, "superseded_by_crafting");
-        WorldPacket packet(CMSG_CAST_SPELL, 32);
-        packet << pending.count << spellId << uint8(0);
-        SpellCastTargets targets;
-        targets.SetUnitTarget(player);
-        targets.Write(packet);
-        actor.session->HandleCastSpellOpcode(packet);
+        DispatchCookingCast(actor, player, pending);
         Json::object result = CraftIdentity(pending);
         result["status"] = "accepted";
         result["phase"] = "casting";
         result["pending"] = true;
         result["fenced"] = true;
+        result["outcome_uncertain"] = false;
         result["dispatched"] = true;
         result["crafted"] = nullptr;
         result["output_count_delta"] = nullptr;
@@ -10858,6 +11197,9 @@ private:
         auto const& action = actionValue->as_object();
         std::string type = Text(action, "type");
         std::string id = Text(request, "id");
+        std::optional<Json::object> cookingBatchStop;
+        if (CookingBatchSupersededBy(type))
+            cookingBatchStop = StopCookingBatch(actor, player, "superseded_by_" + type);
         if (type == "loot_roll")
             return LootRollAction(request, action, actor, player);
         if (type == "taxi_list" || type == "taxi_start")
@@ -10893,14 +11235,21 @@ private:
             player->AttackStop();
             player->InterruptNonMeleeSpells(false);
             if (actor.protectionMode == "evading" || actor.protectionMode == "stopped_no_safe_path")
-                return Response(request, true, {{"status", "completed"}, {"request_id", id},
-                    {"protection_escape_preserved", true}});
+            {
+                Json::object result{{"status", "completed"}, {"request_id", id}, {"protection_escape_preserved", true}};
+                if (cookingBatchStop)
+                    result["cooking_batch_stop"] = *cookingBatchStop;
+                return Response(request, true, std::move(result));
+            }
             player->GetMotionMaster()->Clear();
             player->StopMoving();
             if (!actor.motionId.empty())
                 Finish(actor.motionId, false, {{"status", "failed"}, {"reason", "cancelled"}});
             actor.motionId.clear();
-            return Response(request, true, {{"status", "completed"}, {"request_id", id}});
+            Json::object result{{"status", "completed"}, {"request_id", id}};
+            if (cookingBatchStop)
+                result["cooking_batch_stop"] = *cookingBatchStop;
+            return Response(request, true, std::move(result));
         }
         if (type == "party_accept" || type == "party_decline")
             return RespondToPartyInvite(request, action, actor, player);

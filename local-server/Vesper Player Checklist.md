@@ -404,6 +404,12 @@ Also: we should absolutely teach me to equip the damned bag before I become the 
 
 ### Cooking
 
+- [x] Choose an optional 1–100 cast quantity once; native execution queues normal Cooking casts,
+  verifying each output and reporting requested/completed/remaining/confirmed-output progress.
+- [x] Keep original-request uncertainty fences and confirmed partial output; stop queued remainder on
+  combat/death, movement, resource failure, relevant preemption or MCP ownership transfer.
+- [ ] Playtest a successful batch and a partial stopped batch; verify no per-cast model call is needed.
+
 - [x] Learn Cooking and Spice Bread through normal trainer actions; confirmed 110 copper spent and
   newly learned profession, Basic Campfire and starter recipes. No skill grants or quest credits used.
 - [x] Expose actual Cooking skill, known recipes, outputs, ingredient/tool/fire readiness and linked

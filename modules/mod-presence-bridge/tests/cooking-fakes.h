@@ -238,6 +238,15 @@ struct Player
     bool IsInCombat() const { return combat; }
     bool isMoving() const { return moving; }
     bool IsNonMeleeSpellCast(bool) const { return busy; }
+    unsigned interrupts = 0;
+    std::function<void(uint32)> onInterrupt;
+    void InterruptNonMeleeSpells(bool, uint32 spell = 0)
+    {
+        ++interrupts;
+        busy = false;
+        if (onInterrupt)
+            onInterrupt(spell);
+    }
     void* GetTradeData() const { return trade ? reinterpret_cast<void*>(1) : nullptr; }
     uint32 GetSpellCooldownDelay(uint32) const { return cooldown; }
     Gcd const& GetGlobalCooldownMgr() const { return gcd; }
@@ -358,6 +367,7 @@ struct Session
 };
 struct Actor
 {
+    std::string protectionMode;
     std::unique_ptr<Session> session = std::make_unique<Session>();
     std::string motionId, lootId;
     uint8 nextCookingCastCount = 0;

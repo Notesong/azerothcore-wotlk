@@ -1,4 +1,4 @@
-"""Closed one-recipe requests and durable cross-transport receipts; offline only."""
+"""Closed bounded recipe batches and durable cross-transport receipts; offline only."""
 from contextlib import contextmanager
 from copy import deepcopy
 import json
@@ -23,10 +23,10 @@ def test_recipe_id_requires_an_explicit_positive_uint32(spell):
         normalize_action({**ACTION, 'spell_id': spell})
 
 
-@pytest.mark.parametrize('extra', [{'count': 5}, {'target_guid': '102'}, {'item_id': 30816},
+@pytest.mark.parametrize('extra', [{'target_guid': '102'}, {'item_id': 30816},
     {'output_item_id': 30816}, {'output_count': 1}, {'map_id': 0}, {'x': 1}, {'y': 1}, {'z': 1},
     {'item_guid': '100'}, {'force': True}, {'character': 'Other'}, {'scope': 'known_cooking_recipe_v1'}])
-def test_recipe_request_cannot_supply_targets_outputs_batches_or_overrides(extra):
+def test_recipe_request_cannot_supply_targets_outputs_or_overrides(extra):
     with pytest.raises(ValueError, match='invalid_action'):
         normalize_action({**ACTION, **extra})
 
@@ -47,10 +47,10 @@ def test_discovery_explains_one_native_recipe_and_preserves_prior_actions():
     row = next(row for row in ACTION_SCHEMA['oneOf'] if row['properties']['type']['const'] == 'craft_recipe')
     assert row['required'] == ['type', 'spell_id']
     assert row['additionalProperties'] is False
-    assert set(row['properties']) == {'type', 'spell_id'}
+    assert set(row['properties']) == {'type', 'spell_id', 'count'}
     assert row['properties']['spell_id'] == {'type': 'integer', 'minimum': 1, 'maximum': 4294967295}
     description = next(row for row in _additional_tools() if row['name'] == 'wow_act')['description']
-    for phrase in ('craft_recipe(spell_id)', 'one normal known Cooking recipe', 'known_cooking_recipe_v1',
+    for phrase in ('craft_recipe(spell_id, count=1)', 'normal casts of one known Cooking recipe', 'known_cooking_recipe_v1',
         'cooking.recipes[].next_action', 'ingredients, cooking fire, tools and bag capacity',
         'crafted=true', 'output_count_delta', 'new operation_id', 'Hearthstone', 'destroy_item', 'loot_roll'):
         assert phrase in description
@@ -246,3 +246,26 @@ def test_cooking_projection_loads_as_fixed_pure_helper_without_runtime_imports(t
     result = subprocess.run([sys.executable, '-I', '-S', '-B', '-c', code],
         capture_output=True, text=True, check=True)
     assert 'pure Cooking inspection loaded' in result.stdout
+
+@pytest.mark.parametrize('count', [1, 5, 100])
+def test_batch_quantity_is_optional_bounded_cast_count_without_changing_the_recipe(count):
+    request = {**ACTION, 'count': count}
+    assert normalize_action(request) == request
+    assert normalize_action(ACTION) == ACTION
+    row = next(row for row in ACTION_SCHEMA['oneOf'] if row['properties']['type']['const'] == 'craft_recipe')
+    assert row['properties']['count'] == {'type': 'integer', 'minimum': 1, 'maximum': 100}
+    assert 'count' not in row['required']
+
+
+@pytest.mark.parametrize('count', [None, True, False, 0, -1, 1.0, 1.5, '5', 101, 4294967296])
+def test_invalid_batch_counts_cannot_reach_the_normal_cast_queue(count):
+    with pytest.raises(ValueError, match='invalid_action'):
+        normalize_action({**ACTION, 'count': count})
+
+
+def test_discovery_distinguishes_partial_batches_from_total_completion():
+    description = next(row for row in _additional_tools() if row['name'] == 'wow_act')['description']
+    for phrase in ('count means casts, not output items', 'No model call is needed for each queued cast',
+        'batch_requested', 'batch_completed', 'batch_remaining', 'batch_confirmed_output_count',
+        'confirmed partial output', 'control takeover/handback', 'before every cast'):
+        assert phrase in description

@@ -673,9 +673,26 @@ The actions are deliberately mechanical and small:
 - `{"type":"use_item","item_guid":"<owned recipe GUID>"}` learns a supported Cooking recipe
   item through the normal handler, with its real skill/eligibility requirements. Scope
   `cooking_recipe_learn_v1` binds the server-derived recipe. Inspect `learned_recipe`, not just a cast.
-- `{"type":"craft_recipe","spell_id":66038}` performs ONE known Cooking recipe cast, with normal
-  ingredient, fire/tool, cooldown and bag-space rules. Caller-selected output, quantity and target are
-  not accepted. Known Cooking recipes use this verified path rather than generic `cast`.
+- `{"type":"craft_recipe","spell_id":66038,"count":5}` queues **five normal recipe casts** under
+  one request. `count` is an optional integer from 1 to 100; omitting it makes one cast. It counts casts,
+  not output items. The local queue checks normal ingredients, fire/tools, cooldown and bag space before
+  every cast, and verifies each product before starting the next. It needs no model call per item.
+  Caller-selected output and target are not accepted. Known Cooking recipes use this path, not `cast`.
+
+Ask naturally: "Make five Spice Bread" or "Make five stuffing, then tell me how many succeeded."
+A batch makes only the selected recipe; stuffing's bread ingredient is its own earlier batch.
+Read `batch_requested`, `batch_completed`, `batch_remaining` and `batch_confirmed_output_count`.
+Only an entirely verified batch returns `completed` with `crafted=true`. A stopped or failed batch
+can still have confirmed partial output; those earlier products and quest credits remain real.
+Say "Stop cooking" to request a normal stop. Combat/death, movement, relevant superseding actions,
+missing resources or full bags stop the remainder. Taking MCP control or handing it back also stops
+queued casts. Ordinary conversation does not cancel cooking. An uncertain cast keeps the original
+request fenced; inspect that UUID instead of repeating the batch or assuming the remainder ran.
+
+The queue and native receipt cache live in the current world-server process. Shutdown stops the
+remaining queue; already-created food follows the server's normal character saves. Restart does not
+resume queued casts or replay an unresolved UUID. Inspect fresh bags and quest progress before choosing
+a new batch; the native receipt cache is not a disk journal.
 
 Each action retains its original request ID. Accepted or cast-emitted is pending; `crafted` and
 `output_count_delta` come from verified normal creation and inventory evidence. Skill and quest changes

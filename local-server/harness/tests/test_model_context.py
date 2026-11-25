@@ -295,6 +295,9 @@ def stamp(number):
         if not helper.is_file():
             self.skipTest('Presence item-use projection source is not installed')
         (self.tools / helper.name).write_bytes(helper.read_bytes())
+        cooking = helper.with_name('game_player_native_cooking.py')
+        if cooking.is_file():
+            (self.tools / cooking.name).write_bytes(cooking.read_bytes())
         self.context.write_text(
             'from tools.game_player_native_item_use import item_use_context\n'
             'def compact_native_observation(value, mode="gameplay"):\n'
@@ -447,7 +450,7 @@ def stamp(number):
             self.skipTest('Current Presence pure projections are not installed')
         for name in names:
             (self.tools / name).write_bytes((source / name).read_bytes())
-        for suffix in ('item_use', 'loot_rolls', 'taxi', 'quest_notices', 'resurrection'):
+        for suffix in ('item_use', 'cooking', 'loot_rolls', 'taxi', 'quest_notices', 'resurrection'):
             helper = source / ('game_player_native_' + suffix + '.py')
             if helper.is_file():
                 (self.tools / helper.name).write_bytes(helper.read_bytes())
@@ -514,7 +517,7 @@ def stamp(number):
         for target in (self.context, self.helper):
             target.write_bytes((source_directory / target.name).read_bytes())
         for suffix in ('attention', 'focus', 'buffs', 'quest_items', 'combat', 'pickup_surroundings', 'item_use',
-                       'loot_rolls', 'taxi', 'quest_notices', 'resurrection', 'trade'):
+                       'cooking', 'loot_rolls', 'taxi', 'quest_notices', 'resurrection', 'trade'):
             dependency = source_directory / ('game_player_native_' + suffix + '.py')
             if dependency.is_file():
                 (self.tools / dependency.name).write_bytes(dependency.read_bytes())
