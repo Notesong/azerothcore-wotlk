@@ -21,6 +21,10 @@
 #include "GameObjectModel.h"
 #include "Map.h"
 #include <G3D/Ray.h>
+#include <array>
+#include <limits>
+#include <map>
+#include <tuple>
 #include "MoveSplineInit.h"
 #include "Pet.h"
 #include "Player.h"
@@ -672,16 +676,79 @@ static bool TransportFollowSegmentClear(Transport const* transport, Unit const* 
 
 static bool TransportFollowWorldPoint(Transport const* transport, Unit const* owner, G3D::Vector3& point);
 
-static bool BuildTransportFollowPath(Transport const* transport, Unit const* owner, Position const& destination,
-    Movement::PointsArray& path)
+struct TransportFollowSupport
 {
-    G3D::Vector3 start(owner->GetTransOffsetX(), owner->GetTransOffsetY(), owner->GetTransOffsetZ());
+    uint32 count = 0;
+    G3D::Vector3 inward{0.0f, 0.0f, 0.0f};
+};
+
+static TransportFollowSupport SampleTransportFollowSupport(Transport const* transport, Unit const* owner,
+    G3D::Vector3 const& point)
+{
+    TransportFollowSupport support;
+    for (uint32 sample = 0; sample < 8; ++sample)
+    {
+        float angle = float(sample) * float(M_PI / 4.0f);
+        G3D::Vector3 direction(std::cos(angle), std::sin(angle), 0.0f);
+        G3D::Vector3 edge = point + direction * owner->GetCollisionRadius();
+        transport->CalculatePassengerPosition(edge.x, edge.y, edge.z);
+        if (!TransportFollowWorldPoint(transport, owner, edge))
+            continue;
+        transport->CalculatePassengerOffset(edge.x, edge.y, edge.z);
+        if (std::fabs(edge.z - point.z) > 0.6f)
+            continue;
+        ++support.count;
+        support.inward = support.inward + direction;
+    }
+    if (support.count)
+        support.inward = support.inward / float(support.count);
+    return support;
+}
+
+struct TransportFollowRecovery
+{
+    bool active = false;
+    uint32 support = 8;
+    float distance = 0.0f;
+};
+
+static bool InitializeTransportFollowRecovery(Transport const* transport, Unit const* owner,
+    G3D::Vector3 const& start, TransportFollowRecovery& recovery)
+{
+    G3D::Vector3 floor = start;
+    if (!TransportFollowDeckPoint(transport, owner, floor))
+        return false;
+    recovery.support = SampleTransportFollowSupport(transport, owner, floor).count;
+    recovery.active = recovery.support < 8;
+    recovery.distance = std::fabs(floor.z - start.z);
+    return !recovery.active || (IsVerifiedFollowPassenger(owner, transport) && recovery.distance <= 0.1f);
+}
+
+static bool BuildTransportFollowEdge(Transport const* transport, Unit const* owner, G3D::Vector3 start,
+    Position const& destination, Movement::PointsArray& path, TransportFollowRecovery& recovery,
+    bool requireFullEndpoint, float maximumStep)
+{
     G3D::Vector3 end(destination.GetPositionX(), destination.GetPositionY(), destination.GetPositionZ());
     float distance = (end - start).length();
     if (!std::isfinite(distance) || distance > 40.0f || !transport->m_model)
         return false;
 
-    uint32 steps = std::max<uint32>(1, static_cast<uint32>(std::ceil(distance / 0.5f)));
+    G3D::Vector3 first = start;
+    if (!TransportFollowDeckPoint(transport, owner, first))
+        return false;
+    TransportFollowSupport firstSupport = SampleTransportFollowSupport(transport, owner, first);
+    TransportFollowRecovery next = recovery;
+    if ((!next.active && firstSupport.count != 8) || firstSupport.count < next.support)
+        return false;
+    float recoveryLimit = owner->GetCollisionRadius() + 0.25f;
+    if (next.active && (!std::isfinite(recoveryLimit) || recoveryLimit <= 0))
+        return false;
+    G3D::Vector3 direction = end - start;
+    float horizontal = std::hypot(direction.x, direction.y);
+    if (next.active && horizontal <= 0.001f)
+        return false;
+    uint32 steps = std::max<uint32>(1,
+        static_cast<uint32>(std::ceil(distance / (next.active ? 0.25f : maximumStep))));
     G3D::Vector3 side(-(end.y - start.y), end.x - start.x, 0.0f);
     float width = side.length();
     if (width > 0.001f)
@@ -696,20 +763,22 @@ static bool BuildTransportFollowPath(Transport const* transport, Unit const* own
         if (!TransportFollowDeckPoint(transport, owner, point))
             return false;
 
-        for (uint32 sample = 0; sample < 8; ++sample)
+        TransportFollowSupport support = index == 0 ? firstSupport
+            : SampleTransportFollowSupport(transport, owner, point);
+        if (next.active)
         {
-            float angle = float(sample) * float(M_PI / 4.0f);
-            G3D::Vector3 edge = point + G3D::Vector3(std::cos(angle), std::sin(angle), 0.0f) *
-                owner->GetCollisionRadius();
-            // A gangplank may support part of the body while the feet have just reached the deck edge.
-            G3D::Vector3 worldEdge = edge;
-            transport->CalculatePassengerPosition(worldEdge.x, worldEdge.y, worldEdge.z);
-            if (!TransportFollowWorldPoint(transport, owner, worldEdge))
+            if (index)
+                next.distance += (point - path.back()).length();
+            if (next.distance > recoveryLimit + 0.001f || support.count < next.support)
                 return false;
-            transport->CalculatePassengerOffset(worldEdge.x, worldEdge.y, worldEdge.z);
-            if (std::fabs(worldEdge.z - point.z) > 0.6f)
-                return false;
+            if (support.count == 8)
+                next.active = false;
+            else if ((support.inward.x * direction.x + support.inward.y * direction.y) / horizontal <= 0.01f)
+                return false; // Recover only inward, never farther over the unsupported edge.
+            next.support = support.count;
         }
+        else if (support.count != 8)
+            return false; // No unsupported re-entry after reaching full support.
 
         if (!path.empty())
         {
@@ -728,7 +797,200 @@ static bool BuildTransportFollowPath(Transport const* transport, Unit const* own
         }
         path.push_back(point);
     }
+    if (requireFullEndpoint && next.active)
+        return false;
+    recovery = next;
     return true;
+}
+
+static bool BuildTransportFollowPath(Transport const* transport, Unit const* owner, Position const& destination,
+    Movement::PointsArray& path)
+{
+    G3D::Vector3 start(owner->GetTransOffsetX(), owner->GetTransOffsetY(), owner->GetTransOffsetZ());
+    TransportFollowRecovery recovery;
+    return InitializeTransportFollowRecovery(transport, owner, start, recovery)
+        && BuildTransportFollowEdge(transport, owner, start, destination, path, recovery, true, 0.5f);
+}
+
+struct TransportFollowSearchStats
+{
+    uint32 expanded = 0;
+    uint32 nodes = 0;
+    uint32 edges = 0;
+    std::array<uint32, 2> goalExpansions{};
+};
+
+static float TransportFollowEdgeLength(G3D::Vector3 const& start, Movement::PointsArray const& edge)
+{
+    float length = (edge.front() - start).length();
+    for (std::size_t index = 1; index < edge.size(); ++index)
+        length += (edge[index] - edge[index - 1]).length();
+    return length;
+}
+
+static bool SearchTransportFollowGoal(Transport const* transport, Unit const* owner, G3D::Vector3 const& start,
+    G3D::Vector3 const& goal, TransportFollowRecovery const& initial, uint32 maximumExpanded, uint32 maximumNodes,
+    uint32 goalIndex, Movement::PointsArray& path, TransportFollowSearchStats& stats)
+{
+    struct Node
+    {
+        G3D::Vector3 point{0.0f, 0.0f, 0.0f};
+        int x = 0;
+        int y = 0;
+        float cost = 0.0f;
+        float estimate = 0.0f;
+        std::size_t parent = std::numeric_limits<std::size_t>::max();
+        bool closed = false;
+        TransportFollowRecovery recovery;
+        Movement::PointsArray incoming;
+    };
+    using Key = std::tuple<int, int, int, uint32, bool>;
+    std::vector<Node> nodes;
+    nodes.reserve(maximumNodes);
+    std::map<Key, std::vector<std::size_t>> seen;
+    nodes.push_back(Node{});
+    nodes.back().point = start;
+    nodes.back().recovery = initial;
+    nodes.back().estimate = (goal - start).length();
+    ++stats.nodes;
+    seen[Key{0, 0, int(std::lround(start.z * 10.0f)), initial.support, initial.active}].push_back(0);
+    uint32 expanded = 0;
+    std::array<std::pair<int, int>, 8> directions{{{1, 0}, {0, 1}, {-1, 0}, {0, -1},
+        {1, 1}, {-1, 1}, {-1, -1}, {1, -1}}};
+    while (expanded < maximumExpanded && stats.edges < 1280)
+    {
+        std::size_t current = nodes.size();
+        for (std::size_t index = 0; index < nodes.size(); ++index)
+            if (!nodes[index].closed && (current == nodes.size() || nodes[index].estimate < nodes[current].estimate))
+                current = index;
+        if (current == nodes.size())
+            return false;
+        nodes[current].closed = true;
+        ++expanded;
+        ++stats.expanded;
+        ++stats.goalExpansions[goalIndex];
+        // Copy before growing the node vector. No raw actor/world references are cached beyond this search.
+        Node const from = nodes[current];
+        if ((goal - from.point).length() <= 0.75f)
+        {
+            Movement::PointsArray finish;
+            TransportFollowRecovery recovery = from.recovery;
+            ++stats.edges;
+            if (BuildTransportFollowEdge(transport, owner, from.point, Position(goal.x, goal.y, goal.z),
+                finish, recovery, true, 0.25f) && from.cost + TransportFollowEdgeLength(from.point, finish) <= 40.0f)
+            {
+                std::vector<std::size_t> chain;
+                for (std::size_t index = current; nodes[index].parent != std::numeric_limits<std::size_t>::max();
+                    index = nodes[index].parent)
+                    chain.push_back(index);
+                std::reverse(chain.begin(), chain.end());
+                path.clear();
+                path.push_back(start);
+                for (std::size_t index : chain)
+                    path.insert(path.end(), nodes[index].incoming.begin() + 1, nodes[index].incoming.end());
+                path.insert(path.end(), finish.begin() + 1, finish.end());
+                return true;
+            }
+        }
+        for (auto const& [dx, dy] : directions)
+        {
+            if (stats.edges >= 1280)
+                return false;
+            int cellX = from.x + dx;
+            int cellY = from.y + dy;
+            G3D::Vector3 candidate(start.x + float(cellX) * 0.5f, start.y + float(cellY) * 0.5f, from.point.z);
+            if ((candidate - start).length() > 40.0f || !TransportFollowDeckPoint(transport, owner, candidate))
+                continue;
+            Movement::PointsArray edge;
+            TransportFollowRecovery recovery = from.recovery;
+            ++stats.edges;
+            if (!BuildTransportFollowEdge(transport, owner, from.point,
+                Position(candidate.x, candidate.y, candidate.z), edge, recovery, false, 0.25f))
+                continue;
+            candidate = edge.back();
+            float cost = from.cost + TransportFollowEdgeLength(from.point, edge);
+            float estimate = cost + (goal - candidate).length();
+            if (!std::isfinite(estimate) || estimate > 40.0f)
+                continue;
+            Key key{cellX, cellY, int(std::lround(candidate.z * 10.0f)), recovery.support, recovery.active};
+            auto& alternatives = seen[key];
+            bool dominated = false;
+            std::size_t replacement = nodes.size();
+            for (std::size_t index : alternatives)
+            {
+                Node const& existing = nodes[index];
+                // The quantized layer is only a bucket. Distinct actual projected points are never merged.
+                if (existing.point.x != candidate.x || existing.point.y != candidate.y
+                    || existing.point.z != candidate.z)
+                    continue;
+                if (existing.cost <= cost && (!recovery.active || existing.recovery.distance <= recovery.distance))
+                {
+                    dominated = true;
+                    break;
+                }
+                if (cost < existing.cost && (!recovery.active || recovery.distance <= existing.recovery.distance))
+                    replacement = index;
+            }
+            if (dominated)
+                continue;
+            Node node;
+            node.point = candidate;
+            node.x = cellX;
+            node.y = cellY;
+            node.cost = cost;
+            node.estimate = estimate;
+            node.parent = current;
+            node.recovery = recovery;
+            node.incoming = std::move(edge);
+            if (replacement != nodes.size())
+                nodes[replacement] = std::move(node);
+            else if (nodes.size() < maximumNodes)
+            {
+                alternatives.push_back(nodes.size());
+                nodes.push_back(std::move(node));
+                ++stats.nodes;
+            }
+        }
+    }
+    return false;
+}
+
+static bool SearchTransportFollowPath(Transport const* transport, Unit const* owner,
+    std::vector<Position> const& destinations, Movement::PointsArray& path,
+    TransportFollowSearchStats* measured = nullptr)
+{
+    TransportFollowSearchStats stats;
+    auto finish = [&](bool result)
+    {
+        if (measured)
+            *measured = stats;
+        return result;
+    };
+    if (!IsVerifiedFollowPassenger(owner, transport) || !owner->IsInMap(transport)
+        || !owner->InSamePhase(transport) || destinations.empty() || destinations.size() > 2)
+        return finish(false);
+    G3D::Vector3 start(owner->GetTransOffsetX(), owner->GetTransOffsetY(), owner->GetTransOffsetZ());
+    TransportFollowRecovery initial;
+    if (!InitializeTransportFollowRecovery(transport, owner, start, initial))
+        return finish(false);
+    std::vector<G3D::Vector3> goals;
+    for (Position const& destination : destinations)
+    {
+        G3D::Vector3 point(destination.GetPositionX(), destination.GetPositionY(), destination.GetPositionZ());
+        if ((point - start).length() <= 40.0f && TransportFollowDeckPoint(transport, owner, point)
+            && SampleTransportFollowSupport(transport, owner, point).count == 8)
+            goals.push_back(point);
+    }
+    for (std::size_t index = 0; index < goals.size(); ++index)
+    {
+        // An unreachable preferred formation must not consume the radial fallback's entire budget.
+        uint32 expansions = goals.size() == 2 && index == 0 ? 64 : 128 - stats.expanded;
+        uint32 nodes = goals.size() == 2 && index == 0 ? 256 : 512 - stats.nodes;
+        if (SearchTransportFollowGoal(transport, owner, start, goals[index], initial, expansions, nodes,
+            uint32(index), path, stats))
+            return finish(true);
+    }
+    return finish(false);
 }
 
 static bool TransportFollowWorldPoint(Transport const* transport, Unit const* owner, G3D::Vector3& point)
@@ -994,7 +1256,26 @@ bool FollowMovementGenerator<T>::UpdateTransportFollow(T* owner, Unit* target, u
         local.GetPositionY() + std::sin(angle) * range,
         local.GetPositionZ() - target->GetHoverHeight() + owner->GetHoverHeight(), local.GetOrientation());
     Movement::PointsArray path;
-    if (!BuildTransportFollowPath(ownerTransport, owner, destination, path))
+    bool safe = BuildTransportFollowPath(ownerTransport, owner, destination, path);
+    std::vector<Position> searchGoals{destination};
+    if (!safe && owner->CanSeeOrDetect(target))
+    {
+        Position const& current = owner->m_movementInfo.transport.pos;
+        float dx = current.GetPositionX() - local.GetPositionX();
+        float dy = current.GetPositionY() - local.GetPositionY();
+        float separation = std::hypot(dx, dy);
+        if (std::isfinite(separation) && separation > range + 0.01f)
+        {
+            // Approach along the current lead line while preserving the configured center separation.
+            Position radial(local.GetPositionX() + dx * range / separation,
+                local.GetPositionY() + dy * range / separation, destination.GetPositionZ(), local.GetOrientation());
+            searchGoals.push_back(radial);
+            safe = BuildTransportFollowPath(ownerTransport, owner, radial, path);
+        }
+    }
+    if (!safe && owner->CanSeeOrDetect(target))
+        safe = SearchTransportFollowPath(ownerTransport, owner, searchGoals, path);
+    if (!safe)
     {
         if (!owner->movespline->Finalized())
             owner->StopMovingOnCurrentPos();

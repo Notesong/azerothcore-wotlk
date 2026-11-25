@@ -1,8 +1,13 @@
+#include <array>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <functional>
 #include <memory>
+#include <limits>
+#include <map>
+#include <tuple>
 #include <optional>
 #include <set>
 #include <vector>
@@ -318,7 +323,10 @@ struct GameObjectModel
     bool enabled = true, hole = false, wall = false;
     float halfWidth = 8, minX = -8, floor = 0;
     float wallX = 1.125f, wallMinY = -4, wallMaxY = 4;
+    float narrowUntilX = -100, narrowHalfWidth = 0.2f;
+    bool supportNotch = false, laterNotch = false;
     mutable unsigned rayCalls = 0;
+    std::function<bool(G3D::Ray const&, float&)> meshQuery;
     bool isEnabled() const
     {
         return enabled;
@@ -429,8 +437,14 @@ bool GameObjectModel::intersectRay(G3D::Ray const &ray, float &length, bool, uin
     G3D::Vector3 a = ray.from, b = ray.from + ray.dir * length;
     carrier->CalculatePassengerOffset(a.x, a.y, a.z);
     carrier->CalculatePassengerOffset(b.x, b.y, b.z);
+    if (meshQuery)
+        return meshQuery(G3D::Ray(a, (b - a) / length), length);
     if (std::fabs(ray.dir.z + 1.f) < .001f)
     {
+        if ((a.x < narrowUntilX && std::fabs(a.y) > narrowHalfWidth)
+            || (supportNotch && a.x > .5f && a.x < 1.0f && a.y > .2f)
+            || (laterNotch && a.x > 1.5f && a.y > .2f))
+            return false;
         if (a.x < minX || a.x > halfWidth || std::fabs(a.y) > halfWidth ||
             (hole && a.x > 1.f && a.x < 3.f && std::fabs(a.y) < 2.f))
             return false;

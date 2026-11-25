@@ -1066,3 +1066,16 @@ Prioritize one observable loop at a time: verify the facts and action contract, 
 
 Vesper is intentionally parked with both controllers stopped for Aurenne's ordinary-bot comparison.
 The installation restored the original controller intent before this later user-requested stop.
+
+## Same-carrier deck routing — November 25 follow-up
+
+- [x] Separate verified deck support from the remaining blocked follow route.
+  Actual carrier collision data shows direct formation routes crossing a rail.
+- [x] Retain the beside position first and use validated alternative standoff
+  positions without placing Vesper on top of the leader.
+- [x] Permit bounded inward recovery from a supported narrow entry, requiring
+  improving support and a fully supported endpoint with all body checks intact.
+- [x] Search a bounded carrier-local route around obstacles using the same
+  physical checks on every edge, without changing ground follow or boarding grants.
+- [ ] Verify the installed update on deck, through departure/map transfer and
+  onto the destination dock; a path request alone does not complete this test.

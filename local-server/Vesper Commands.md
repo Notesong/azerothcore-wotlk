@@ -1978,3 +1978,20 @@ Orgrimmar at full health. These samples do not prove a continuously successful j
 Deck-follow is still unsolved; its follow-up is in progress. Full boat, lift and cross-map reliability
 remain pending. Vesper is intentionally parked with both controllers stopped while Aurenne compares
 ordinary bot behavior; installation had restored the original Full-running intent before that request.
+
+## Following around a transport deck — November 25 follow-up
+
+On one verified carrier, follow still prefers the chosen beside position. If
+that route is blocked, it can use another checked position at the same following
+distance, or a bounded route around an obstacle. The search uses the current
+carrier frame and actual floor and collision checks; it adds no model calls.
+
+A registered passenger with valid feet contact at a narrow entry can take a short
+checked inward route to full support. Missing floor, outward or worsening support,
+walls and unsupported endpoints still reject movement. This does not grant boarding
+across a gap or teleport the character. Ground follow and carrier registration
+keep the preceding update's rules.
+
+The earlier boarding/contact update passed some boarding, riding and exit checks,
+but still stalled around deck railings. A fresh complete deck-follow playtest
+remains pending for this increment.

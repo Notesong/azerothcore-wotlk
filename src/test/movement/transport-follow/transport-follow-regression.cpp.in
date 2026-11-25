@@ -239,8 +239,8 @@ int main()
     Check(BuildTransportFollowPath(&docked, &edgeFollower, {3, 0, 0}, transition),
           "new passenger can clear supported gangplank edge");
     edgeFollower.worldMap.ground = false;
-    Check(!BuildTransportFollowPath(&docked, &edgeFollower, {3, 0, 0}, transition),
-          "unsupported body overhang still held");
+    Check(BuildTransportFollowPath(&docked, &edgeFollower, {3, 0, 0}, transition),
+          "valid registered narrow edge can recover inward to full support");
     shoreFollower.worldMap.floor = 0;
     shoreFollower.worldMap.edgeX = 0;
     Board(shoreFollower, docked, {.1f, 0, 0});
@@ -343,8 +343,8 @@ int main()
     groundVehicle.transport = &docked;
     Check(riderFollow.UpdateTransportFollow(&groundFollower, &vehicleRider, 50) && groundFollower.launches == 0,
           "vehicle rider nested on real carrier safely holds unverified crossing");
-    // Incident733: the beside-offset line crosses the verified Zeppelin rail near(-6.28,.29).
-    // This bounded rail fixture isolates route choice; the complete extracted VMO evidence is kept separately.
+    // A creature-sized proxy isolates route choice around a bounded rail/opening.
+    // Actual Player radius0.75 and full Zeppelin geometry are exercised by the separate mesh fixture.
     MotionTransport railShip;
     railShip.x = 2062.37598f;
     railShip.y = 292.99808f;
@@ -357,7 +357,8 @@ int main()
     railShip.model.wallX = -6.28f;
     railShip.model.wallMinY = -.42f;
     railShip.model.wallMaxY = .48f;
-    Player boardingOwner, boardingLead;
+    Creature boardingOwner;
+    Player boardingLead;
     boardingOwner.worldPosition = {2064.70605f, 289.67465f, 97.03127f};
     boardingOwner.worldMap.ground = true;
     boardingOwner.worldMap.floor = 97.03127f;
@@ -372,7 +373,7 @@ int main()
     Position leadGoal(boardingLead.GetPositionX(), boardingLead.GetPositionY(), boardingLead.GetPositionZ());
     Check(BuildTransportTransitionPath(&railShip, &boardingOwner, leadGoal, transition),
           "fresh verified lead corridor uses clear opening");
-    FollowMovementGenerator<Player> railFollow;
+    FollowMovementGenerator<Creature> railFollow;
     railFollow._angle.RelativeAngle = float(M_PI / 2);
     Check(railFollow.UpdateTransportFollow(&boardingOwner, &boardingLead, 50) && boardingOwner.launches == 1,
           "boarding falls back only to physically validated fresh lead position");
@@ -381,14 +382,14 @@ int main()
     unsigned steadyLaunches = boardingOwner.launches;
     railFollow.UpdateTransportFollow(&boardingOwner, &boardingLead, 50);
     Check(boardingOwner.launches == steadyLaunches, "fallback preserves bounded recheck and no frame churn");
-    Player hiddenOwner = Player();
+    Creature hiddenOwner;
     hiddenOwner.worldPosition = boardingOwner.worldPosition;
     hiddenOwner.worldMap = boardingOwner.worldMap;
     hiddenOwner.radius = .6111f;
     hiddenOwner.height = 2.031f;
     hiddenOwner.reach = 1.5f;
     boardingLead.visible = false;
-    FollowMovementGenerator<Player> hiddenFollow;
+    FollowMovementGenerator<Creature> hiddenFollow;
     hiddenFollow._angle.RelativeAngle = float(M_PI / 2);
     hiddenFollow.UpdateTransportFollow(&hiddenOwner, &boardingLead, 50);
     Check(hiddenOwner.launches == 0, "unseen leader cannot supply alternate crossing destination");
@@ -424,5 +425,148 @@ int main()
     blockedFollow._angle.RelativeAngle = float(M_PI / 2);
     blockedFollow.UpdateTransportFollow(&blockedOwner, &exitLead, 50);
     Check(blockedOwner.launches == 0, "both blocked corridors hold rather than crossing a wall");
+    Transport recoveryDeck;
+    recoveryDeck.x = 0;
+    recoveryDeck.y = 0;
+    recoveryDeck.z = 0;
+    recoveryDeck.model.minX = 0;
+    Player recovering;
+    Board(recovering, recoveryDeck, {.1f, 0, 0});
+    Movement::PointsArray recovered;
+    Check(SampleTransportFollowSupport(&recoveryDeck, &recovering, {.1f, 0, 0}).count == 5,
+          "narrow-start fixture has actual five-probe support");
+    Check(BuildTransportFollowPath(&recoveryDeck, &recovering, {3, 0, 0}, recovered),
+          "registered tight center recovers inward across bounded prefix");
+    Check(SampleTransportFollowSupport(&recoveryDeck, &recovering, recovered.back()).count == 8,
+          "recovery requires full endpoint support");
+    Check(recovered.size() > 2 && (recovered[1] - recovered[0]).length() <= .251f,
+          "partial prefix samples at most quarter yard");
+    recovering.m_movementInfo.transport.pos.z = -.44138f;
+    Check(!BuildTransportFollowPath(&recoveryDeck, &recovering, {3, 0, 0}, recovered),
+          "old above-feet rail contact cannot claim inward recovery");
+    recovering.m_movementInfo.transport.pos.z = 0;
+    recovering.flag = false;
+    Check(!BuildTransportFollowPath(&recoveryDeck, &recovering, {3, 0, 0}, recovered),
+          "unverified membership cannot claim partial-start recovery");
+    recovering.flag = true;
+    Check(!BuildTransportFollowPath(&recoveryDeck, &recovering, {.01f, 0, 0}, recovered),
+          "outward partial-prefix motion remains blocked");
+    Check(!BuildTransportFollowPath(&recoveryDeck, &recovering, {.2f, 0, 0}, recovered),
+          "partially supported endpoint remains blocked");
+    recoveryDeck.model.narrowUntilX = 2;
+    Check(!BuildTransportFollowPath(&recoveryDeck, &recovering, {3, 0, 0}, recovered),
+          "recovery must become fully supported within radius plus one interval");
+    recoveryDeck.model.narrowUntilX = -100;
+    recoveryDeck.model.supportNotch = true;
+    Check(!BuildTransportFollowPath(&recoveryDeck, &recovering, {3, 0, 0}, recovered),
+          "partial recovery cannot lose support while progressing");
+    recoveryDeck.model.supportNotch = false;
+    recoveryDeck.model.laterNotch = true;
+    Check(!BuildTransportFollowPath(&recoveryDeck, &recovering, {3, 0, 0}, recovered),
+          "partial support cannot re-enter after full support reached");
+    recoveryDeck.model.laterNotch = false;
+    recoveryDeck.model.hole = true;
+    Check(!BuildTransportFollowPath(&recoveryDeck, &recovering, {4, 0, 0}, recovered),
+          "inward recovery cannot bridge a missing center floor");
+    recoveryDeck.model.hole = false;
+    recoveryDeck.model.wall = true;
+    recoveryDeck.model.wallX = .4f;
+    Check(!BuildTransportFollowPath(&recoveryDeck, &recovering, {3, 0, 0}, recovered),
+          "body-wall collision stays mandatory through recovery prefix");
+    recoveryDeck.model.wall = false;
+    recovering.worldMap.door = true;
+    Check(!BuildTransportFollowPath(&recoveryDeck, &recovering, {3, 0, 0}, recovered),
+          "world-door collision stays mandatory through recovery prefix");
+    recovering.worldMap.door = false;
+    recoveryDeck.model.wall = true;
+    recoveryDeck.model.wallX = 1.125f;
+    recoveryDeck.model.wallMinY = .3f;
+    recoveryDeck.model.wallMaxY = 1.3f;
+    Player radialOwner, radialLead;
+    radialOwner.reach = 1.5f;
+    Board(radialOwner, recoveryDeck, {.1f, 0, 0});
+    Board(radialLead, recoveryDeck, {3, 0, 0});
+    FollowMovementGenerator<Player> radialFollow;
+    radialFollow._angle.RelativeAngle = float(M_PI / 2);
+    Check(radialFollow.UpdateTransportFollow(&radialOwner, &radialLead, 50) && radialOwner.launches == 1,
+          "blocked beside route selects safe radial on-deck approach");
+    Check(Near(radialOwner.launched.back().x, .5f) && Near(radialOwner.launched.back().y, 0),
+          "radial goal preserves configured two-and-half-yard center separation");
+    Check(Near(radialLead.GetTransOffsetX() - radialOwner.launched.back().x, 2.5f),
+          "radial fallback never stacks on the lead");
+    recoveryDeck.x += 50;
+    recoveryDeck.o += float(M_PI / 2);
+    radialFollow.UpdateTransportFollow(&radialOwner, &radialLead, 50);
+    Check(radialOwner.launches == 1, "radial fallback retains local cache through carrier motion");
+    radialOwner.m_movementInfo.transport.pos = {.5f, 0, 0};
+    radialOwner.spline.done = true;
+    radialFollow.UpdateTransportFollow(&radialOwner, &radialLead, 50);
+    Check(radialOwner.informs == 1, "radial arrival proves the chosen endpoint");
+    Transport maze;
+    maze.x = 0;
+    maze.y = 0;
+    maze.z = 0;
+    maze.model.wall = true;
+    maze.model.wallX = .125f;
+    maze.model.wallMinY = -1;
+    maze.model.wallMaxY = 1;
+    Player navigator;
+    Board(navigator, maze, {-3, 0, 0});
+    TransportFollowSearchStats routing;
+    Movement::PointsArray route;
+    Check(!BuildTransportFollowPath(&maze, &navigator, {3, 0, 0}, route), "direct body corridor is obstructed");
+    Check(SearchTransportFollowPath(&maze, &navigator, {{3, 0, 0}}, route, &routing),
+          "bounded carrier-local search finds a safe bent route");
+    Check(routing.expanded <= 128 && routing.nodes <= 512 && routing.edges <= 1280,
+          "carrier search has hard work caps");
+    Check(Near(route.back().x, 3) && Near(route.back().y, 0), "search reaches exact grounded goal");
+    float routeLength = 0;
+    bool bent = false;
+    for (std::size_t i = 1; i < route.size(); ++i)
+    {
+        routeLength += (route[i] - route[i - 1]).length();
+        bent = bent || std::fabs(route[i].y) > 1.0f;
+    }
+    Check(bent && routeLength <= 40, "bent route stays within total physical distance budget");
+    maze.model.wallMinY = -8;
+    maze.model.wallMaxY = 8;
+    Check(!SearchTransportFollowPath(&maze, &navigator, {{3, 0, 0}}, route, &routing),
+          "sealed barrier returns no movement path");
+    Check(routing.expanded <= 128 && routing.nodes <= 512 && routing.edges <= 1280, "unreachable search is bounded");
+    Check(SearchTransportFollowPath(&maze, &navigator, {{3, 0, 0}, {-2, 3, 0}}, route, &routing),
+          "unreachable preferred goal cannot starve valid alternate standoff");
+    Check(routing.goalExpansions[0] <= 64 && routing.goalExpansions[1] > 0 && routing.expanded <= 128,
+          "alternate goal retains its reserved expansion budget");
+    Check(Near(route.back().x, -2) && Near(route.back().y, 3), "alternate arrival remains exact");
+    maze.model.wall = false;
+    maze.model.minX = 0;
+    maze.model.narrowUntilX = .2f;
+    navigator.m_movementInfo.transport.pos = {.1f, 0, 0};
+    navigator.radius = .75f;
+    TransportFollowRecovery partial;
+    G3D::Vector3 actualStart(.1f, 0, 0);
+    Check(InitializeTransportFollowRecovery(&maze, &navigator, actualStart, partial) && partial.active,
+          "search recovery starts from verified actual narrow center");
+    Movement::PointsArray edge;
+    Check(BuildTransportFollowEdge(&maze, &navigator, actualStart, {.6f, 0, 0}, edge, partial, false, .25f) &&
+              partial.active,
+          "partial state can continue across a bounded search edge");
+    float spent = partial.distance;
+    Check(spent > .49f && partial.support < 8, "first search edge records consumed prefix budget and actual support");
+    Check(BuildTransportFollowEdge(&maze, &navigator, edge.back(), {1.1f, 0, 0}, edge, partial, true, .25f) &&
+              !partial.active,
+          "next edge reaches complete support without resetting prefix state");
+    Check(partial.distance >= spent && partial.distance <= 1.001f,
+          "first-full-support sample respects the entire budget");
+    maze.model.narrowUntilX = 2;
+    Check(!SearchTransportFollowPath(&maze, &navigator, {{3, 0, 0}}, route, &routing),
+          "search cannot repeatedly reset recovery to cross a long unsupported strip");
+    maze.model.narrowUntilX = -100;
+    maze.model.wall = true;
+    maze.model.wallX = 1;
+    maze.model.wallMinY = -8;
+    maze.model.wallMaxY = 8;
+    Check(!SearchTransportFollowPath(&maze, &navigator, {{3, 0, 0}}, route, &routing),
+          "search never crosses a model wall during inward recovery");
     std::cout << checks << " transport Follow checks passed\n";
 }

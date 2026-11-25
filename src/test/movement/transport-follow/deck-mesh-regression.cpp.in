@@ -1,0 +1,105 @@
+#include "transport-follow-fakes.h"
+#include "transport-follow-mesh.h"
+#include <iomanip>
+@@PRODUCTION@@
+
+static unsigned checks = 0;
+static void Check(bool value, char const* description)
+{
+    ++checks;
+    if (!value)
+    {
+        std::cerr << "FAIL " << description << '\n';
+        std::exit(1);
+    }
+}
+
+static void Board(Unit& unit, Transport& transport, Position local)
+{
+    unit.transport = &transport;
+    unit.flag = true;
+    unit.map = transport.map;
+    unit.m_movementInfo.transport.guid = transport.guid;
+    unit.m_movementInfo.transport.pos = local;
+    transport.passengers.insert(&unit);
+}
+
+int main(int argc, char** argv)
+{
+    Check(argc == 3, "runtime cache and route receipt arguments");
+    TransportFollowMesh mesh;
+    Check(mesh.Load(argv[1]) && mesh.TriangleCount() == 2931, "load actual local Zeppelin collision mesh");
+    MotionTransport carrier;
+    carrier.map = 1;
+    carrier.x = 1318.1068115f;
+    carrier.y = -4658.046875f;
+    carrier.z = 71.8604279f;
+    carrier.o = 4.80731344f;
+    carrier.model.meshQuery = [&mesh](G3D::Ray const& ray, float& distance)
+    {
+        return mesh.IntersectRay(ray, distance);
+    };
+    Player owner;
+    Player lead;
+    owner.radius = 0.75f;
+    owner.height = 2.031f;
+    owner.reach = 1.5f;
+    Board(owner, carrier, {-4.79653502f, 0.294196874f, -17.8779984f});
+    Board(lead, carrier, {-14.5361328f, -7.83243370f, -15.8152580f, 0.173538506f});
+    Position target = lead.m_movementInfo.transport.pos;
+    Position start = owner.m_movementInfo.transport.pos;
+    float radius = owner.GetCombatReach() + 1.0f;
+    float angle = target.o + float(M_PI / 2);
+    Position formation(target.x + std::cos(angle) * radius, target.y + std::sin(angle) * radius, target.z);
+    float horizontal = std::hypot(start.x - target.x, start.y - target.y);
+    Position radial(target.x + (start.x - target.x) * radius / horizontal,
+                    target.y + (start.y - target.y) * radius / horizontal, target.z);
+    Movement::PointsArray path;
+    Check(!BuildTransportFollowPath(&carrier, &owner, formation, path), "actual rail blocks direct formation");
+    Check(!BuildTransportFollowPath(&carrier, &owner, radial, path), "actual rail blocks direct radial route");
+    TransportFollowSearchStats stats;
+    Check(SearchTransportFollowPath(&carrier, &owner, {formation, radial}, path, &stats),
+          "bounded extracted search finds actual mesh route");
+    Check(stats.expanded <= 128 && stats.nodes <= 512 && stats.edges <= 1280, "search work stays bounded");
+    Check(path.size() > 2, "bent path has intermediate points");
+    G3D::Vector3 last = path.back();
+    bool exactGoal = std::hypot(last.x - formation.x, last.y - formation.y) < 0.001f ||
+                     std::hypot(last.x - radial.x, last.y - radial.y) < 0.001f;
+    Check(exactGoal && std::abs(std::hypot(last.x - target.x, last.y - target.y) - radius) < 0.001f,
+          "finish at exact configured standoff goal");
+    Check(SampleTransportFollowSupport(&carrier, &owner, last).count == 8, "goal has full footprint support");
+    G3D::Vector3 first(start.x, start.y, start.z);
+    TransportFollowRecovery recovery;
+    Check(InitializeTransportFollowRecovery(&carrier, &owner, first, recovery), "valid registered narrow start");
+    float length = 0;
+    for (std::size_t index = 1; index < path.size(); ++index)
+    {
+        Movement::PointsArray edge;
+        G3D::Vector3 const& from = path[index - 1];
+        G3D::Vector3 const& to = path[index];
+        Check(
+            BuildTransportFollowEdge(&carrier, &owner, from, Position(to.x, to.y, to.z), edge, recovery, false, 0.25f),
+            "revalidate returned edge and continuous recovery state");
+        length += (to - from).length();
+    }
+    Check(!recovery.active && recovery.distance <= owner.GetCollisionRadius() + 0.251f,
+          "partial start reaches full support within original budget");
+    Check(length <= 40, "returned route length bound");
+    std::ofstream proof(argv[2]);
+    Check(bool(proof), "open native route receipt");
+    proof << std::setprecision(std::numeric_limits<float>::max_digits10)
+          << "{\"radius\":0.75,\"height\":2.031,\"expanded\":" << stats.expanded << ",\"nodes\":" << stats.nodes
+          << ",\"edges\":" << stats.edges << ",\"length\":" << length << ",\"recovery_distance\":" << recovery.distance
+          << ",\"path\":[";
+    for (std::size_t index = 0; index < path.size(); ++index)
+    {
+        if (index)
+            proof << ',';
+        proof << '[' << path[index].x << ',' << path[index].y << ',' << path[index].z << ']';
+    }
+    proof << "]}\n";
+    proof.flush();
+    Check(bool(proof), "save native route receipt");
+    std::cout << checks << " actual carrier mesh checks passed; expanded=" << stats.expanded << " nodes=" << stats.nodes
+              << " edges=" << stats.edges << " length=" << length << '\n';
+}
