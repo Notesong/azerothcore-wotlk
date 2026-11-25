@@ -182,5 +182,31 @@ int main()
         check(ApproachClearance(&f.player, &f.fire,
             {f.actor.destination.x, f.actor.destination.y, f.actor.destination.z}));
     }
+    {
+        Fixture f;
+        f.player.height = 1.75f; f.npc.height = 4;
+        f.npc.prospectiveSight = [](float eyeZ) { return eyeZ <= 2.0f; };
+        check(ProspectiveApproachLOS(&f.player, &f.npc, {6.5, 0, 0}));
+        check(std::abs(f.npc.lastLOSEndpointZ - 1.75f) < 0.0001f);
+        check(!f.npc.IsWithinLOS(6.5f, 0, 1.75f)); // Former double-height path sees above low obstacle.
+        check(f.move().at("ok").as_bool()); // Normalized floor endpoint must use the player's eye height.
+        f.npc.prospectiveSight = [](float eyeZ) { return eyeZ > 2.0f; };
+        check(!f.move().at("ok").as_bool()); // High rays cannot hide a wall at actual eye height.
+    }
+    {
+        Fixture f;
+        Unit other; other.guid = ObjectGuid(201); other.Relocate(6.5f, 0, 20); scene.push_back(&other);
+        check(ApproachOtherPersonClearance(&f.player, &other, {6.5, 0, 0}));
+        auto response = f.move();
+        check(response.at("ok").as_bool() && std::abs(f.actor.destination.x - 6.5f) < 0.05f);
+        f.player.Relocate(f.actor.destination.x, f.actor.destination.y, f.actor.destination.z);
+        f.player.spline.finalized = true;
+        f.bridge.CompleteOwnedPointMovement(f.actor, &f.player);
+        check(f.bridge.results.back().at("arrived").as_bool());
+        other.z = -20;
+        check(ApproachOtherPersonClearance(&f.player, &other, {6.5, 0, 0}));
+        other.z = 1;
+        check(!ApproachOtherPersonClearance(&f.player, &other, {6.5, 0, 0}));
+    }
     std::cout << checks << " extracted native approach checks passed\n";
 }

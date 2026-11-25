@@ -51,7 +51,9 @@ struct WorldObject : Position
 {
     ObjectGuid guid;
     bool visible = true, world = true, sight = true;
-    float radius = 0.5;
+    float radius = 0.5, height = 2;
+    mutable float lastLOSEndpointZ = 0;
+    std::function<bool(float)> prospectiveSight;
     virtual ~WorldObject() = default;
     virtual GameObject* ToGameObject() { return nullptr; }
     virtual bool IsUnit() const { return false; }
@@ -59,7 +61,12 @@ struct WorldObject : Position
     bool IsInWorld() const { return world; }
     ObjectGuid GetGUID() const { return guid; }
     float GetCollisionRadius() const { return radius; }
-    bool IsWithinLOS(float, float, float) const { return sight; }
+    float GetCollisionHeight() const { return height; }
+    bool IsWithinLOS(float, float, float suppliedZ) const
+    {
+        lastLOSEndpointZ = suppliedZ + GetCollisionHeight();
+        return sight && (!prospectiveSight || prospectiveSight(lastLOSEndpointZ));
+    }
 };
 struct Unit : WorldObject
 {
@@ -146,7 +153,6 @@ struct Player : Unit
     unsigned stops = 0;
     Player() { creature = false; guid = ObjectGuid(102); motion.owner = this; }
     uint32 GetMapId() const { return 530; }
-    float GetCollisionHeight() const { return 2; }
     bool CanSeeOrDetect(WorldObject* other) const { return other->visible; }
     bool IsWithinDistInMap(WorldObject* other, float distance) const { return GetExactDist(other) <= distance; }
     bool IsWithinLOSInMap(WorldObject* other) const { return other->sight; }

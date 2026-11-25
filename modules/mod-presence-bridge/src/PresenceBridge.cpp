@@ -587,6 +587,26 @@ bool ApproachClearance(Player* player, WorldObject* source, ApproachPoint const&
         >= radius - 0.02;
 }
 
+bool ApproachOtherPersonClearance(Player* player, Unit* other, ApproachPoint const& point)
+{
+    double selfTop = point.z + player->GetCollisionHeight();
+    double otherBottom = other->GetPositionZ();
+    double otherTop = otherBottom + other->GetCollisionHeight();
+    if (!ApproachPointValid(point) || !std::isfinite(selfTop) || !std::isfinite(otherTop))
+        return false;
+    if (selfTop <= otherBottom || otherTop <= point.z)
+        return true;
+    return ApproachClearance(player, other, point);
+}
+
+bool ProspectiveApproachLOS(Player* player, WorldObject* target, ApproachPoint const& point)
+{
+    // IsWithinLOS adds the source object's height to its supplied destination Z.
+    // Compensate once so the endpoint is the future player's actual eye position.
+    float eyeZ = float(point.z) + player->GetCollisionHeight();
+    return target->IsWithinLOS(float(point.x), float(point.y), eyeZ - target->GetCollisionHeight());
+}
+
 void AddApproachFacts(Player* player, WorldObject* source, Json::object& facts)
 {
     if (!ApproachSourceEligible(player, source))
@@ -10577,12 +10597,12 @@ private:
                 auto const& end = path.GetPath().back();
                 if (std::hypot(end.x - x, end.y - y) > 0.5 || std::abs(end.z - z) > 1.0
                     || !ApproachClearance(player, target, {end.x, end.y, end.z})
-                    || !target->IsWithinLOS(end.x, end.y, end.z + std::min(2.0f, player->GetCollisionHeight()))
+                    || !ProspectiveApproachLOS(player, target, {end.x, end.y, end.z})
                     || !ApproachPathSafe(player, path.GetPath(), hazards))
                     continue;
                 bool peopleClear = std::all_of(people.begin(), people.end(), [player, &end](Unit* other)
                 {
-                    return ApproachClearance(player, other, {end.x, end.y, end.z});
+                    return ApproachOtherPersonClearance(player, other, {end.x, end.y, end.z});
                 });
                 if (!peopleClear)
                     continue;
@@ -10658,7 +10678,7 @@ private:
             clearance = ApproachSourceEligible(player, target)
                 && ApproachClearance(player, target, ApproachPosition(player));
             for (Unit* other : ApproachNearbyPeople(player, target))
-                clearance = clearance && ApproachClearance(player, other, ApproachPosition(player));
+                clearance = clearance && ApproachOtherPersonClearance(player, other, ApproachPosition(player));
             arrived = arrived && clearance;
         }
         // Clear only this operation's spline/point generator. A later follow or
