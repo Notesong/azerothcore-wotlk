@@ -39,7 +39,8 @@ struct Fixture
     FakeCastTime duration;
     Fixture()
     {
-        spellMgr.spells.clear(); spellMgr.links.clear(); objectMgr.scripts.clear(); objectMgr.items.clear();
+        spellMgr.spells.clear(); spellMgr.links.clear(); spellMgr.abilities.clear();
+        objectMgr.scripts.clear(); objectMgr.items.clear();
         objectMgr.quests.clear(); objectMgr.quests[14037] = Quest{};
         actor.session->player = &player;
         player.session = actor.session.get();
@@ -595,6 +596,110 @@ int main()
         f.bridge.FinalizeCookingSession(f.actor, nullptr, "actor_session_ended");
         check(f.bridge.finished.back().at("status") == "unknown" && f.bridge._cookingCrafts.empty());
         check(!f.bridge.finished.back().at("batch_after_is_current").as_bool());
+    }
+    for (auto const& data : std::array<std::array<uint32, 5>, 3>{{
+        {37836, 15707, 30, 35, 40}, {66038, 21070, 90, 102, 115}, {66036, 21068, 150, 162, 175}}})
+    {
+        Fixture f;
+        SpellInfo info; info.Id = data[0];
+        SkillLineAbilityEntry row; row.ID = data[1]; row.Spell = info.Id;
+        row.TrivialSkillLineRankLow = data[2]; row.TrivialSkillLineRankHigh = data[4];
+        spellMgr.abilities.emplace(info.Id, &row);
+        for (auto const& [value, color] : std::array<std::pair<uint32, char const*>, 7>{{
+            {data[2] - 1, "orange"}, {data[2], "yellow"}, {data[3] - 1, "yellow"},
+            {data[3], "green"}, {data[4] - 1, "green"}, {data[4], "grey"}, {data[4] + 1, "grey"}}})
+        {
+            f.player.skill = value;
+            auto facts = CookingDifficultyFacts(&f.player, &info);
+            check(facts.at("status") == "known" && facts.at("color") == color);
+            check(facts.at("yellow_at") == data[2] && facts.at("green_at") == data[3]
+                && facts.at("grey_at") == data[4]);
+            check(facts.at("dbc_min_skill_line_rank") == 1);
+        }
+        if (info.Id == 66036)
+            fixtures["difficulty_pie_metadata"] = CookingDifficultyFacts(&f.player, &info);
+    }
+    {
+        Fixture f;
+        SkillLineAbilityEntry row; row.ID = 21070; row.Spell = 66038;
+        row.TrivialSkillLineRankLow = 90; row.TrivialSkillLineRankHigh = 115;
+        spellMgr.abilities.emplace(row.Spell, &row);
+        f.player.skill = 75; f.player.maxSkill = 75; f.player.skillBonus = 75;
+        auto facts = CookingDifficultyFacts(&f.player, sSpellMgr->GetSpellInfo(66038));
+        check(facts.at("color") == "orange" && facts.at("skill_value") == 75);
+        check(facts.at("effective_skill_value") == 150 && facts.at("at_skill_cap").as_bool());
+        check(facts.at("max_skill_value") == 75 && facts.at("skill_basis") == "base_skill");
+        f.player.inventory[44835] = 0;
+        auto card = CookingRecipeFacts(&f.player, sSpellMgr->GetSpellInfo(66038), CookingFocusFacts(&f.player, 4));
+        check(!card.at("ready").as_bool() && card.at("difficulty").as_object().at("color") == "orange");
+        fixtures["difficulty_cap_and_missing_reagent"] = card.at("difficulty");
+        f.player.skill = 0;
+        auto unlearned = CookingDifficultyFacts(&f.player, sSpellMgr->GetSpellInfo(66038));
+        check(unlearned.at("status") == "unknown" && unlearned.at("color").is_null());
+        check(unlearned.at("reason") == "cooking_not_learned");
+    }
+    {
+        Fixture f;
+        auto info = sSpellMgr->GetSpellInfo(37836);
+        check(CookingDifficultyFacts(&f.player, info).at("color").is_null());
+        check(CookingDifficultyFacts(&f.player, nullptr).at("status") == "unknown");
+        SkillLineAbilityEntry row; row.ID = 1; row.Spell = info->Id; row.SkillLine = 164;
+        spellMgr.abilities.emplace(info->Id, &row);
+        check(CookingDifficultyFacts(&f.player, info).at("matching_records") == 0);
+        row.SkillLine = SKILL_COOKING; row.Spell = 999;
+        check(CookingDifficultyFacts(&f.player, info).at("status") == "unknown");
+        row.Spell = info->Id; row.RaceMask = 2;
+        check(CookingDifficultyFacts(&f.player, info).at("status") == "unknown");
+        row.RaceMask = 0; row.ClassMask = 1;
+        check(CookingDifficultyFacts(&f.player, info).at("status") == "unknown");
+        row.ClassMask = 0;
+        auto known = CookingDifficultyFacts(&f.player, info);
+        check(known.at("status") == "known" && known.at("matching_records") == 1);
+        SkillLineAbilityEntry duplicate = row; duplicate.ID = 2;
+        spellMgr.abilities.emplace(info->Id, &duplicate);
+        auto equivalent = CookingDifficultyFacts(&f.player, info);
+        check(equivalent.at("status") == "known" && equivalent.at("source_record_ids").as_array().size() == 2);
+        duplicate.TrivialSkillLineRankHigh = 100;
+        auto ambiguous = CookingDifficultyFacts(&f.player, info);
+        check(ambiguous.at("status") == "unknown" && ambiguous.at("color").is_null());
+        check(ambiguous.at("reason") == "ambiguous_cooking_skill_line_records"
+            && ambiguous.at("yellow_at").is_null());
+        duplicate.RaceMask = 2;
+        check(CookingDifficultyFacts(&f.player, info).at("status") == "known");
+    }
+    {
+        Fixture f;
+        auto info = sSpellMgr->GetSpellInfo(37836);
+        SkillLineAbilityEntry row; row.Spell = info->Id; row.ID = 1;
+        row.TrivialSkillLineRankLow = 40; row.TrivialSkillLineRankHigh = 30;
+        spellMgr.abilities.emplace(info->Id, &row);
+        auto invalid = CookingDifficultyFacts(&f.player, info);
+        check(invalid.at("status") == "unknown" && invalid.at("green_at").is_null());
+        check(invalid.at("reason") == "invalid_cooking_difficulty_thresholds");
+        row.TrivialSkillLineRankHigh = 40;
+        f.player.skill = 39;
+        auto before = CookingDifficultyFacts(&f.player, info);
+        check(before.at("color") == "orange" && before.at("thresholds_collapsed").as_bool());
+        f.player.skill = 40;
+        check(CookingDifficultyFacts(&f.player, info).at("color") == "grey");
+        row.TrivialSkillLineRankLow = 0; row.TrivialSkillLineRankHigh = 0;
+        check(CookingDifficultyFacts(&f.player, info).at("color") == "grey");
+        row.TrivialSkillLineRankLow = 0xFFFFFFFD; row.TrivialSkillLineRankHigh = 0xFFFFFFFF;
+        check(CookingDifficultyFacts(&f.player, info).at("green_at") == uint32(0xFFFFFFFE));
+    }
+    {
+        Fixture f;
+        auto info = sSpellMgr->GetSpellInfo(37836);
+        std::array<SkillLineAbilityEntry, 17> rows;
+        for (uint32 index = 0; index < rows.size(); ++index)
+        {
+            rows[index].ID = index + 1; rows[index].Spell = info->Id;
+            spellMgr.abilities.emplace(info->Id, &rows[index]);
+        }
+        auto facts = CookingDifficultyFacts(&f.player, info);
+        check(facts.at("status") == "unknown" && facts.at("matching_records") == 17);
+        check(facts.at("source_record_ids").as_array().size() == 16);
+        check(facts.at("reason") == "too_many_cooking_skill_line_records");
     }
     std::cout << "COOKING_BATCH_FIXTURES=" << Json::serialize(fixtures) << "\n";
     std::cout<<checks<<" extracted native Cooking checks passed\n";

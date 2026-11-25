@@ -872,6 +872,73 @@ Json::object CookingFocusFacts(Player* player, uint32 required)
     return result;
 }
 
+Json::object CookingDifficultyFacts(Player* player, SpellInfo const* info)
+{
+    uint32 value = player->GetPureSkillValue(SKILL_COOKING);
+    uint32 maximum = player->GetPureMaxSkillValue(SKILL_COOKING);
+    Json::object result{{"scope", "cooking_skill_difficulty_v1"}, {"source", "skill_line_ability_dbc"},
+        {"status", "unknown"}, {"color", nullptr}, {"reason", "missing_cooking_skill_line_record"},
+        {"skill_id", uint32(SKILL_COOKING)}, {"skill_basis", "base_skill"}, {"skill_value", value},
+        {"effective_skill_value", player->GetSkillValue(SKILL_COOKING)}, {"max_skill_value", maximum},
+        {"at_skill_cap", player->HasSkill(SKILL_COOKING) && maximum && value >= maximum},
+        {"yellow_at", nullptr}, {"green_at", nullptr}, {"grey_at", nullptr},
+        {"dbc_min_skill_line_rank", nullptr}, {"source_record_ids", Json::array{}},
+        {"matching_records", uint32(0)}, {"thresholds_collapsed", false}};
+    if (!info)
+        return result;
+    auto bounds = sSpellMgr->GetSkillLineAbilityMapBounds(info->Id);
+    std::optional<std::tuple<uint32, uint32, uint32>> thresholds;
+    bool ambiguous = false;
+    uint32 matching = 0;
+    for (auto entry = bounds.first; entry != bounds.second; ++entry)
+    {
+        SkillLineAbilityEntry const* row = entry->second;
+        if (!row || row->SkillLine != SKILL_COOKING || row->Spell != info->Id
+            || (row->RaceMask && !(row->RaceMask & player->getRaceMask()))
+            || (row->ClassMask && !(row->ClassMask & player->getClassMask())))
+            continue;
+        ++matching;
+        auto band = std::tuple{row->MinSkillLineRank, row->TrivialSkillLineRankLow, row->TrivialSkillLineRankHigh};
+        if (thresholds && *thresholds != band)
+            ambiguous = true;
+        else if (!thresholds)
+            thresholds = band;
+        if (result.at("source_record_ids").as_array().size() < 16)
+            result.at("source_record_ids").as_array().emplace_back(row->ID);
+    }
+    result["matching_records"] = matching;
+    if (!thresholds)
+        return result;
+    if (ambiguous || matching > 16)
+    {
+        result["reason"] = ambiguous ? "ambiguous_cooking_skill_line_records" : "too_many_cooking_skill_line_records";
+        return result;
+    }
+    auto [minimum, yellow, grey] = *thresholds;
+    result["dbc_min_skill_line_rank"] = minimum; // DBC ability metadata, not a recipe-learning requirement.
+    result["yellow_at"] = yellow;
+    result["grey_at"] = grey;
+    if (grey < yellow)
+    {
+        result["reason"] = "invalid_cooking_difficulty_thresholds";
+        return result;
+    }
+    uint32 green = yellow + (grey - yellow) / 2;
+    result["green_at"] = green;
+    result["thresholds_collapsed"] = grey == yellow;
+    if (!player->HasSkill(SKILL_COOKING))
+    {
+        result["reason"] = "cooking_not_learned";
+        return result;
+    }
+    // Derived base-skill difficulty bands, not a client observation or a skill-up probability.
+    // At equal thresholds, the normal orange/grey boundary has no yellow or green interval.
+    result["color"] = value >= grey ? "grey" : value >= green ? "green" : value >= yellow ? "yellow" : "orange";
+    result["status"] = "known";
+    result["reason"] = nullptr;
+    return result;
+}
+
 Json::object CookingRecipeFacts(Player* player, SpellInfo const* info, Json::object focus)
 {
     CookingRecipe recipe = ReviewedCookingRecipe(info);
@@ -953,6 +1020,7 @@ Json::object CookingRecipeFacts(Player* player, SpellInfo const* info, Json::obj
         {"reagents", std::move(reagents)}, {"tools", std::move(tools)}, {"tool_categories", std::move(categories)},
         {"focus", std::move(focus)}, {"ready", ready}, {"reasons", std::move(reasons)},
         {"quest_relevant", !objectives.empty()}, {"quest_objectives", std::move(objectives)},
+        {"difficulty", CookingDifficultyFacts(player, info)},
         {"base_cast_time_ms", info->CastTimeEntry ? info->CastTimeEntry->CastTime : 0},
         {"cooldown_ms", player->GetSpellCooldownDelay(info->Id)}, {"readiness", "partial_native_checks"},
         {"exact_castability", nullptr}, {"next_action", nullptr}};

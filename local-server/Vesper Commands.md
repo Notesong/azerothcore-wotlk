@@ -645,6 +645,29 @@ feast objective; turning in the quest is still its own normal NPC action.
 
 ## Cooking and personal crafting
 
+### Recipe colors and skill thresholds
+
+Known Cooking recipe cards expose native `difficulty` facts with scope `cooking_skill_difficulty_v1`:
+orange, yellow, green or grey; `yellow_at`, `green_at` and `grey_at`; base/effective skill and the
+profession cap. This is derived from local SkillLineAbility data using base Cooking skill, rather
+than a screenshot of the client's recipe window. Missing or conflicting records stay explicitly unknown.
+
+| Recipe | Yellow at | Green at | Grey at |
+| --- | ---: | ---: | ---: |
+| Spice Bread | 30 | 35 | 40 |
+| Spice Bread Stuffing | 90 | 102 | 115 |
+| Pumpkin Pie | 150 | 162 | 175 |
+
+Green uses the server's integer midpoint of yellow and grey. At each threshold the new color applies.
+Color is separate from readiness, ingredients and skill cap; it does not promise a skill gain or provide
+an estimated percentage. `dbc_min_skill_line_rank` is raw DBC metadata, not a recipe-book learning
+requirement. Pumpkin Pie still requires learning its recipe at Cooking 100.
+
+These facts help Vesper choose leveling recipes and batch sizes. Grey recipes remain valid for
+making ingredients or completing quests. A batch may cross a color boundary and continues according
+to its chosen cast count and normal interruption/resource rules; color alone does not stop it.
+
+
 Ask normally: "Learn Cooking from Roberta," "Open your Bountiful Cookbook and learn the stuffing
 recipe," or "Work on Spice Bread Stuffing, checking your own quest progress." Cooking training uses
 the ordinary trainer, including its real fee and prerequisites. On November 24, Vesper learned Cooking

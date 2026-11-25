@@ -167,10 +167,17 @@ struct ObjectMgr
     ItemTemplate const* GetItemTemplate(uint32 id) const { auto i = items.find(id); return i == items.end() ? nullptr : &i->second; }
     Quest const* GetQuestTemplate(uint32 id) const { auto i = quests.find(id); return i == quests.end() ? nullptr : &i->second; }
 } objectMgr;
+struct SkillLineAbilityEntry
+{
+    uint32 ID = 0, SkillLine = SKILL_COOKING, Spell = 0, RaceMask = 0, ClassMask = 0;
+    uint32 MinSkillLineRank = 1, TrivialSkillLineRankHigh = 40, TrivialSkillLineRankLow = 30;
+};
 struct SpellMgr
 {
     std::map<uint32, SpellInfo> spells;
     std::set<int32> links;
+    std::multimap<uint32, SkillLineAbilityEntry const*> abilities;
+    auto GetSkillLineAbilityMapBounds(uint32 id) const { return abilities.equal_range(id); }
     SpellInfo const* GetSpellInfo(uint32 id) const { auto i = spells.find(id); return i == spells.end() ? nullptr : &i->second; }
     bool GetSpellLinked(int32 id) const { return links.contains(id); }
 } spellMgr;
@@ -220,7 +227,10 @@ struct Player
     std::map<uint32, uint32> inventory;
     struct Learned { int State = 0; bool Active = true; };
     std::map<uint32, std::unique_ptr<Learned>> learned;
-    uint32 skill = 1, maxSkill = 75, money = 1000, questCredit = 0;
+    uint32 skill = 1, maxSkill = 75, money = 1000, questCredit = 0, skillBonus = 0;
+    uint32 raceMask = 1, classMask = 2;
+    uint32 getRaceMask() const { return raceMask; }
+    uint32 getClassMask() const { return classMask; }
     bool alive = true, moving = false, combat = false, trade = false, busy = false, ready = true;
     bool teleport = false, capacity = true, eligible = true, noReagent = false, categories = true;
     std::vector<int> SpellQueue;
@@ -252,7 +262,7 @@ struct Player
     Gcd const& GetGlobalCooldownMgr() const { return gcd; }
     bool CanExecutePendingSpellCastRequest(SpellInfo const*) const { return ready; }
     bool HasSkill(uint32) const { return skill > 0; }
-    uint32 GetSkillValue(uint32) const { return skill; }
+    uint32 GetSkillValue(uint32) const { return skill + skillBonus; }
     uint32 GetPureSkillValue(uint32) const { return skill; }
     uint32 GetPureMaxSkillValue(uint32) const { return maxSkill; }
     bool HasActiveSpell(uint32 id) const { return learned.contains(id); }
