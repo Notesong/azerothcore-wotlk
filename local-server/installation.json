@@ -3,7 +3,7 @@
   "Root": "C:\\Games\\AzerothCore",
   "CoreRepository": "https://github.com/mod-playerbots/azerothcore-wotlk.git",
   "CoreBranch": "feat/vesper-bag-report-2026-11-14",
-  "CoreCommit": "1be4f49e4bfb0fc955b9c732569bd7b16ded8118",
+  "CoreCommit": "666092030f19a0137b0cc21cfa1ed34ded4895d8",
   "PlayerbotsCommit": "ecc4a537a3b43056e412fae63fb4a4271849b472",
   "AutoBalanceCommit": "1d707cb61a0962ab01e4123681e2d3b66cc558a2",
   "Configuration": "RelWithDebInfo x64",
@@ -1017,6 +1017,64 @@
       "Coverage": "Visibility only; empty/partial nearby observations do not verify signs or ships elsewhere.",
       "BoardingTravelOrGameplayTested": false,
       "VerificationModelCalls": 0
+    }
+  },
+  "LastNativeTransportMotionUTC": "2026-11-25T05:59:11.792902+00:00",
+  "NativeTransportMotion": {
+    "ExistingFactsScope": "native_transport_awareness_v1",
+    "SameCarrierFollowUsesPassengerLocalFrame": true,
+    "NormalGroundFollowPreserved": true,
+    "NoPositionOnlyBoardingProof": true,
+    "NoNewGameplayModelCalls": true,
+    "ExistingControllerModelsAndSettingsPreserved": true,
+    "DeploymentLeaseAdoption": {
+      "generation": 124,
+      "takeover_operation": "d5df82c1-03c4-42cc-8393-ab5fa9a766c6",
+      "completed_stop_operation": "4ad796e6-ed52-46b0-8ab3-9937294495c4",
+      "settings_source": "original_prior_control_bytes_and_current_unchanged_config"
+    },
+    "SourceSnapshots": {
+      "presence": {
+        "commit": "888cd99dc1725b84d5370d7872287ba6da54a6ca",
+        "receipt_sha256": "6335a1227705bd3c3a0d9ea6e050ab5987dc1deb24df38ff68aad6e50e95a9bd",
+        "file_count": 2,
+        "pushed": false
+      },
+      "gateway": {
+        "commit": "9bd4b3e2d7dec8027783776b3e49b387c3d5cbef",
+        "receipt_sha256": "b9e556daa7eb330ceb32aebde0fba99288e5fed463a81cb4cac70490aa91f2a5",
+        "file_count": 3,
+        "pushed": false
+      }
+    },
+    "PresenceGuidanceUpdated": true,
+    "NoActionSchemaChanges": true,
+    "GatewayUnchanged": true,
+    "AppSourceManifestSHA256": "989339242d377dbaf4b06986126a9c94b02dc8210d0f206809ddec8f37bed724",
+    "OfflineChecksValidated": true,
+    "LivePhysicalTransportPlaytestPending": true,
+    "BoardingOrArrivalNotClaimedByInstallation": true,
+    "InstallationVerified": true,
+    "LiveInstallationProof": {
+      "File": "transport-motion-2026-11-24/live-transport-observation.json",
+      "SHA256": "45ccfde22e4439c453307ae2a30b6725416bc8c53d381f6827a2acb57ecb581b",
+      "NativeCommit": "666092030f19a0137b0cc21cfa1ed34ded4895d8",
+      "PresenceCommit": "888cd99dc1725b84d5370d7872287ba6da54a6ca",
+      "ReleasedGeneration": 124,
+      "SourceSequence": 30,
+      "ActualRunning": {
+        "full": true,
+        "social": false
+      },
+      "SettingsPreserved": true,
+      "ConfigsPreserved": true,
+      "HearthRecoveryProof": {
+        "file": "live-hearth-recovery.json",
+        "sha256": "3c3e908c4369fa1b4fcb72eb9b6e86d90fdaceaffef1a24ce8b1ed56e500fc55"
+      },
+      "VerificationModelCalls": 0,
+      "PhysicalTransportPlaytestPerformed": false,
+      "Meaning": "Fresh native/controller and installed-binary verification only; rides and crossings remain untested."
     }
   }
 }

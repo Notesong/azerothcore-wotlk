@@ -608,11 +608,11 @@ is not proof that an item exists on this corpse.
   entry 195458, “Orgrimmar Zeppelin,” is a generic signpost using display 9036, not the moving ship.
 - [ ] Install and verify native sign/transport facts and both compact model projections during play.
 - [ ] Verify ordinary transport boarding, riding, disembarkation and cross-map continuation during play.
-  The physical follow update is prepared below; deck coordinates or an accepted interaction alone
+  The physical follow update is installed below; deck coordinates or an accepted interaction alone
   remain insufficient evidence that Vesper is aboard.
 - [ ] Verify Undercity elevator boarding, riding and disembarkation, including late position correction through floors.
 
-## Physical transport follow — prepared November 24
+## Physical transport follow — installed November 25
 
 - [x] Trace rapid boat-follow jitter to persistent native world-coordinate tracking, separate from
   repeated model choices. Native ordinary bots also use the shared follow routine.
@@ -621,7 +621,7 @@ is not proof that an item exists on this corpse.
 - [x] Prepare carrier-local follow, bounded supported shore/deck connections, real endpoint checks,
   collision checks, hover-height handling and preservation of ordinary ground-vehicle following.
 - [x] Validate the prepared core and owned-actor code with extracted offline C++ cases and style checks.
-- [ ] Install the physical transport update and verify native/controller state after clean startup.
+- [x] Install the physical transport update and verify native/controller state after clean startup.
 - [ ] Playtest boarding a zeppelin, standing still during departure, walking on deck and disembarking.
 - [ ] Playtest both directions of an Undercity elevator ride with its separate doors opening/closing.
 - [ ] Playtest a registered passenger's ordinary cross-map ship transfer and follow continuation.

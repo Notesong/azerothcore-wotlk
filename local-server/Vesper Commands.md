@@ -1120,7 +1120,7 @@ Installed November 24; positive sign/ship observation checks remain pending. Wal
 passenger registration. The awareness update alone did not implement physical transport follow;
 the follow update below adds that movement support without a teleport or boarding bypass.
 
-## Moving-platform follow — prepared November 24
+## Moving-platform follow — installed November 25
 
 The physical follow update pairs actual passenger registration with carrier-relative movement.
 Ordinary follow can cross a nearby, continuously supported gangplank or open lift doorway. A missing
