@@ -368,5 +368,12 @@ int main()
         f.bridge.ProcessFeast(f.actor, &f.player);
         check(f.chair.cooldownApplications == 0);
     }
+    {
+        Fixture f;
+        f.sit(); f.eatNormally(); f.act("vehicle_action");
+        check(f.player.eatenGestures == 1);
+        f.bridge.ProcessFeast(f.actor, &f.player);
+        check(f.player.eatenGestures == 1);
+    }
     std::cout << checks << " extracted native feast checks passed\n";
 }

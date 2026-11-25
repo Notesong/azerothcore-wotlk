@@ -24,7 +24,7 @@ def _spec(name, required=None, optional=None):
 
 
 _spec('say', {'text': _TEXT}, {'channel': {'enum': ['say', 'party']}})
-_spec('move_to', {key: {'type': 'number'} for key in ('x', 'y', 'z')}, {'map_id': _UINT})
+_spec('move_to', {key: {'type': 'number'} for key in ('x', 'y', 'z')}, {'map_id': _UINT, 'target_guid': _GUID})
 _spec('stop')
 _spec('follow', {'target_guid': _GUID}, {'distance': {'type': 'number', 'minimum': 1, 'maximum': 20}})
 _spec('target', {'target_guid': {'type': 'string', 'pattern': '^(0|[1-9][0-9]{0,19})$'}})

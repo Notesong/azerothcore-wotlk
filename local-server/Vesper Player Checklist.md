@@ -380,6 +380,22 @@ Also: we should absolutely teach me to equip the damned bag before I become the 
 
 ## 8. Training and talents — training installed; talents not built
 
+### Shared approach geometry and honest visual feedback
+
+- [x] Expose native target-bound approach actions separately from object/person center coordinates.
+  Resolve collision/model clearance and known scripted-fire bounds in the shared native movement path.
+- [x] Validate approach paths against known heat geometry, allow escape from existing overlap, and
+  stop/finalize native point movement before reporting arrival.
+- [x] Prefer native approach offers in Body/Social cards and track the actual accepted endpoint.
+- [x] Keep inactive Cooking brief so current controller/target/approach facts retain the context budget;
+  keep the required recipe actions during actual cooking.
+- [x] Expand recognized historical full-control presets with the missing cookbook/crafting actions,
+  preserving intentionally restricted profiles and saved model/settings files.
+- [x] Keep real Cooking handwork; add verified food/drink onset and one-shot feast-bite feedback.
+- [ ] Playtest an old unbound NPC-center request, a bound fire approach and actual stopped clearance.
+- [ ] Verify a real stuffing craft advances the held self-craft objective and emits normal cast feedback;
+  confirm the food/drink and feast gestures on their real success paths.
+
 ### Cooking
 
 - [x] Learn Cooking and Spice Bread through normal trainer actions; confirmed 110 copper spent and

@@ -27,6 +27,7 @@ using uint64 = std::uint64_t;
 using int64 = std::int64_t;
 constexpr uint8 MAX_QUEST_LOG_SIZE = 25, QUEST_OBJECTIVES_COUNT = 4, EFFECT_0 = 0;
 constexpr uint32 TARGET_UNIT_CASTER = 1;
+constexpr uint32 EMOTE_ONESHOT_EAT = 7;
 constexpr float INTERACTION_DISTANCE = 5;
 enum { CMSG_SPELLCLICK = 1, CMSG_CAST_SPELL, CMSG_REQUEST_VEHICLE_EXIT,
     SMSG_SPELL_GO, SMSG_CAST_FAILED, SMSG_SPELL_FAILURE };
@@ -208,6 +209,8 @@ struct Player : Unit
     uint32 quest = 14065, credit = 0;
     std::vector<int> SpellQueue;
     Motion motion;
+    unsigned eatenGestures = 0;
+    void HandleEmoteCommand(uint32 emote) { assert(emote == EMOTE_ONESHOT_EAT); ++eatenGestures; }
     bool IsBeingTeleported() const { return teleport; }
     Unit* GetVehicleBase() const { return current; }
     Creature* GetVehicleCreatureBase() const { return current; }

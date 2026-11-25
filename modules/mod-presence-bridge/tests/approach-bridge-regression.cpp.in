@@ -1,0 +1,186 @@
+#include "approach-bridge-fakes.h"
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+@@PRODUCTION_HELPERS@@
+@@PRODUCTION_GLOBALS@@
+struct Bridge
+{
+    std::vector<Json::object> results;
+    unsigned arrivals = 0;
+    void ClearCosmeticEmote(Actor&, Player*) {}
+    void Finish(std::string const&, bool, Json::object result) { results.push_back(std::move(result)); }
+    void JournalAppend(Player*, std::string const&, Json::object) { ++arrivals; }
+@@PRODUCTION_RESPONSE@@
+@@PRODUCTION_METHODS@@
+};
+struct Fixture
+{
+    Player player;
+    Unit npc;
+    GameObject fire;
+    Actor actor;
+    Bridge bridge;
+    Fixture()
+    {
+        npc.guid = ObjectGuid(200); npc.Relocate(8, 0, 0.8f);
+        fire.guid = ObjectGuid(300); fire.Relocate(4, 0, 0); fire.script = 1;
+        scene = {&npc};
+        PathGenerator::enabled = true; PathGenerator::projectZ = -0.8f; PathGenerator::policy = {};
+    }
+    Json::object move(bool bound = true)
+    {
+        Json::object action{{"type", "move_to"}, {"map_id", 530}, {"x", npc.x}, {"y", npc.y}, {"z", npc.z}};
+        if (bound)
+            action["target_guid"] = "200";
+        return bridge.MoveToAction({{"id", "movement-original"}}, action, actor, &player);
+    }
+};
+int main()
+{
+    unsigned checks = 0;
+    auto check = [&checks](bool value)
+    {
+        ++checks;
+        if (!value)
+            std::cerr << "Failed check " << checks << "\n";
+        assert(value);
+    };
+    {
+        Fixture f;
+        Json::object facts;
+        AddApproachFacts(&f.player, &f.npc, facts);
+        check(facts.at("approach_action").as_object().at("target_guid") == "200");
+        check(facts.at("approach_action").as_object().at("x") == f.npc.x);
+        check(facts.at("approach_geometry").as_object().at("clearance_yards") == 0.5);
+        check(!facts.at("approach_geometry").as_object().at("path_verified").as_bool());
+        check(!ApproachClearance(&f.player, &f.npc, {8, 0, 0}));
+        check(ApproachClearance(&f.player, &f.npc, {6.5, 0, 0}));
+    }
+    {
+        Fixture f;
+        auto response = f.move();
+        check(response.at("ok").as_bool() && response.at("result").as_object().at("status") == "accepted");
+        check(f.actor.motionTarget == f.npc.guid && f.player.motion.starts == 1);
+        check(f.player.motion.executed.size() == 3); // Exact checked two-point path, with safe midpoint.
+        check(std::abs(f.actor.destination.x - 6.5f) < 0.05f && std::abs(f.actor.destination.z) < 0.01f);
+        check(f.actor.motionRequested.at("x").to_number<double>() == 8 && f.actor.motionRequested.at("z") == f.npc.z);
+        f.player.Relocate(f.actor.destination.x + 0.2f, f.actor.destination.y, f.actor.destination.z);
+        f.bridge.CompleteOwnedPointMovement(f.actor, &f.player);
+        check(f.bridge.results.empty() && !f.actor.motionId.empty()); // Proximity alone never completes.
+        f.player.Relocate(f.actor.destination.x, f.actor.destination.y, f.actor.destination.z);
+        f.player.spline.finalized = true;
+        unsigned clears = f.player.motion.clears;
+        f.bridge.CompleteOwnedPointMovement(f.actor, &f.player);
+        check(f.bridge.results.back().at("arrived").as_bool() && f.actor.motionId.empty());
+        check(f.player.motion.clears == clears + 1 && f.player.stops == 1 && f.bridge.arrivals == 1);
+        check(f.bridge.results.back().at("target_clearance_verified").as_bool());
+    }
+    {
+        Fixture f;
+        auto response = f.move(false);
+        check(response.at("result").as_object().at("approach").as_object().at("binding")
+            == "unique_observed_center_compatibility");
+        check(f.actor.destination.x < 8);
+    }
+    {
+        Fixture f;
+        auto response = f.bridge.MoveToAction({{"id", "free-waypoint"}},
+            {{"type", "move_to"}, {"x", 3}, {"y", 2}, {"z", 0}}, f.actor, &f.player);
+        check(response.at("ok").as_bool() && !f.actor.motionTarget);
+        check(f.actor.destination.x == 3 && f.actor.destination.y == 2);
+    }
+    {
+        Fixture f;
+        Unit duplicate; duplicate.Relocate(f.npc.x, f.npc.y, f.npc.z); duplicate.guid = ObjectGuid(201);
+        scene.push_back(&duplicate);
+        check(!f.bridge.MatchApproachCenter(&f.player, {8, 0, 0.8f}));
+        duplicate.Relocate(8, 0, 10);
+        check(f.bridge.MatchApproachCenter(&f.player, {8, 0, 0.8f}) == &f.npc);
+    }
+    {
+        Fixture f;
+        f.npc.visible = false;
+        check(!f.move().at("ok").as_bool() && f.player.motion.starts == 0);
+        f.npc.visible = true; PathGenerator::enabled = false;
+        check(!f.move().at("ok").as_bool() && f.player.motion.starts == 0);
+    }
+    {
+        Fixture f;
+        scene.push_back(&f.fire);
+        auto hazards = KnownApproachHazards(&f.player);
+        check(hazards.total == 1 && hazards.complete);
+        PathGenerator::policy = [&f](Player* player, float x, float y, float z)
+        {
+            return Movement::PointsArray{{player->x, player->y, player->z},
+                {f.fire.x, f.fire.y, f.fire.z}, {x, y, z - 0.8f}};
+        };
+        check(!f.move().at("ok").as_bool() && f.player.motion.starts == 0);
+        f.fire.script = 3;
+        check(KnownApproachHazards(&f.player).total == 0); // No blanket cooking-focus/linked-trap ban.
+    }
+    {
+        Fixture f;
+        f.move();
+        f.player.Relocate(f.npc.x, f.npc.y, f.npc.z);
+        f.player.spline.finalized = true;
+        f.bridge.CompleteOwnedPointMovement(f.actor, &f.player);
+        check(!f.bridge.results.back().at("arrived").as_bool());
+        check(!f.bridge.results.back().at("target_clearance_verified").as_bool());
+    }
+    {
+        Fixture f;
+        f.move();
+        f.player.motion.type = FOLLOW_MOTION_TYPE;
+        ++f.player.spline.id; f.player.spline.finalized = true;
+        unsigned clears = f.player.motion.clears;
+        f.bridge.CompleteOwnedPointMovement(f.actor, &f.player);
+        check(f.player.motion.clears == clears && !f.bridge.results.back().at("arrived").as_bool());
+    }
+    {
+        Fixture f;
+        f.move();
+        f.player.Relocate(5, 0, 0);
+        f.bridge.StopOwnedPointForInteraction(f.actor, &f.player, &f.npc);
+        check(f.actor.motionId.empty() && f.player.stops == 1);
+        check(f.bridge.results.back().at("reason") == "superseded_by_in_range_interaction");
+        f.actor.motionId = "persistent-follow"; f.player.motion.type = FOLLOW_MOTION_TYPE;
+        unsigned clears = f.player.motion.clears;
+        f.bridge.StopOwnedPointForInteraction(f.actor, &f.player, &f.npc);
+        check(f.player.motion.clears == clears && !f.actor.motionId.empty());
+    }
+    {
+        Fixture f;
+        Unit other; other.guid = ObjectGuid(201); other.Relocate(6.5f, 0, 0.8f); scene.push_back(&other);
+        auto response = f.move();
+        check(response.at("ok").as_bool());
+        check(ApproachClearance(&f.player, &other,
+            {f.actor.destination.x, f.actor.destination.y, f.actor.destination.z}));
+    }
+    {
+        Fixture f;
+        f.move(); ++f.player.spline.id;
+        unsigned clears = f.player.motion.clears;
+        f.bridge.CompleteOwnedPointMovement(f.actor, &f.player);
+        check(f.actor.motionId.empty() && f.player.motion.clears == clears + 1);
+        check(f.bridge.results.back().at("reason") == "movement_spline_superseded");
+    }
+    {
+        Fixture f;
+        scene.push_back(&f.fire); f.player.Relocate(4, 0, 0);
+        check(f.move().at("ok").as_bool()); // Current hazard prefix can be left normally.
+        check(f.player.motion.starts == 1);
+    }
+    {
+        Fixture f;
+        scene.push_back(&f.fire); PathGenerator::projectZ = 0;
+        auto response = f.bridge.MoveToAction({{"id", "near-fire"}},
+            {{"type", "move_to"}, {"map_id", 530}, {"target_guid", "300"},
+                {"x", 4}, {"y", 0}, {"z", 0}}, f.actor, &f.player);
+        check(response.at("ok").as_bool());
+        check(!f.fire.IsInRange3d(f.actor.destination.x, f.actor.destination.y, f.actor.destination.z, 0.3f));
+        check(ApproachClearance(&f.player, &f.fire,
+            {f.actor.destination.x, f.actor.destination.y, f.actor.destination.z}));
+    }
+    std::cout << checks << " extracted native approach checks passed\n";
+}

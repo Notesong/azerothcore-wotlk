@@ -37,6 +37,8 @@
 #include "PathGenerator.h"
 #include "Player.h"
 #include "PlayerScript.h"
+#include "PresenceApproachGeometry.h"
+#include "PresenceObservedVisuals.h"
 #include "PresenceBagCommand.h"
 #include "PresenceCommercePolicy.h"
 #include "PresenceEmotePolicy.h"
@@ -538,6 +540,176 @@ Json::object CombatSpellFacts(Player* player, SpellInfo const* info, std::vector
             {"omitted", targets.size() - included}}}};
 }
 
+ApproachPoint ApproachPosition(WorldObject const* source)
+{
+    return {source->GetPositionX(), source->GetPositionY(), source->GetPositionZ()};
+}
+
+Json::object ApproachDestination(Position const& position)
+{
+    return {{"x", position.GetPositionX()}, {"y", position.GetPositionY()}, {"z", position.GetPositionZ()}};
+}
+
+std::optional<ApproachBox> ApproachObjectBox(GameObject const* source, double padding)
+{
+    auto model = sGameObjectDisplayInfoStore.LookupEntry(source->GetGOInfo()->displayId);
+    if (!model)
+        return std::nullopt;
+    ApproachBox box{ApproachPosition(source), source->GetOrientation(), source->GetObjectScale(),
+        model->minX, model->minY, model->minZ, model->maxX, model->maxY, model->maxZ, padding};
+    return ApproachBoxValid(box) ? std::optional(box) : std::nullopt;
+}
+
+bool ApproachSourceEligible(Player* player, WorldObject* source)
+{
+    if (!source || source == player || !source->IsInWorld() || !player->CanSeeOrDetect(source)
+        || !player->IsWithinDistInMap(source, 80))
+        return false;
+    if (GameObject* object = source->ToGameObject())
+        return object->isSpawned() && object->GetGoType() != GAMEOBJECT_TYPE_TRANSPORT
+            && object->GetGoType() != GAMEOBJECT_TYPE_MO_TRANSPORT && ApproachObjectBox(object, 0).has_value();
+    return source->IsUnit() || source->IsCorpse();
+}
+
+bool ApproachClearance(Player* player, WorldObject* source, ApproachPoint const& point)
+{
+    if (!source || !ApproachPointValid(point))
+        return false;
+    double self = player->GetCollisionRadius();
+    if (GameObject* object = source->ToGameObject())
+    {
+        auto box = ApproachObjectBox(object, self + 0.5);
+        return box && !ApproachBoxContains(*box, point)
+            && !object->IsInRange3d(float(point.x), float(point.y), float(point.z), float(self + 0.5));
+    }
+    double radius = CollisionStandOff(source->GetCollisionRadius(), self);
+    return std::isfinite(radius) && std::hypot(point.x - source->GetPositionX(), point.y - source->GetPositionY())
+        >= radius - 0.02;
+}
+
+void AddApproachFacts(Player* player, WorldObject* source, Json::object& facts)
+{
+    if (!ApproachSourceEligible(player, source))
+        return;
+    double self = player->GetCollisionRadius();
+    Json::object geometry{{"scope", "native_approach_v1"}, {"source", "native_collision_model"},
+        {"source_guid", std::to_string(source->GetGUID().GetRawValue())}, {"clearance_yards", 0.5},
+        {"self_collision_radius", self}, {"path_verified", false}};
+    if (GameObject* object = source->ToGameObject())
+    {
+        auto box = ApproachObjectBox(object, self + 0.5);
+        if (!box)
+            return;
+        geometry["kind"] = "gameobject_model";
+        geometry["model_bounds"] = Json::object{{"min_x", box->minX}, {"min_y", box->minY}, {"min_z", box->minZ},
+            {"max_x", box->maxX}, {"max_y", box->maxY}, {"max_z", box->maxZ},
+            {"scale", box->scale}, {"orientation", box->orientation}};
+    }
+    else
+    {
+        double radius = CollisionStandOff(source->GetCollisionRadius(), self);
+        if (!std::isfinite(radius))
+            return;
+        geometry["kind"] = "unit_collision";
+        geometry["target_collision_radius"] = source->GetCollisionRadius();
+        geometry["stand_off_yards"] = radius;
+    }
+    facts["approach_geometry"] = std::move(geometry);
+    facts["approach_action"] = Json::object{{"type", "move_to"},
+        {"target_guid", std::to_string(source->GetGUID().GetRawValue())}, {"map_id", player->GetMapId()},
+        {"x", source->GetPositionX()}, {"y", source->GetPositionY()}, {"z", source->GetPositionZ()}};
+}
+
+struct ApproachHazard
+{
+    ObjectGuid guid;
+    uint32 entry = 0;
+    std::string script;
+    ApproachBox box;
+    bool selfInside = false;
+};
+
+struct ApproachHazards
+{
+    std::vector<ApproachHazard> rows;
+    uint32 total = 0;
+    bool complete = true;
+};
+
+ApproachHazards KnownApproachHazards(Player* player)
+{
+    std::list<GameObject*> objects;
+    auto check = [player](GameObject* object)
+    {
+        if (!object->isSpawned() || !player->CanSeeOrDetect(object))
+            return false;
+        auto const& script = sObjectMgr->GetScriptName(object->GetScriptId());
+        return script == "go_flames" || script == "go_heat";
+    };
+    Acore::GameObjectListSearcher<decltype(check)> searcher(player, objects, check);
+    Cell::VisitObjects(player, searcher, 90.0f);
+    ApproachHazards result;
+    result.total = uint32(objects.size());
+    result.complete = objects.size() <= 64;
+    for (GameObject* object : objects)
+    {
+        if (result.rows.size() == 64)
+            break;
+        auto box = ApproachObjectBox(object, 0.3);
+        if (!box)
+        {
+            result.complete = false;
+            continue;
+        }
+        result.rows.push_back({object->GetGUID(), object->GetEntry(),
+            sObjectMgr->GetScriptName(object->GetScriptId()), *box,
+            object->IsInRange3d(player->GetPositionX(), player->GetPositionY(), player->GetPositionZ(), 0.3f)});
+    }
+    return result;
+}
+
+Json::object ApproachHazardFacts(ApproachHazards const& hazards)
+{
+    Json::array rows;
+    for (auto const& hazard : hazards.rows)
+        rows.emplace_back(Json::object{{"guid", std::to_string(hazard.guid.GetRawValue())},
+            {"entry", hazard.entry}, {"script", hazard.script}, {"self_inside", hazard.selfInside},
+            {"position", Json::object{
+                {"x", hazard.box.center.x}, {"y", hazard.box.center.y}, {"z", hazard.box.center.z}}},
+            {"model_bounds", Json::object{{"min_x", hazard.box.minX}, {"min_y", hazard.box.minY},
+                {"min_z", hazard.box.minZ}, {"max_x", hazard.box.maxX}, {"max_y", hazard.box.maxY},
+                {"max_z", hazard.box.maxZ}, {"scale", hazard.box.scale},
+                {"orientation", hazard.box.orientation}, {"damage_padding_yards", hazard.box.padding}}}});
+    bool inside = std::any_of(hazards.rows.begin(), hazards.rows.end(), [](ApproachHazard const& hazard)
+    {
+        return hazard.selfInside;
+    });
+    return {{"scope", "visible_known_scripted_heat"}, {"hazards", std::move(rows)},
+        {"self_inside_known_heat", inside},
+        {"coverage", Json::object{{"total", hazards.total}, {"included", hazards.rows.size()},
+            {"complete", hazards.complete}, {"limit", 64}}},
+        {"meaning", "Known go_flames/go_heat model footprints only. Cooking-fire type and linked traps alone "
+            "do not imply damage. Raw waypoints remain direct control; approach paths avoid these footprints."}};
+}
+
+bool ApproachPathSafe(Player* player, Movement::PointsArray const& path, ApproachHazards const& hazards)
+{
+    if (!hazards.complete || path.size() < 2 || path.size() > 1024)
+        return false;
+    std::vector<ApproachPoint> points;
+    for (auto const& point : path)
+        points.push_back({point.x, point.y, point.z});
+    std::vector<ApproachBox> boxes;
+    for (auto const& hazard : hazards.rows)
+    {
+        boxes.push_back(hazard.box);
+        if (GameObject* object = player->GetMap()->GetGameObject(hazard.guid))
+            if (object->IsInRange3d(path.back().x, path.back().y, path.back().z, 0.3f))
+                return false;
+    }
+    return ApproachPathAvoidsBoxes(points, boxes);
+}
+
 bool CarriedItem(Player const* player, Item const* item)
 {
     if (!item || item->GetOwnerGUID() != player->GetGUID())
@@ -651,11 +823,15 @@ Json::object CookingFocusFacts(Player* player, uint32 required)
         bool usable = inRange(go);
         ready = ready || usable;
         if (nearby.size() < 8)
-            nearby.emplace_back(Json::object{{"guid", std::to_string(go->GetGUID().GetRawValue())},
+        {
+            Json::object facts{{"guid", std::to_string(go->GetGUID().GetRawValue())},
                 {"name", go->GetName()}, {"distance", player->GetDistance(go)},
                 {"range_yards", go->GetGOInfo()->spellFocus.dist}, {"in_range", usable},
                 {"approach_note", "Remain within the fire's focus range; do not move into its center. "
-                    "Path safety is unverified."}});
+                    "Approach actions resolve a normal collision-cleared path at execution."}};
+            AddApproachFacts(player, go, facts);
+            nearby.emplace_back(std::move(facts));
+        }
     }
     result["ready"] = ready;
     result["nearby_total"] = ordered.size();
@@ -1710,6 +1886,10 @@ struct Actor
     std::string phase;
     std::string motionId;
     bool motionAsGhost = false;
+    uint32 motionSplineId = 0;
+    ObjectGuid motionTarget;
+    Json::object motionRequested;
+    Json::object motionApproach;
     bool loginCancelled = false;
     Position destination;
     std::chrono::steady_clock::time_point loginDeadline;
@@ -3270,13 +3450,8 @@ public:
                     Finish(actor->motionId, false, {{"status", "failed"}, {"reason", "movement_timeout_or_death"}});
                     actor->motionId.clear();
                 }
-                else if (player->GetDistance(actor->destination) < 1.0f)
-                {
-                    Finish(actor->motionId, true, {{"status", "completed"}, {"arrived", true}});
-                    JournalAppend(player, "arrival", {{"request_id", actor->motionId},
-                        {"distance", player->GetDistance(actor->destination)}, {"source", "normal_motion_completion"}});
-                    actor->motionId.clear();
-                }
+                else
+                    CompleteOwnedPointMovement(*actor, player);
             }
         }
     }
@@ -7770,6 +7945,7 @@ private:
         self["target_guid"] = std::to_string(player->GetTarget().GetRawValue());
         Json::object result{{"self", self}, {"sequence", sequence}, {"timestamp", timestamp}};
         result["home_bind"] = HomeBindSnapshot(player);
+        result["movement_geometry"] = ApproachHazardFacts(KnownApproachHazards(player));
         result["recovery"] = RecoverySnapshot(player);
         result["trade"] = TradeSnapshot(player);
         result["item_use"] = ItemUseSnapshot(player);
@@ -7856,6 +8032,7 @@ private:
                 break;
             auto state = UnitState(unit);
             state["distance"] = player->GetDistance(unit);
+            AddApproachFacts(player, unit, state);
             state["friendly"] = player->IsFriendlyTo(unit);
             state["hostile"] = player->IsHostileTo(unit);
             state["attackable"] = player->IsValidAttackTarget(unit);
@@ -7908,6 +8085,7 @@ private:
             if (object->GetGoType() == GAMEOBJECT_TYPE_QUESTGIVER)
                 for (auto const& field : QuestRelations(player, object))
                     state[field.key()] = field.value();
+            AddApproachFacts(player, object, state);
             nearbyObjects.push_back(std::move(state));
         }
         result["nearby_objects"] = std::move(nearbyObjects);
@@ -8993,6 +9171,8 @@ private:
             else
                 _feastPending.erase(found);
         }
+        if (effect && !unknown && player->IsAlive())
+            player->HandleEmoteCommand(EMOTE_ONESHOT_EAT);
         Json::object result = receipt;
         result["feast_receipt"] = receipt;
         return Response(Json::object{{"id", pending.request}, {"op", "action"}, {"character", player->GetName()}},
@@ -9730,6 +9910,23 @@ private:
         }
     }
 
+    void PlayObservedItemVisual(Player* player, PendingItemUse const& pending, bool auraNew, bool uncertain)
+    {
+        ItemTemplate const* item = sObjectMgr->GetItemTemplate(pending.entry);
+        Aura const* aura = player->GetAura(pending.spell, player->GetGUID(), pending.item);
+        ObservedItemVisualFacts facts;
+        facts.foodItem = item && item->Class == ITEM_CLASS_CONSUMABLE && item->SubClass == ITEM_SUBCLASS_FOOD;
+        facts.castEmitted = pending.go;
+        facts.applied = auraNew;
+        facts.uncertain = uncertain;
+        facts.newMatchingAura = auraNew && aura;
+        facts.notSeatedAura = aura && (aura->GetSpellInfo()->AuraInterruptFlags & AURA_INTERRUPT_FLAG_NOT_SEATED);
+        facts.healthRegen = aura && aura->HasEffectType(SPELL_AURA_MOD_REGEN);
+        facts.manaRegen = aura && aura->HasEffectType(SPELL_AURA_MOD_POWER_REGEN);
+        if (uint32 kit = ObservedItemVisualKit(facts); kit && player->IsAlive())
+            player->SendPlaySpellVisual(kit);
+    }
+
     void ProcessItemUse(Actor& actor, Player* player)
     {
         std::optional<PendingItemUse> pending;
@@ -9842,6 +10039,8 @@ private:
             else
                 _itemUses.erase(found);
         }
+        if (!uncertain)
+            PlayObservedItemVisual(player, *pending, auraNew, false);
         Json::object result = receipt;
         result["item_use_receipt"] = receipt;
         // An accepted call with a missing diagnostic is still pending. It is
@@ -10281,6 +10480,289 @@ private:
         return response;
     }
 
+    WorldObject* MatchApproachCenter(Player* player, ApproachPoint const& requested)
+    {
+        std::vector<WorldObject*> matches;
+        auto matchesPoint = [player, requested](WorldObject* object)
+        {
+            return ApproachSourceEligible(player, object)
+                && object->GetExactDist(float(requested.x), float(requested.y), float(requested.z)) <= 0.125f;
+        };
+        auto unitCheck = [player, &matchesPoint](Unit* unit)
+        {
+            return unit->IsCreature() && unit->IsAlive() && !unit->isMoving() && !player->IsHostileTo(unit)
+                && matchesPoint(unit);
+        };
+        std::list<Unit*> units;
+        Acore::UnitListSearcher<decltype(unitCheck)> unitSearch(player, units, unitCheck);
+        Cell::VisitObjects(player, unitSearch, 80.0f);
+        for (Unit* unit : units)
+            matches.push_back(unit);
+        auto objectCheck = [&matchesPoint](GameObject* object)
+        {
+            uint32 type = object->GetGoType();
+            return (type == GAMEOBJECT_TYPE_QUESTGIVER || type == GAMEOBJECT_TYPE_CHEST
+                || type == GAMEOBJECT_TYPE_GOOBER || type == GAMEOBJECT_TYPE_MAILBOX)
+                && !object->HasGameObjectFlag(GO_FLAG_NOT_SELECTABLE) && matchesPoint(object);
+        };
+        std::list<GameObject*> objects;
+        Acore::GameObjectListSearcher<decltype(objectCheck)> objectSearch(player, objects, objectCheck);
+        Cell::VisitObjects(player, objectSearch, 80.0f);
+        for (GameObject* object : objects)
+            matches.push_back(object);
+        return matches.size() == 1 ? matches.front() : nullptr;
+    }
+
+    std::vector<Unit*> ApproachNearbyPeople(Player* player, WorldObject* target)
+    {
+        std::list<Unit*> units;
+        auto check = [player, target](Unit* unit)
+        {
+            return unit != player && unit != target && unit->IsCreature() && unit->IsAlive()
+                && !unit->isMoving() && player->IsFriendlyTo(unit) && player->CanSeeOrDetect(unit);
+        };
+        Acore::UnitListSearcher<decltype(check)> searcher(player, units, check);
+        Cell::VisitObjects(player, searcher, 80.0f);
+        return {units.begin(), units.end()};
+    }
+
+    bool ResolveApproachPath(Player* player, WorldObject* target, ApproachHazards const& hazards,
+        Movement::PointsArray& selected, Json::object& geometry)
+    {
+        if (!ApproachSourceEligible(player, target) || !hazards.complete)
+            return false;
+        Json::object facts;
+        AddApproachFacts(player, target, facts);
+        auto details = facts.if_contains("approach_geometry");
+        if (!details || !details->is_object())
+            return false;
+        geometry = details->as_object();
+        ApproachPoint center = ApproachPosition(target);
+        ApproachPoint origin = ApproachPosition(player);
+        double angle = std::atan2(origin.y - center.y, origin.x - center.x);
+        if (std::hypot(origin.x - center.x, origin.y - center.y) < 0.01)
+            angle = player->GetOrientation() + M_PI;
+        double best = std::numeric_limits<double>::infinity();
+        auto people = ApproachNearbyPeople(player, target);
+        std::array<double, 8> offsets{0, M_PI / 4, -M_PI / 4, M_PI / 2,
+            -M_PI / 2, M_PI * 3 / 4, -M_PI * 3 / 4, M_PI};
+        uint32 considered = 0;
+        for (double extra : {0.0, 0.5, 1.0})
+        {
+            for (double offset : offsets)
+            {
+                ++considered;
+                double bearing = angle + offset;
+                double radius = CollisionStandOff(target->GetCollisionRadius(), player->GetCollisionRadius());
+                if (GameObject* object = target->ToGameObject())
+                {
+                    auto box = ApproachObjectBox(object, 0);
+                    if (!box)
+                        continue;
+                    radius = ApproachRayStandOff(*box,
+                        {center.x + std::cos(bearing), center.y + std::sin(bearing), center.z},
+                        player->GetCollisionRadius());
+                }
+                if (!std::isfinite(radius))
+                    continue;
+                float x = float(center.x + std::cos(bearing) * (radius + extra));
+                float y = float(center.y + std::sin(bearing) * (radius + extra));
+                float z = float(center.z);
+                if (!Acore::IsValidMapCoord(x, y, z) || player->GetExactDist(x, y, z) > 80)
+                    continue;
+                PathGenerator path(player);
+                if (!path.CalculatePath(x, y, z, false) || path.GetPathType() != PATHFIND_NORMAL
+                    || path.GetPath().size() < 2)
+                    continue;
+                auto const& end = path.GetPath().back();
+                if (std::hypot(end.x - x, end.y - y) > 0.5 || std::abs(end.z - z) > 1.0
+                    || !ApproachClearance(player, target, {end.x, end.y, end.z})
+                    || !target->IsWithinLOS(end.x, end.y, end.z + std::min(2.0f, player->GetCollisionHeight()))
+                    || !ApproachPathSafe(player, path.GetPath(), hazards))
+                    continue;
+                bool peopleClear = std::all_of(people.begin(), people.end(), [player, &end](Unit* other)
+                {
+                    return ApproachClearance(player, other, {end.x, end.y, end.z});
+                });
+                if (!peopleClear)
+                    continue;
+                double length = 0;
+                auto const& points = path.GetPath();
+                for (std::size_t index = 1; index < points.size(); ++index)
+                    length += std::hypot(std::hypot(points[index].x - points[index - 1].x,
+                        points[index].y - points[index - 1].y), points[index].z - points[index - 1].z);
+                if (length < best)
+                {
+                    best = length;
+                    selected = points;
+                }
+            }
+            if (!selected.empty())
+                break;
+        }
+        geometry["candidates_considered"] = considered;
+        geometry["path_verified"] = !selected.empty();
+        geometry["known_fire_coverage_complete"] = hazards.complete;
+        geometry["nearby_npc_endpoint_clearance_checked"] = true;
+        if (!selected.empty())
+            geometry["path_length_yards"] = best;
+        return !selected.empty();
+    }
+
+    void StopOwnedPointForInteraction(Actor& actor, Player* player, WorldObject* source)
+    {
+        if (actor.motionId.empty() || !source || !player->IsWithinDistInMap(source, INTERACTION_DISTANCE)
+            || !player->IsWithinLOSInMap(source) || !player->movespline
+            || player->movespline->GetId() != actor.motionSplineId)
+            return;
+        auto type = player->GetMotionMaster()->GetCurrentMovementGeneratorType();
+        if (type != ESCORT_MOTION_TYPE && type != POINT_MOTION_TYPE)
+            return;
+        std::string original = actor.motionId;
+        actor.motionId.clear();
+        player->GetMotionMaster()->Clear();
+        player->StopMoving();
+        Finish(original, false, {{"status", "failed"}, {"request_id", original}, {"action_type", "move_to"},
+            {"arrived", false}, {"reason", "superseded_by_in_range_interaction"},
+            {"actual_position", PositionOf(player)}});
+    }
+
+    void CompleteOwnedPointMovement(Actor& actor, Player* player)
+    {
+        if (actor.motionId.empty() || !player->movespline)
+            return;
+        if (player->movespline->GetId() != actor.motionSplineId)
+        {
+            // A speed-triggered escort replan must not replace the hazard-checked path.
+            // Other movement kinds, including following and protection escape, stay untouched.
+            if (player->GetMotionMaster()->GetCurrentMovementGeneratorType() == ESCORT_MOTION_TYPE)
+            {
+                player->GetMotionMaster()->Clear();
+                player->StopMoving();
+            }
+            std::string original = actor.motionId;
+            actor.motionId.clear();
+            Finish(original, false, {{"status", "failed"}, {"request_id", original}, {"action_type", "move_to"},
+                {"arrived", false}, {"reason", "movement_spline_superseded"}, {"actual_position", PositionOf(player)}});
+            return;
+        }
+        if (!player->movespline->Finalized())
+            return;
+        std::string original = actor.motionId;
+        double distance = player->GetExactDist(&actor.destination);
+        bool arrived = distance <= 0.5;
+        bool clearance = true;
+        if (actor.motionTarget)
+        {
+            WorldObject* target = ObjectAccessor::GetWorldObject(*player, actor.motionTarget);
+            clearance = ApproachSourceEligible(player, target)
+                && ApproachClearance(player, target, ApproachPosition(player));
+            for (Unit* other : ApproachNearbyPeople(player, target))
+                clearance = clearance && ApproachClearance(player, other, ApproachPosition(player));
+            arrived = arrived && clearance;
+        }
+        // Clear only this operation's spline/point generator. A later follow or
+        // protection escape must not be stopped by an obsolete arrival callback.
+        bool ownSpline = player->movespline->GetId() == actor.motionSplineId;
+        if (ownSpline)
+        {
+            player->GetMotionMaster()->Clear();
+            player->StopMoving();
+        }
+        else
+            arrived = false;
+        actor.motionId.clear();
+        Json::object result{{"status", arrived ? "completed" : "failed"}, {"request_id", original},
+            {"action_type", "move_to"}, {"arrived", arrived},
+            {"reason", arrived ? "normal_stopped_arrival" : !ownSpline ? "movement_spline_superseded"
+                : !clearance ? "approach_clearance_lost" : "movement_stopped_short"},
+            {"requested_destination", actor.motionRequested}, {"destination", ApproachDestination(actor.destination)},
+            {"actual_position", PositionOf(player)}, {"distance_to_destination", distance},
+            {"spline_finalized", true}, {"own_motion_stopped", ownSpline},
+            {"target_clearance_verified", actor.motionTarget ? Json::value(clearance) : Json::value(nullptr)}};
+        if (!actor.motionApproach.empty())
+            result["approach"] = actor.motionApproach;
+        Finish(original, arrived, std::move(result));
+        if (arrived)
+            JournalAppend(player, "arrival", {{"request_id", original}, {"distance", distance},
+                {"source", "normal_stopped_motion_completion"}});
+    }
+
+    Json::object MoveToAction(Json::object const& request, Json::object const& action, Actor& actor, Player* player)
+    {
+        if (action.if_contains("map_id") && Unsigned(action, "map_id") != player->GetMapId())
+            return Error(request, "map_mismatch", "move_to cannot move between maps");
+        double x = Number(action, "x", player->GetPositionX());
+        double y = Number(action, "y", player->GetPositionY());
+        double z = Number(action, "z", player->GetPositionZ());
+        if (std::abs(x) > 17067 || std::abs(y) > 17067 || std::abs(z) > 17067
+            || !Acore::IsValidMapCoord(float(x), float(y), float(z))
+            || player->GetExactDist(float(x), float(y), float(z)) > 80)
+            return Error(request, "invalid_destination", "Destination must be valid and within 80 yards");
+        if (player->HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED) || player->IsInFlight()
+            || player->m_mover != player || player->GetVehicle())
+            return Error(request, "cannot_move", "Character cannot move in its current state");
+        WorldObject* target = nullptr;
+        bool explicitTarget = action.if_contains("target_guid") != nullptr;
+        if (explicitTarget)
+        {
+            std::string raw = Text(action, "target_guid");
+            ObjectGuid guid(GuidNumber(action, "target_guid"));
+            if (!guid || raw != std::to_string(guid.GetRawValue()))
+                return Error(request, "invalid_target", "Approach requires a canonical exact target_guid");
+            target = ObjectAccessor::GetWorldObject(*player, guid);
+            if (!ApproachSourceEligible(player, target))
+                return Error(request, "approach_target_unavailable", "Approach target is not currently visible nearby");
+        }
+        else
+            target = MatchApproachCenter(player, {x, y, z});
+        Movement::PointsArray points;
+        Json::object geometry;
+        if (target)
+        {
+            ApproachHazards hazards = KnownApproachHazards(player);
+            if (!ResolveApproachPath(player, target, hazards, points, geometry))
+            {
+                auto response = Error(request, "safe_approach_unavailable",
+                    "No normal approach candidate met current clearance, height, line-of-sight and known-fire checks");
+                response["result"] = Json::object{{"target_guid", std::to_string(target->GetGUID().GetRawValue())},
+                    {"approach", geometry}, {"movement_geometry", ApproachHazardFacts(hazards)}};
+                return response;
+            }
+            geometry["binding"] = explicitTarget ? "explicit_target_guid" : "unique_observed_center_compatibility";
+        }
+        else
+        {
+            PathGenerator path(player);
+            if (!path.CalculatePath(float(x), float(y), float(z), false) || path.GetPathType() != PATHFIND_NORMAL
+                || path.GetPath().size() < 2)
+                return Error(request, "no_path",
+                    "No complete normal navigation path; direct-line fallback is disabled");
+            points = path.GetPath();
+        }
+        auto const end = points.back();
+        if (!actor.motionId.empty())
+            Finish(actor.motionId, false, {{"status", "failed"}, {"reason", "superseded"}});
+        actor.motionId = Text(request, "id");
+        actor.motionAsGhost = IsReleasedGhost(player);
+        actor.motionTarget = target ? target->GetGUID() : ObjectGuid::Empty;
+        actor.motionRequested = Json::object{{"map_id", player->GetMapId()}, {"x", x}, {"y", y}, {"z", z}};
+        actor.motionApproach = geometry;
+        actor.destination.Relocate(end.x, end.y, end.z);
+        actor.motionDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(45);
+        ClearCosmeticEmote(actor, player);
+        player->GetMotionMaster()->Clear();
+        // Escort movement copies this validated path. A midpoint prevents its
+        // two-point shortcut from asking navigation to calculate a different path.
+        if (points.size() == 2)
+            points.insert(points.begin() + 1, (points.front() + points.back()) * 0.5f);
+        player->GetMotionMaster()->MoveSplinePath(&points, FORCED_MOVEMENT_NONE);
+        actor.motionSplineId = player->movespline->GetId();
+        return Response(request, true, {{"status", "accepted"}, {"request_id", Text(request, "id")},
+            {"requested_destination", actor.motionRequested}, {"destination", ApproachDestination(actor.destination)},
+            {"approach", geometry}, {"validated_path_executed", true}});
+    }
+
     Json::object ActionImpl(Json::object const& request, std::string const& name)
     {
         auto actorEntry = _actors.find(name);
@@ -10374,6 +10856,12 @@ private:
             return UseItemAction(request, action, actor, player);
         if (type == "destroy_item")
             return DestroyItemAction(request, action, actor, player);
+        if (type == "interact" || type == "gossip_select" || type == "query_quest" || type == "accept_quest"
+            || type == "complete_quest" || type == "request_reward" || type == "reward_quest"
+            || type == "vendor_list" || type == "vendor_buy" || type == "vendor_sell" || type == "vendor_repair"
+            || type == "vendor_buyback" || type == "trainer_list" || type == "train_spell")
+            StopOwnedPointForInteraction(actor, player,
+                ObjectAccessor::GetWorldObject(*player, ObjectGuid(GuidNumber(action, "target_guid"))));
         if (auto commerce = CommerceAction(request, action, actor, player, type))
         {
             ClearCosmeticEmote(actor, player);
@@ -10448,37 +10936,7 @@ private:
             return Response(request, true, {{"status", "completed"}, {"request_id", id}});
         }
         if (type == "move_to")
-        {
-            if (action.if_contains("map_id") && Unsigned(action, "map_id") != player->GetMapId())
-                return Error(request, "map_mismatch", "move_to cannot move between maps");
-            double inputX = Number(action, "x", player->GetPositionX());
-            double inputY = Number(action, "y", player->GetPositionY());
-            double inputZ = Number(action, "z", player->GetPositionZ());
-            if (std::abs(inputX) > 17067 || std::abs(inputY) > 17067 || std::abs(inputZ) > 17067)
-                return Error(request, "invalid_destination", "Coordinates exceed map bounds");
-            float x = float(inputX);
-            float y = float(inputY);
-            float z = float(inputZ);
-            if (player->HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED) || player->IsInFlight())
-                return Error(request, "cannot_move", "Character cannot move in its current state");
-            if (player->GetDistance(x, y, z) > 80 || !Acore::IsValidMapCoord(x, y, z))
-                return Error(request, "invalid_destination", "Destination must be valid and within 80 yards");
-            PathGenerator path(player);
-            if (!path.CalculatePath(x, y, z, false) || path.GetPathType() != PATHFIND_NORMAL)
-                return Error(request, "no_path",
-                    "No complete normal navigation path; direct-line fallback is disabled");
-            if (!actor.motionId.empty())
-                Finish(actor.motionId, false, {{"status", "failed"}, {"reason", "superseded"}});
-            actor.motionId = id;
-            actor.motionAsGhost = IsReleasedGhost(player);
-            actor.destination.Relocate(x, y, z);
-            actor.motionDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(45);
-            ClearCosmeticEmote(actor, player);
-            player->GetMotionMaster()->Clear();
-            player->GetMotionMaster()->MovePoint(1, x, y, z, FORCED_MOVEMENT_NONE, 0, 0, true, false);
-            return Response(request, true, {{"status", "accepted"}, {"request_id", id},
-                {"destination", Json::object{{"x", x}, {"y", y}, {"z", z}}}});
-        }
+            return MoveToAction(request, action, actor, player);
         ObjectGuid guid = player->GetTarget();
         std::string guidText = Text(action, "target_guid");
         if (!guidText.empty())

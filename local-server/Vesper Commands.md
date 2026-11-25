@@ -562,6 +562,40 @@ movement, melee and protection behavior can continue between decisions.
 Vesper normally speaks in party chat while grouped and `/say` while solo.
 WoW's `/follow Vesper` makes **your character** follow him.
 
+## Approaching people, objects and fires
+
+Use an entity's native `approach_action` when moving to talk, loot or use a service. Its `position`
+is still the factual center of that person/object, not a standing destination. The action uses the
+existing `move_to(x,y,z,map_id?,target_guid?)` shape: the exact `target_guid` binds the approach, while
+native collision/model geometry resolves the actual endpoint with a half-yard body clearance.
+`approach_geometry` describes those facts. A candidate marked `path_verified:false` still needs the
+normal native path check when dispatched; it is not a guarantee of a clear route.
+
+Native approach paths check visible, known damaging `go_flames`/`go_heat` objects using their actual
+scaled and rotated model bounds. Escape from an initial overlap remains possible. This is not a
+blanket claim that every trap or spell-focus object hurts: Basic Campfire's Cozy Fire is beneficial.
+Legitimate unbound waypoints remain available. A unique exact friendly-NPC/interactable-object center
+can be recognized as an old-style approach and resolved with the same clearance.
+
+The receipt keeps `requested_destination` separate from the authoritative resolved `destination`.
+Accepted is pending. Arrival requires the native point movement to finish and stop; talking to an NPC
+must not let an old point movement coast into its center afterward. Body and Social progress tracking
+use the actual accepted endpoint. Combat chase, Moon escape and the close one-yard beside follow are
+separate mechanics and retain their existing behavior.
+
+## Visible crafting, eating and drinking
+
+Cooking uses the real two-second spell-cast handwork. Narrating cooking, having a fire nearby, or a
+rejected action does not trigger pretend crafting. The existing recognized old full-control preset
+now includes `craft_recipe` and `open_item` in both Body and Social; deliberately restricted profiles
+stay restricted. Use the real item/quest counters to check progress.
+
+Ordinary food/drink retains its real seated regeneration aura and normal visual loop. An immediate
+matching food/drink visual is sent only after a newly applied, verified food/drink aura; potions and
+failed uses are not mislabeled as meals. A verified feast helping also gives the player a one-shot
+eating gesture, because the stock chair spell has no player visual. These gestures do not create a
+persistent dance/work/eating state or change the underlying cast, aura, cooldown or quest mechanics.
+
 ## Pilgrim's Bounty feast chairs (direct MCP)
 
 Feast tables use the normal vehicle interface. Generic NPC `interact` does not board a chair.

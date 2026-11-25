@@ -1,0 +1,75 @@
+#include "PresenceObservedVisuals.h"
+#include <cassert>
+#include <cstdint>
+#include <iostream>
+#include <vector>
+using namespace Presence;
+using uint32 = std::uint32_t;
+enum { ITEM_CLASS_CONSUMABLE = 0, ITEM_SUBCLASS_FOOD = 5, SPELL_AURA_MOD_REGEN = 84,
+    SPELL_AURA_MOD_POWER_REGEN = 85, AURA_INTERRUPT_FLAG_NOT_SEATED = 1 };
+struct ItemTemplate { uint32 Class = 0, SubClass = 5; };
+struct ObjectMgr
+{
+    ItemTemplate item;
+    bool present = true;
+    ItemTemplate const* GetItemTemplate(uint32) const { return present ? &item : nullptr; }
+} objectMgr;
+auto sObjectMgr = &objectMgr;
+struct Aura
+{
+    struct Info { uint32 AuraInterruptFlags = 1; } info;
+    bool health = true, mana = false;
+    Info const* GetSpellInfo() const { return &info; }
+    bool HasEffectType(uint32 effect) const { return effect == SPELL_AURA_MOD_REGEN ? health : mana; }
+};
+struct Player
+{
+    Aura aura;
+    bool matching = true, alive = true;
+    std::vector<uint32> visuals;
+    uint32 GetGUID() const { return 102; }
+    Aura const* GetAura(uint32 spell, uint32 owner, uint32 item) const
+    {
+        return matching && spell == 430 && owner == 102 && item == 300 ? &aura : nullptr;
+    }
+    bool IsAlive() const { return alive; }
+    void SendPlaySpellVisual(uint32 kit) { visuals.push_back(kit); }
+};
+struct PendingItemUse { uint32 entry = 117, spell = 430, item = 300; bool go = true; };
+struct Bridge
+{
+@@PRODUCTION_VISUAL@@
+};
+int main()
+{
+    unsigned checks = 0;
+    auto check = [&checks](bool value) { ++checks; assert(value); };
+    for (unsigned mode = 0; mode < 11; ++mode)
+    {
+        Player player;
+        PendingItemUse pending;
+        objectMgr.present = true;
+        objectMgr.item = {};
+        bool fresh = true, uncertain = false;
+        switch (mode)
+        {
+            case 1: player.aura.health = false; player.aura.mana = true; break;
+            case 2: player.aura.mana = true; break;
+            case 3: uncertain = true; break;
+            case 4: pending.go = false; break;
+            case 5: fresh = false; break;
+            case 6: objectMgr.item.SubClass = 1; break;
+            case 7: player.matching = false; break;
+            case 8: player.aura.info.AuraInterruptFlags = 0; break;
+            case 9: player.alive = false; break;
+            case 10: objectMgr.present = false; break;
+        }
+        Bridge bridge;
+        bridge.PlayObservedItemVisual(&player, pending, fresh, uncertain);
+        if (mode < 3)
+            check(player.visuals == std::vector<uint32>{mode == 1 ? 438u : 406u});
+        else
+            check(player.visuals.empty());
+    }
+    std::cout << checks << " extracted native observed-item visual checks passed\n";
+}

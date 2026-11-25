@@ -370,3 +370,5 @@ Guard* CurrentGuardAction = nullptr;
 std::string Timestamp() { return "2026-11-24T00:00:00Z"; }
 Json::object HomeBindSnapshot(Player*) { return {{"available", true}}; }
 Json::object PositionOf(Player*) { return {{"x", 0}, {"y", 0}, {"z", 0}}; }
+
+void AddApproachFacts(Player*, GameObject*, Json::object&) {}
