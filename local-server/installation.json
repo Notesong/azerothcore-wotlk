@@ -3,7 +3,7 @@
   "Root": "C:\\Games\\AzerothCore",
   "CoreRepository": "https://github.com/mod-playerbots/azerothcore-wotlk.git",
   "CoreBranch": "feat/vesper-bag-report-2026-11-14",
-  "CoreCommit": "32af0725c6f631e85df26a687544acc4123acb39",
+  "CoreCommit": "5178b8f67b464ff5ffde405fd8685e217285ca49",
   "PlayerbotsCommit": "ecc4a537a3b43056e412fae63fb4a4271849b472",
   "AutoBalanceCommit": "1d707cb61a0962ab01e4123681e2d3b66cc558a2",
   "Configuration": "RelWithDebInfo x64",
@@ -1263,7 +1263,7 @@
       "total_route_yards": 40,
       "grid_yards": 0.5,
       "edge_samples_max_yards": 0.25,
-      "two_goal_budget": "preferred≤64/256;radial gets remaining≥64/256"
+      "two_goal_budget": "preferred\u226464/256;radial gets remaining\u226564/256"
     },
     "Recovery": {
       "start": "verified registration and actual carrier center height within.10yd",
@@ -1333,5 +1333,40 @@
     },
     "OlderBoardingProofsPreserved": true,
     "FullTransportReliabilityVerified": false
+  },
+  "LastNativeTransportFollowTransferUTC": "2026-11-25T18:03:28.037095+00:00",
+  "NativeTransportFollowTransfer": {
+    "Scope": "native_follow_worldport_v1",
+    "Source": "shared_native_follow_guid_rebind_and_current_motion_facts",
+    "GUIDBookmarkSameCarrierOnly": true,
+    "SameMapPlayerLookupOnly": true,
+    "BoundedNullTargetWaitSeconds": 30,
+    "OriginalFollowRangeAndAnglePreserved": true,
+    "StopOrReplacementDoesNotRestoreOldFollow": true,
+    "CurrentMotionMasterFacts": true,
+    "HistoricalReceiptNotCurrentMotion": true,
+    "NoDisembarkConnectorBehaviorChange": true,
+    "NoTeleportOrPassengerGrantAcrossGaps": true,
+    "ExistingModelsSettingsMoonAndIndependentLaunchersPreserved": true,
+    "PresenceUpdated": true,
+    "GatewayUnchanged": true,
+    "SourceSnapshots": {
+      "presence": {
+        "commit": "32b0c725b61900be4cc6dddeeb27e87431f9fd45",
+        "receipt_sha256": "2170164cdffd392e26e9f45a44b82dc8b4d7af18a05d6ee7b7954b098b630531",
+        "file_count": 10,
+        "pushed": false
+      },
+      "gateway": {
+        "commit": "9bd4b3e2d7dec8027783776b3e49b387c3d5cbef",
+        "receipt_sha256": "b9e556daa7eb330ceb32aebde0fba99288e5fed463a81cb4cac70490aa91f2a5",
+        "file_count": 3,
+        "pushed": false
+      }
+    },
+    "AppSourceManifestSHA256": "3a60156d9a55548449bea02606b218240206ffd416caf74db3ab0b542a8490a1",
+    "OfflineChecksValidated": true,
+    "LiveTransferFollowPending": true,
+    "TransferFollowSuccessNotClaimedByInstallation": true
   }
 }
