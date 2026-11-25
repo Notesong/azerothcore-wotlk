@@ -2106,5 +2106,10 @@ acknowledgment completes a successful transfer before further character work res
 No new model call, MCP action or connector refresh is needed.
 
 The November 25 initial observation placed Vesper just outside the Ragefire entrance
-volume. The local data confirms entrance 2230 and exit 2226; live crossing verification
-remains pending until the new build is installed.
+volume. Live normal walking then verified entrance 2230 (map 1 to 389), exit 2226
+(map 389 to 1), and a second entry. Vesper was left alive inside RFC and Qwen restored.
+Aurenne was offline during these checks; following her through the portal remains a playtest.
+
+Known follow-up: an entry can interrupt its original walking endpoint. The fresh map/zone
+proves portal transfer, while that old point request can report movement failure. Preserve
+that distinction in receipts and add an explicit source-map guard to movement completion.

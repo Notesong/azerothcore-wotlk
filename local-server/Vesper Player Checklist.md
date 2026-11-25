@@ -1146,5 +1146,10 @@ that earlier test state; they are not the current running state.
 - [x] Add owned-character actual-volume entry episodes using the normal area-trigger handler,
   preserving ordinary entry and instance rules and avoiding unchanged-denial retry loops.
 - [x] Deduplicate quest-linked portal triggers and revalidate the actor after callbacks.
-- [ ] Build, install and verify a normal Ragefire entrance crossing into the party instance.
-- [ ] Verify normal exit and future following through a dungeon entrance with Aurenne.
+- [x] Build and install after 298 native checks and 85 operator checks.
+- [x] Verify normal MCP walking enters RFC, exits to Orgrimmar, then enters RFC again.
+- [x] Restore Qwen running and leave Vesper alive inside RFC at the entrance.
+- [ ] Verify following Aurenne across the entrance and joining her current instance.
+- [ ] Expose grounded nearby portal approach facts if following loses her just outside.
+- [ ] Annotate verified portal transfers separately from interrupted point destinations;
+  guard movement completion against a changed source map rather than claiming old-map arrival.
