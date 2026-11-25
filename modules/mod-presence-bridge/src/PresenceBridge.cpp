@@ -663,6 +663,52 @@ std::optional<ApproachBox> ApproachObjectBox(GameObject const* source, double pa
     return ApproachBoxValid(box) ? std::optional(box) : std::nullopt;
 }
 
+bool NormalGameObjectUseRange(Player* player, GameObject* object)
+{
+    return player && object && object->IsWithinDistInMap(player, object->GetInteractionDistance());
+}
+
+Json::object GameObjectInteractionState(Player* player, GameObject* object)
+{
+    Json::array reasons;
+    if (!player || !player->IsInWorld() || player->IsBeingTeleported() || !player->IsAlive())
+        reasons.push_back("character_not_ready");
+    if (!object || !object->IsInWorld() || !object->isSpawned())
+        reasons.push_back("target_not_spawned");
+    if (player && object)
+    {
+        if (!object->IsInMap(player) || !object->InSamePhase(player) || !player->CanSeeOrDetect(object))
+            reasons.push_back("target_not_visible");
+        if (object->HasGameObjectFlag(GO_FLAG_NOT_SELECTABLE))
+            reasons.push_back("target_not_selectable");
+        if (object->GetGoType() == GAMEOBJECT_TYPE_CHEST)
+            reasons.push_back("use_loot");
+        // This is the exact handler precheck, including native mover/vehicle/mount allowances.
+        if (player->m_mover != player && !(player->IsOnVehicle(player->m_mover) || player->IsMounted())
+            && !object->GetGOInfo()->IsUsableMounted())
+            reasons.push_back("remote_controlled");
+    }
+    bool range = NormalGameObjectUseRange(player, object);
+    if (!range)
+        reasons.push_back("out_of_range");
+    bool ready = reasons.empty();
+    return {{"scope", "normal_gameobject_use_v1"}, {"source", "CMSG_GAMEOBJ_USE_prechecks"},
+        {"ready", ready}, {"range_ready", range}, {"line_of_sight_required", false}, {"prechecks_only", true},
+        {"reasons", std::move(reasons)}, {"next_action", ready ? Json::value(Json::object{{"type", "interact"},
+            {"target_guid", std::to_string(object->GetGUID().GetRawValue())}}) : Json::value(nullptr)}};
+}
+
+bool ProspectiveGameObjectUseRange(Player* player, GameObject* object, ApproachPoint const& point)
+{
+    if (!player || !object || !object->IsInMap(player) || !object->InSamePhase(player) || !object->isSpawned()
+        || object->HasGameObjectFlag(GO_FLAG_NOT_SELECTABLE) || !ApproachPointValid(point))
+        return false;
+    // GameObject::_IsWithinDist adds only the player's ordinary size and uses its scaled/oriented model bounds.
+    float range = object->GetInteractionDistance() + player->GetObjectSize();
+    return std::isfinite(range) && range >= 0
+        && object->IsInRange3d(float(point.x), float(point.y), float(point.z), range);
+}
+
 bool ApproachSourceEligible(Player* player, WorldObject* source)
 {
     if (!source || source == player || !source->IsInWorld() || !player->CanSeeOrDetect(source)
@@ -8430,7 +8476,10 @@ private:
             state["is_chest"] = chest;
             state["spawned"] = object->isSpawned();
             state["selectable"] = !object->HasGameObjectFlag(GO_FLAG_NOT_SELECTABLE);
-            state["interact_in_range"] = object->IsWithinDistInMap(player);
+            state["interact_in_range"] = chest ? object->IsWithinDistInMap(player)
+                : NormalGameObjectUseRange(player, object);
+            if (!chest)
+                state["interaction_state"] = GameObjectInteractionState(player, object);
             state["line_of_sight"] = player->IsWithinLOSInMap(object);
             state["quest_relevant"] = object->ActivateToQuest(player);
             if (auto semantics = ObjectSemantics(object); !semantics.empty())
@@ -11237,10 +11286,12 @@ private:
         GameObject* focus = target->ToGameObject();
         bool focusRange = focus && focus->GetGoType() == GAMEOBJECT_TYPE_SPELL_FOCUS
             && focus->GetGOInfo()->spellFocus.focusId;
-        geometry["target_reachability"] = focusRange ? "normal_spell_focus_range" : "prospective_line_of_sight";
+        bool gameObjectUse = focus && focus->GetGoType() != GAMEOBJECT_TYPE_CHEST;
+        geometry["target_reachability"] = focusRange ? "normal_spell_focus_range"
+            : gameObjectUse ? "normal_gameobject_use_range" : "prospective_line_of_sight";
         Json::object rejections{{"candidate_invalid", uint32(0)}, {"path_unavailable", uint32(0)},
             {"endpoint_projection", uint32(0)}, {"target_clearance", uint32(0)},
-            {"focus_range", uint32(0)}, {"target_line_of_sight", uint32(0)},
+            {"focus_range", uint32(0)}, {"gameobject_use_range", uint32(0)}, {"target_line_of_sight", uint32(0)},
             {"hazard_path", uint32(0)}, {"nearby_npc_clearance", uint32(0)}};
         auto reject = [&rejections](char const* reason)
         {
@@ -11298,10 +11349,16 @@ private:
                     reject("focus_range");
                     continue;
                 }
-                if (!focusRange && !ProspectiveApproachLOS(player, target, {end.x, end.y, end.z}))
+                if (!focusRange)
                 {
-                    reject("target_line_of_sight");
-                    continue;
+                    bool usable = gameObjectUse
+                        ? ProspectiveGameObjectUseRange(player, target->ToGameObject(), {end.x, end.y, end.z})
+                        : ProspectiveApproachLOS(player, target, {end.x, end.y, end.z});
+                    if (!usable)
+                    {
+                        reject(gameObjectUse ? "gameobject_use_range" : "target_line_of_sight");
+                        continue;
+                    }
                 }
                 if (!ApproachPathSafe(player, path.GetPath(), hazards))
                 {
@@ -11343,9 +11400,13 @@ private:
 
     void StopOwnedPointForInteraction(Actor& actor, Player* player, WorldObject* source)
     {
-        if (actor.motionId.empty() || !source || !player->IsWithinDistInMap(source, INTERACTION_DISTANCE)
-            || !player->IsWithinLOSInMap(source) || !player->movespline
+        if (actor.motionId.empty() || !source || !player->movespline
             || player->movespline->GetId() != actor.motionSplineId)
+            return;
+        bool ready = source->IsGameObject() && source->ToGameObject()->GetGoType() != GAMEOBJECT_TYPE_CHEST
+            ? GameObjectInteractionState(player, source->ToGameObject()).at("ready").as_bool()
+            : player->IsWithinDistInMap(source, INTERACTION_DISTANCE) && player->IsWithinLOSInMap(source);
+        if (!ready)
             return;
         auto type = player->GetMotionMaster()->GetCurrentMovementGeneratorType();
         if (type != ESCORT_MOTION_TYPE && type != POINT_MOTION_TYPE)
@@ -11390,8 +11451,12 @@ private:
             clearance = ApproachSourceEligible(player, target)
                 && ApproachClearance(player, target, ApproachPosition(player));
             if (GameObject* focus = target ? target->ToGameObject() : nullptr)
+            {
                 if (focus->GetGoType() == GAMEOBJECT_TYPE_SPELL_FOCUS && focus->GetGOInfo()->spellFocus.focusId)
                     clearance = clearance && ProspectiveSpellFocusRange(player, focus, ApproachPosition(player));
+                else if (focus->GetGoType() != GAMEOBJECT_TYPE_CHEST)
+                    clearance = clearance && ProspectiveGameObjectUseRange(player, focus, ApproachPosition(player));
+            }
             for (Unit* other : ApproachNearbyPeople(player, target))
                 clearance = clearance && ApproachOtherPersonClearance(player, other, ApproachPosition(player));
             arrived = arrived && clearance;
@@ -11821,17 +11886,11 @@ private:
             return QuestAction(request, action, actor, player, object, type);
         if (type == "interact")
         {
-            if (object->IsGameObject() && object->ToGameObject()->GetGoType() == GAMEOBJECT_TYPE_CHEST)
-            {
-                auto response = Error(request, "use_loot",
-                    "A chest requires its normal opening cast; use the loot action");
-                response["result"] = Json::object{{"optional_loot_action", Json::object{
-                    {"type", "loot"}, {"target_guid", std::to_string(guid.GetRawValue())}}}};
-                return response;
-            }
+            if (GameObject* gameObject = object->ToGameObject())
+                return InteractGameObject(request, actor, player, gameObject);
             if (!player->IsWithinDistInMap(object, INTERACTION_DISTANCE) || !player->IsWithinLOSInMap(object))
                 return Error(request, "out_of_range",
-                    "Interaction requires normal interaction distance and line of sight");
+                    "NPC interaction requires normal interaction distance and line of sight");
             if (Creature* creature = object->ToCreature())
             {
                 if (!player->GetNPCIfCanInteractWith(guid, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER))
@@ -11853,18 +11912,40 @@ private:
                 if (freshMenu || freshDialog)
                     InteractionGesture(actor, player, player->GetMap()->GetCreature(guid), EMOTE_ONESHOT_TALK);
             }
-            else if (GameObject* gameObject = object->ToGameObject())
-            {
-                WorldPacket packet(CMSG_GAMEOBJ_USE, 8);
-                packet << gameObject->GetGUID();
-                ClearCosmeticEmote(actor, player);
-                actor.session->HandleGameObjectUseOpcode(packet);
-            }
             else
                 return Error(request, "cannot_interact", "Target is not an NPC or game object");
             return Response(request, true, {{"status", "accepted"}, {"request_id", id}});
         }
         return Error(request, "unsupported_action", "Action type is not supported");
+    }
+
+    Json::object InteractGameObject(Json::object const& request, Actor& actor, Player* player, GameObject* object)
+    {
+        ObjectGuid guid = object->GetGUID();
+        if (object->GetGoType() == GAMEOBJECT_TYPE_CHEST)
+        {
+            auto response = Error(request, "use_loot", "A chest requires its normal opening cast; use the loot action");
+            response["result"] = Json::object{{"optional_loot_action", Json::object{
+                {"type", "loot"}, {"target_guid", std::to_string(guid.GetRawValue())}}}};
+            return response;
+        }
+        auto state = GameObjectInteractionState(player, object);
+        if (!state.at("ready").as_bool())
+        {
+            auto const& reasons = state.at("reasons").as_array();
+            std::string reason(reasons.front().as_string());
+            auto response = Error(request, reason.c_str(), "Normal gameobject-use prechecks are not ready");
+            response["result"] = Json::object{{"interaction_state", std::move(state)}};
+            return response;
+        }
+        WorldPacket packet(CMSG_GAMEOBJ_USE, 8);
+        packet << guid;
+        ClearCosmeticEmote(actor, player);
+        actor.session->HandleGameObjectUseOpcode(packet);
+        // Scripts may teleport/remove either object during Use. Keep only pre-dispatch copied identity and facts.
+        return Response(request, true, {{"status", "accepted"}, {"request_id", Text(request, "id")},
+            {"action_type", "interact"}, {"target_guid", std::to_string(guid.GetRawValue())},
+            {"handler_dispatched", true}, {"completion_verified", false}, {"interaction_state", std::move(state)}});
     }
 
     Json::object CapturePartyInvite(WorldSession* session, WorldPacket const& source)

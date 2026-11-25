@@ -1029,3 +1029,12 @@ were followed by a real directed-emote reply in play. This document does not
 claim a fresh successful live playtest for every installed option.
 
 Prioritize one observable loop at a time: verify the facts and action contract, let Vesper choose, inspect the actual receipt, and record what still fails. Completion means both a working mechanic and a convincing player behavior test, with Moon protection intact.
+
+## Normal game-object use — November 25 repair
+
+- [x] Use the native game-object handler's object-sided range and mover checks for
+  ordinary interaction, without adding a centre-point line-of-sight restriction.
+- [x] Expose scoped native interaction readiness to Body, Social and MCP; keep
+  centre LOS diagnostic and preserve NPC, chest-loot, combat and safe-path checks.
+- [ ] Verify Silvermoon Orb of Translocation activation and actual arrival in
+  Undercity in play, then restore the saved autonomous-controller intent.

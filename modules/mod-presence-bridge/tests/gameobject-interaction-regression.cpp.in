@@ -1,0 +1,153 @@
+#include "approach-bridge-fakes.h"
+@@HELPERS@@
+@@INTERACTION_FACTS@@
+struct Bridge
+{
+    unsigned cosmeticClears = 0;
+    std::vector<Json::object> receipts;
+    void ClearCosmeticEmote(Actor&, Player*)
+    {
+        ++cosmeticClears;
+    }
+    void Finish(std::string const&, bool, Json::object value)
+    {
+        receipts.push_back(std::move(value));
+    }
+    @@RESPONSE@@
+    @@INTERACT@@
+    @@STOP@@
+};
+static unsigned checks = 0;
+static void Check(bool value)
+{
+    ++checks;
+    if (!value)
+        std::cerr << "Failed normal GO interaction check " << checks << "\n";
+    assert(value);
+}
+int main()
+{
+    Player player;
+    GameObject object;
+    object.guid = ObjectGuid(300);
+    object.Relocate(3.5f, 0, 0);
+    object.sight = false;
+    auto state = GameObjectInteractionState(&player, &object);
+    Check(state.at("scope") == "normal_gameobject_use_v1");
+    Check(state.at("source") == "CMSG_GAMEOBJ_USE_prechecks");
+    Check(state.at("ready").as_bool() && state.at("range_ready").as_bool());
+    Check(!state.at("line_of_sight_required").as_bool() && state.at("prechecks_only").as_bool());
+    Check(state.at("next_action").as_object() == Json::object{{"type", "interact"}, {"target_guid", "300"}});
+    Check(!player.IsWithinLOSInMap(&object)); // Diagnostic LOS remains false; ordinary GO use does not require it.
+    object.interactionDistance = 10;
+    object.Relocate(9, 0, 0);
+    Check(NormalGameObjectUseRange(&player, &object)); // Uses native per-type distance, not a fixed five yards.
+    object.interactionDistance = 5;
+    object.Relocate(0, 0, 0);
+    player.Relocate(6.49f, 0, 0);
+    Check(NormalGameObjectUseRange(&player, &object));
+    player.Relocate(6.5f, 0, 0);
+    Check(!NormalGameObjectUseRange(&player, &object)); // Exact strict native model bound.
+    object.objectSize = 500;
+    Check(!NormalGameObjectUseRange(&player, &object));                      // No second addition of GO object size.
+    Check(ProspectiveGameObjectUseRange(&player, &object, {6.49, 6.49, 0})); // Model box, not a center sphere.
+    Check(!ProspectiveGameObjectUseRange(&player, &object, {6.5, 0, 0}));
+    Check(!ProspectiveGameObjectUseRange(&player, &object, {1, 0, 7.5}));
+    Check(!ProspectiveGameObjectUseRange(&player, &object, {NAN, 0, 0}));
+    player.Relocate(0, 0, 0);
+    object.Relocate(3.5f, 0, 0);
+    for (int invalid = 0; invalid < 9; ++invalid)
+    {
+        Player p;
+        GameObject go;
+        go.guid = ObjectGuid(500);
+        go.Relocate(3.5f, 0, 0);
+        if (invalid == 0)
+            go.spawned = false;
+        if (invalid == 1)
+            go.selectable = false;
+        if (invalid == 2)
+            go.visible = false;
+        if (invalid == 3)
+            go.sameMap = false;
+        if (invalid == 4)
+            go.samePhase = false;
+        if (invalid == 5)
+            go.world = false;
+        if (invalid == 6)
+            p.alive = false;
+        if (invalid == 7)
+            p.teleporting = true;
+        if (invalid == 8)
+            go.Relocate(90, 0, 0);
+        auto unavailable = GameObjectInteractionState(&p, &go);
+        Check(!unavailable.at("ready").as_bool());
+        Check(unavailable.at("next_action").is_null() && !unavailable.at("reasons").as_array().empty());
+    }
+    Player otherMover;
+    for (unsigned permissions = 0; permissions < 8; ++permissions)
+    {
+        Player p;
+        p.m_mover = &otherMover;
+        p.onMoverVehicle = (permissions & 1) != 0;
+        p.mounted = (permissions & 2) != 0;
+        GameObject go;
+        go.guid = ObjectGuid(501);
+        go.Relocate(3.5f, 0, 0);
+        go.info.usableMounted = (permissions & 4) != 0;
+        auto permission = GameObjectInteractionState(&p, &go);
+        Check(permission.at("ready").as_bool() == (permissions != 0));
+    }
+    Bridge bridge;
+    Actor actor;
+    auto receipt = bridge.InteractGameObject({{"id", "original-interact-uuid"}}, actor, &player, &object);
+    Check(receipt.at("ok").as_bool() && actor.session->dispatched == 1);
+    auto const& result = receipt.at("result").as_object();
+    Check(result.at("status") == "accepted" && result.at("request_id") == "original-interact-uuid");
+    Check(result.at("handler_dispatched").as_bool() && !result.at("completion_verified").as_bool());
+    Check(actor.session->used == object.guid && result.at("target_guid") == "300");
+    actor.session->onUse = [&]()
+    {
+        player.teleporting = true;
+        object.world = false;
+    };
+    auto moved = bridge.InteractGameObject({{"id", "scripted-use"}}, actor, &player, &object);
+    Check(moved.at("ok").as_bool() && actor.session->dispatched == 2);
+    Check(!moved.at("result").as_object().at("completion_verified").as_bool());
+    Check(moved.at("result").as_object().at("target_guid") == "300");
+    player.teleporting = false;
+    object.world = true;
+    actor.session->onUse = {};
+    object.Relocate(90, 0, 0);
+    auto failed = bridge.InteractGameObject({{"id", "too-far"}}, actor, &player, &object);
+    Check(!failed.at("ok").as_bool() && failed.at("error").as_object().at("code") == "out_of_range");
+    Check(actor.session->dispatched == 2);
+    object.Relocate(3.5f, 0, 0);
+    object.type = GAMEOBJECT_TYPE_CHEST;
+    auto chest = bridge.InteractGameObject({{"id", "chest"}}, actor, &player, &object);
+    Check(!chest.at("ok").as_bool() && chest.at("error").as_object().at("code") == "use_loot");
+    Check(chest.at("result").as_object().at("optional_loot_action").as_object() ==
+          Json::object{{"type", "loot"}, {"target_guid", "300"}});
+    Check(actor.session->dispatched == 2);
+    object.type = GAMEOBJECT_TYPE_GOOBER;
+    actor.motionId = "old-owned-point";
+    actor.motionSplineId = player.spline.id;
+    bridge.StopOwnedPointForInteraction(actor, &player, &object);
+    Check(actor.motionId.empty() && bridge.receipts.back().at("arrived") == false);
+    Check(bridge.receipts.back().at("reason") == "superseded_by_in_range_interaction");
+    actor.motionId = "persistent-follow";
+    player.motion.type = FOLLOW_MOTION_TYPE;
+    unsigned clears = player.motion.clears;
+    bridge.StopOwnedPointForInteraction(actor, &player, &object);
+    Check(!actor.motionId.empty() && player.motion.clears == clears);
+    object.type = GAMEOBJECT_TYPE_CHEST;
+    player.motion.type = POINT_MOTION_TYPE;
+    bridge.StopOwnedPointForInteraction(actor, &player, &object);
+    Check(!actor.motionId.empty() && player.motion.clears == clears); // Chest still needs its normal opening LOS.
+    Unit npc;
+    npc.sight = false;
+    npc.Relocate(3.5f, 0, 0);
+    bridge.StopOwnedPointForInteraction(actor, &player, &npc);
+    Check(!actor.motionId.empty() && player.motion.clears == clears); // NPC LOS unchanged.
+    std::cout << checks << " extracted normal GO interaction checks passed\n";
+}

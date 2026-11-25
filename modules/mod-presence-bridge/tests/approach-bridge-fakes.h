@@ -9,6 +9,7 @@
 #include <iostream>
 #include <list>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -58,6 +59,10 @@ struct WorldObject : Position
     virtual ~WorldObject() = default;
     virtual GameObject* ToGameObject() { return nullptr; }
     virtual bool IsUnit() const { return false; }
+    virtual bool IsGameObject() const { return false; }
+    bool sameMap = true, samePhase = true;
+    bool IsInMap(WorldObject const* other) const { return world && other->world && sameMap && other->sameMap; }
+    bool InSamePhase(WorldObject const* other) const { return samePhase && other->samePhase; }
     bool IsCorpse() const { return false; }
     bool IsInWorld() const { return world; }
     ObjectGuid GetGUID() const { return guid; }
@@ -89,12 +94,21 @@ struct GameObject : WorldObject
     struct Info
     {
         uint32 displayId = 1;
+        bool usableMounted = false;
+        bool IsUsableMounted() const { return usableMounted; }
         struct Focus { uint32 focusId = 4, dist = 10; } spellFocus;
     } info;
     uint32 type = GAMEOBJECT_TYPE_GOOBER, script = 0, entry = 195200;
-    float scale = 1;
+    float scale = 1, interactionDistance = INTERACTION_DISTANCE;
     bool spawned = true, selectable = true;
     GameObject* ToGameObject() override { return this; }
+    bool IsGameObject() const override { return true; }
+    float GetInteractionDistance() const { return interactionDistance; }
+    bool IsWithinDistInMap(WorldObject const* other, float distance) const
+    {
+        return IsInMap(other) && InSamePhase(other)
+            && IsInRange3d(other->x, other->y, other->z, distance + other->GetObjectSize());
+    }
     uint32 GetGoType() const { return type; }
     bool isSpawned() const { return spawned; }
     bool HasGameObjectFlag(uint32) const { return !selectable; }
@@ -163,7 +177,10 @@ struct Player : Unit
     Spline spline;
     Spline* movespline = &spline;
     Motion motion;
-    bool rooted = false, flight = false;
+    bool rooted = false, flight = false, teleporting = false, mounted = false, onMoverVehicle = false;
+    bool IsBeingTeleported() const { return teleporting; }
+    bool IsMounted() const { return mounted; }
+    bool IsOnVehicle(Player*) const { return onMoverVehicle; }
     unsigned stops = 0;
     Player() { creature = false; guid = ObjectGuid(102); motion.owner = this; }
     uint32 GetMapId() const { return 530; }
@@ -245,8 +262,28 @@ WorldObject* GetWorldObject(Player&, ObjectGuid guid)
 }
 }
 bool IsReleasedGhost(Player*) { return false; }
+constexpr int CMSG_GAMEOBJ_USE = 7;
+struct WorldPacket
+{
+    ObjectGuid guid;
+    WorldPacket(int, int) {}
+    WorldPacket& operator<<(ObjectGuid value) { guid = value; return *this; }
+};
+struct InteractionSession
+{
+    unsigned dispatched = 0;
+    ObjectGuid used;
+    std::function<void()> onUse;
+    void HandleGameObjectUseOpcode(WorldPacket& packet)
+    {
+        ++dispatched; used = packet.guid;
+        if (onUse)
+            onUse();
+    }
+};
 struct Actor
 {
+    std::shared_ptr<InteractionSession> session = std::make_shared<InteractionSession>();
     std::string motionId;
     bool motionAsGhost = false;
     ObjectGuid motionTarget;

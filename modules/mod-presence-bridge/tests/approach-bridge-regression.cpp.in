@@ -223,10 +223,14 @@ int main()
             {f.actor.destination.x, f.actor.destination.y, f.actor.destination.z}));
         check(!f.fire.IsInRange3d(f.actor.destination.x, f.actor.destination.y, f.actor.destination.z, 0.3f));
         f.fire.type = GAMEOBJECT_TYPE_GOOBER;
-        auto clickable = f.bridge.MoveToAction({{"id", "clickable-still-los"}}, request, f.actor, &f.player);
-        check(!clickable.at("ok").as_bool());
+        auto clickable = f.bridge.MoveToAction({{"id", "clickable-normal-use-range"}}, request, f.actor, &f.player);
+        check(clickable.at("ok").as_bool());
         auto const& rejected = clickable.at("result").as_object().at("approach").as_object();
-        check(rejected.at("candidate_rejections").as_object().at("target_line_of_sight").as_uint64() == 24);
+        check(rejected.at("candidate_rejections").as_object().at("target_line_of_sight").as_uint64() == 0);
+        check(rejected.at("target_reachability") == "normal_gameobject_use_range");
+        f.fire.type = GAMEOBJECT_TYPE_CHEST;
+        auto chest = f.bridge.MoveToAction({{"id", "chest-still-los"}}, request, f.actor, &f.player);
+        check(!chest.at("ok").as_bool());
         f.npc.sight = false;
         check(!f.move().at("ok").as_bool());
         f.fire.type = GAMEOBJECT_TYPE_SPELL_FOCUS; f.fire.info.spellFocus.dist = 0;

@@ -363,8 +363,10 @@ Generated approach choices for loot, questgivers, services and a blocked lead
 now use points two yards to the actor's side of the observed target in the horizontal
 plane. They retain the observed target height and keep the source's actual
 coordinates separate. These are choices for normal pathfinding, not proven
-safe or reachable locations; fresh range and line-of-sight checks still decide
-whether the intended interaction can proceed. An explicitly blocked follow
+safe or reachable locations; fresh action-specific range and visibility checks decide
+whether the intended interaction can proceed. Ordinary game-object use follows the
+native object-use handler and does not require line of sight to the object centre;
+NPC, chest-loot and combat actions retain their own checks. An explicitly blocked follow
 reports the line-of-sight problem and can offer this approach choice instead
 of advertising another unchanged follow attempt.
 
@@ -1935,3 +1937,16 @@ cases. One cold 4B request took about 26 seconds. Hardware contention and output
 length affect latency; these few cases establish a useful play-test baseline,
 not reliable behavior in every situation. The normal server checks and hard
 Moon guard remain active. Refresh Presence, then start the controller for a live test.
+
+## Normal game-object use — November 25 repair
+
+A translocation orb uses `interact` on its fresh observed GUID. Its native
+`interaction_state` describes ordinary object-use prechecks, including the
+object-sided interaction range. Centre-point line of sight remains a diagnostic
+fact, but does not block a normal object-use request when that handler does not
+require it. The same state supplies Body and Social interaction choices.
+
+Readiness means those prechecks passed, not that an object script completed its
+effect. Verify a teleport using the fresh actor location and map. NPC interaction,
+chest opening, combat, Moon protection, safe approach paths and body clearance
+keep their action-specific validation.
