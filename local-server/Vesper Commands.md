@@ -1117,8 +1117,28 @@ A missing nearby entry means not observed within that snapshot's map, visibility
 Unknown movement stays unknown; a route's elapsed progress alone does not prove departure.
 
 Installed November 24; positive sign/ship observation checks remain pending. Walking to deck coordinates is not verified
-passenger registration. Reliable boarding, movement aboard, disembarkation and cross-map journeys
-remain separate work; no teleport or automatic boarding bypass is introduced here.
+passenger registration. The awareness update alone did not implement physical transport follow;
+the follow update below adds that movement support without a teleport or boarding bypass.
+
+## Moving-platform follow — prepared November 24
+
+The physical follow update pairs actual passenger registration with carrier-relative movement.
+Ordinary follow can cross a nearby, continuously supported gangplank or open lift doorway. A missing
+floor, closed door, wall or unsafe gap makes it wait. Walking toward a ship label is not boarding.
+Verify the actual passenger state before saying that Vesper is aboard.
+
+Once aboard together, the ship's translation or rotation does not count as the leader walking away.
+Follow keeps its intended spacing in deck coordinates. Short shore/deck transitions are rechecked;
+this does not grant long-distance boarding, teleport across gaps or change your saved follow setting.
+Static lifts use the same frame distinction. Vehicle seats remain separate from world transports.
+
+Other bots share the corrected native follow routine. Their module-specific distant boarding
+assist remains unchanged and still needs its own checks. Boat rides, Undercity lift doors and
+cross-map journeys have not yet been playtested with this build.
+
+Vesper's already stale airborne position was recovered with his ordinary Hearthstone on November 24.
+The verified ten-second cast moved him from map 0 to his Tranquillien home on map 530 at full health;
+the normal cooldown started. No GM relocation, healing or immunity was used.
 
 ## Flight masters and flightpaths
 

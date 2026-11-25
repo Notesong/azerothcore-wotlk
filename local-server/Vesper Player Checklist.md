@@ -607,10 +607,25 @@ is not proof that an item exists on this corpse.
 - [x] Diagnose the Tirisfal route-sign confusion from native data and exact MCP action receipts:
   entry 195458, “Orgrimmar Zeppelin,” is a generic signpost using display 9036, not the moving ship.
 - [ ] Install and verify native sign/transport facts and both compact model projections during play.
-- [ ] Implement reliable ordinary transport boarding, movement aboard, disembarkation and cross-map
-  continuation. The socketless Presence actor does not yet use native Playerbots' passenger checks;
-  deck coordinates or an accepted interaction are not proof that Vesper is aboard.
+- [ ] Verify ordinary transport boarding, riding, disembarkation and cross-map continuation during play.
+  The physical follow update is prepared below; deck coordinates or an accepted interaction alone
+  remain insufficient evidence that Vesper is aboard.
 - [ ] Verify Undercity elevator boarding, riding and disembarkation, including late position correction through floors.
+
+## Physical transport follow — prepared November 24
+
+- [x] Trace rapid boat-follow jitter to persistent native world-coordinate tracking, separate from
+  repeated model choices. Native ordinary bots also use the shared follow routine.
+- [x] Prepare verified foot-contact passenger reconciliation for owned headless actors, retaining
+  logical follow and rejecting stale world-point completion on a carrier-frame change.
+- [x] Prepare carrier-local follow, bounded supported shore/deck connections, real endpoint checks,
+  collision checks, hover-height handling and preservation of ordinary ground-vehicle following.
+- [x] Validate the prepared core and owned-actor code with extracted offline C++ cases and style checks.
+- [ ] Install the physical transport update and verify native/controller state after clean startup.
+- [ ] Playtest boarding a zeppelin, standing still during departure, walking on deck and disembarking.
+- [ ] Playtest both directions of an Undercity elevator ride with its separate doors opening/closing.
+- [ ] Playtest a registered passenger's ordinary cross-map ship transfer and follow continuation.
+- [ ] Check ordinary bots' separate distant boarding assist; it is unchanged by this increment.
 
 ## 12. Travel, hearth, taxis, inn binding and mounts — partial
 
@@ -645,7 +660,11 @@ is not proof that an item exists on this corpse.
   normal cooldown/interruptions and a durable original-operation fence. A cast emission is pending;
   completion requires native teleport acknowledgement and observed home arrival.
 - [x] Change the home bind through the normal innkeeper confirmation flow; Aurenne verified the Kalarin bind.
-- [ ] Playtest a useful Hearthstone cast, interruption, cooldown and home arrival, including another map.
+- [x] Verify an ordinary Hearthstone cast and cross-map home arrival: November 24 recovery from
+  Tirisfal (map 0) to Tranquillien (map 530), at full health, with normal cooldown started.
+  Original operation `fcab8b70-f0a3-4ece-8299-fe3f88f33aa3` completed with native teleport ACK
+  and arrived_at_home_bind=true; proof: transport-motion-2026-11-24/live-hearth-recovery.json.
+- [ ] Playtest Hearthstone interruption and rejected use while already on cooldown.
 - [ ] Add reliable mount/dismount state and controls, travel/combat transitions and destination verification. Existing spell casting is not a complete travel subsystem.
 
 November 2 flightpaths installation passed **2,922 Presence checks**, all **11 native pure suites**,
