@@ -175,7 +175,7 @@ struct Player : Position
     float GetDistance(float px, float py, float pz) const
     {
         return std::max(0.f, std::sqrt((x - px) * (x - px) + (y - py) * (y - py)
-            + (z - pz) * (z - pz)) - 0.75f);
+            + (z - pz) * (z - pz)) - 1.5f);
     }
     bool IsInAreaTriggerRadius(AreaTrigger const* trigger, float delta = 0.f) const;
 };

@@ -46,9 +46,9 @@ int main()
         check(!f.own.IsInAreaTriggerRadius(area));
         check(!f.own.IsInAreaTriggerRadius(nullptr));
         AreaTrigger sphere{7, 389, f.own.x, f.own.y, f.own.z, 2};
-        f.own.x += 2.7f;
+        f.own.x += 3.4f;
         check(f.own.IsInAreaTriggerRadius(&sphere)); // Core sphere includes the player's object size.
-        f.own.x += .1f;
+        f.own.x += .2f;
         check(!f.own.IsInAreaTriggerRadius(&sphere));
     }
     for (unsigned gate = 0; gate < 16; ++gate)
