@@ -45,7 +45,8 @@ struct Fixture
         actor.session->player = &player;
         player.session = actor.session.get();
         focusObjects = {&fire};
-        for (uint32 id : {30816u,30817u,2678u,44835u,44837u,46803u,46804u,46805u,46806u,46807u,46810u})
+        for (uint32 id : {30816u,30817u,2678u,44835u,44837u,44840u,46793u,44853u,
+            46803u,46804u,46805u,46806u,46807u,46810u})
         {
             ItemTemplate item;
             item.ItemId = id;
@@ -65,6 +66,14 @@ struct Fixture
         };
         makeRecipe(37836, 30816, 30817, 2678);
         makeRecipe(66038, 44837, 30816, 44835);
+        // Actual Horde Cranberry record: deterministic -1 + 1 creates one after the normal core clamp.
+        makeRecipe(66035, 44840, 46793, 44853);
+        auto& cranberry = spellMgr.spells[66035];
+        cranberry.SpellName[0] = "Cranberry Chutney";
+        cranberry.Effects[0].BasePoints = -1;
+        cranberry.Effects[1].Effect = SPELL_EFFECT_KILL_CREDIT;
+        cranberry.Effects[1].BasePoints = -1;
+        cranberry.Effects[1].MiscValue = 34741;
         auto& stuffing = spellMgr.spells[66038].Effects[1];
         stuffing.Effect = SPELL_EFFECT_KILL_CREDIT; stuffing.MiscValue = 34737; stuffing.DieSides = 0;
         auto& learn = spellMgr.spells[483];
@@ -81,6 +90,7 @@ struct Fixture
             recipe.Spells[0] = {483,ITEM_SPELLTRIGGER_ON_USE,-1};
             recipe.Spells[1] = {66038,ITEM_SPELLTRIGGER_LEARN_SPELL_ID,0};
         }
+        objectMgr.items[46805].Spells[1].SpellId = 66035;
         player.items[801] = Item{};
     }
     Json::object craft(uint32 spell = 66038)
@@ -700,6 +710,112 @@ int main()
         check(facts.at("status") == "unknown" && facts.at("matching_records") == 17);
         check(facts.at("source_record_ids").as_array().size() == 16);
         check(facts.at("reason") == "too_many_cooking_skill_line_records");
+    }
+    {
+        Fixture f;
+        f.player.skill = 160;
+        f.player.maxSkill = 225;
+        auto& item = f.player.items[801];
+        item.entry = 46805;
+        auto const* recipe = sSpellMgr->GetSpellInfo(66035);
+        check(recipe->Effects[0].BasePoints == -1 && recipe->Effects[0].DieSides == 1);
+        check(recipe->Effects[0].CalcValue() == 0);
+        auto reviewed = ReviewedCookingRecipe(recipe);
+        check(reviewed.spell && reviewed.output == 44840 && reviewed.count == 1);
+        check(recipe->Reagent[0] == 46793 && recipe->ReagentCount[0] == 1);
+        check(recipe->Reagent[1] == 44853 && recipe->ReagentCount[1] == 1);
+        check(CookingLearnedRecipe(item.GetTemplate()) == 66035);
+        auto use = SelfConsumableUse(&item);
+        check(use.spell && use.spell->Id == 483 && use.learnRecipeSpell == 66035);
+        auto state = ItemUseState(&f.player, &item);
+        check(state.at("scope") == "cooking_recipe_learn_v1" && state.at("supported").as_bool());
+        check(state.at("ready").as_bool() && state.at("spell_id").to_number<uint32>() == 483);
+        check(state.at("expected_recipe_spell_id").to_number<uint32>() == 66035);
+        check(!state.at("recipe_known_before").as_bool() && state.at("item_class").to_number<uint32>() == 9);
+        check(state.at("next_action").as_object().at("item_guid") == "801");
+        f.player.eligible = false;
+        state = ItemUseState(&f.player, &item);
+        check(state.at("supported").as_bool() && !state.at("ready").as_bool());
+        check(state.at("reasons").as_array() == Json::array{"item_eligibility_failed"});
+        f.player.eligible = true;
+        PendingItemUse pending;
+        pending.request = "original-cranberry-learn";
+        pending.owner = f.player.GetGUID();
+        pending.item = item.guid;
+        pending.entry = 46805;
+        pending.spell = 483;
+        pending.count = 1;
+        pending.learnRecipeSpell = 66035;
+        pending.recipeKnownBefore = false;
+        pending.go = true;
+        pending.before = f.bridge.ItemUseSample(&f.player, item.guid, 46805, 483, 0, false, 66035);
+        pending.started = std::chrono::steady_clock::now();
+        f.bridge._itemUses[f.actor.session.get()] = pending;
+        f.bridge.ProcessItemUse(f.actor, &f.player);
+        check(f.bridge.finished.empty()); // Normal cast emission alone is not a newly learned recipe.
+        f.player.Learn(66035);
+        f.bridge.ProcessItemUse(f.actor, &f.player);
+        auto const& receipt = f.bridge.finished.back();
+        check(receipt.at("request_id") == "original-cranberry-learn");
+        check(receipt.at("scope") == "cooking_recipe_learn_v1" && receipt.at("learned_recipe").as_bool());
+        check(receipt.at("expected_recipe_spell_id").to_number<uint32>() == 66035);
+        check(!receipt.at("recipe_known_before").as_bool() && receipt.at("recipe_known_after").as_bool());
+        check(f.player.GetItemCount(44840) == 0); // Learning does not grant crafted food or objective credit.
+        check(f.player.questCredit == 0);
+    }
+    for (auto const& values : std::vector<std::array<int32, 3>>{
+        {-1, 1, 1}, {0, 0, 1}, {0, 1, 1}, {3, 1, 4}, {100, 1, 20}})
+    {
+        Fixture f;
+        auto& effect = spellMgr.spells[66035].Effects[0];
+        effect.BasePoints = values[0];
+        effect.DieSides = values[1];
+        auto reviewed = ReviewedCookingRecipe(sSpellMgr->GetSpellInfo(66035));
+        check(reviewed.spell && reviewed.count == uint32(values[2]));
+    }
+    for (uint32 invalid = 0; invalid < 9; ++invalid)
+    {
+        Fixture f;
+        auto& recipe = spellMgr.spells[66035];
+        auto& effect = recipe.Effects[0];
+        switch (invalid)
+        {
+            case 0: effect.BasePoints = -2; break;
+            case 1: effect.DieSides = 0; break;
+            case 2: effect.DieSides = -1; break;
+            case 3: effect.DieSides = 2; break;
+            case 4: effect.RealPointsPerLevel = 1; break;
+            case 5: effect.PointsPerComboPoint = 1; break;
+            case 6: effect.Effect = SPELL_EFFECT_CREATE_ITEM_2; break;
+            case 7: effect.TargetA.value = 25; break;
+            case 8: effect.TriggerSpell = 1; break;
+        }
+        check(!ReviewedCookingRecipe(&recipe).spell);
+        check(!CookingLearnedRecipe(&objectMgr.items[46805]));
+    }
+    {
+        Fixture f;
+        auto& recipe = spellMgr.spells[66035];
+        recipe.Effects[0].BasePoints = 0;
+        recipe.Effects[0].DieSides = 0;
+        recipe.Effects[0].RealPointsPerLevel = 1;
+        recipe.Effects[0].PointsPerComboPoint = 1;
+        check(ReviewedCookingRecipe(&recipe).count == 1); // Existing nonnegative-base behavior is unchanged.
+        auto& item = objectMgr.items[46805];
+        item.Spells[2].SpellId = 1;
+        check(!CookingLearnedRecipe(&item));
+        item.Spells[2].SpellId = 0;
+        item.Spells[1].SpellTrigger = ITEM_SPELLTRIGGER_ON_USE;
+        check(!CookingLearnedRecipe(&item));
+        item.Spells[1].SpellTrigger = ITEM_SPELLTRIGGER_LEARN_SPELL_ID;
+        objectMgr.scripts[66035].push_back({66035, 1});
+        check(!CookingLearnedRecipe(&item));
+        objectMgr.scripts[66035].clear();
+        spellMgr.links.insert(66035 + SPELL_LINK_HIT);
+        check(!CookingLearnedRecipe(&item));
+        spellMgr.links.clear();
+        item.ScriptId = 1;
+        check(!CookingLearnedRecipe(&item));
     }
     std::cout << "COOKING_BATCH_FIXTURES=" << Json::serialize(fixtures) << "\n";
     std::cout<<checks<<" extracted native Cooking checks passed\n";

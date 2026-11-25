@@ -1127,3 +1127,13 @@ that earlier test state; they are not the current running state.
 - [x] Verify a normal MCP turn-in after stopping Follow: reward hook, 20 items consumed,
   Pilgrim's Hat received, and quest removed from the log.
 - [ ] Verify a future autonomous NPC turn-in uses the full sequence without a manual nudge.
+
+## Cranberry Chutney recipe learning
+
+- [x] Confirm real item/DBC data: item46805, Learning483, Cooking spell66035, output44840,
+  Cooking160 requirement and a deterministic raw create count of zero.
+- [x] Match the core's minimum-one count normalization without adding an item-ID exception.
+- [x] Retain the recipe family's normal eligibility/effect/target/script checks and reject
+  negative computed counts, random dice and scaling in newly accepted negative-base cases.
+- [ ] Verify live book use advertises cooking_recipe_learn_v1 and ordinary learning produces
+  known recipe66035 with output44840/count1.

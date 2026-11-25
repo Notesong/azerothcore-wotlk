@@ -936,11 +936,14 @@ CookingRecipe ReviewedCookingRecipe(SpellInfo const* info)
         if (effect.IsEffect(SPELL_EFFECT_CREATE_ITEM))
         {
             ItemTemplate const* output = sObjectMgr->GetItemTemplate(effect.ItemType);
-            if (result.output || !output || effect.BasePoints < 0 || effect.DieSides < 0 || effect.DieSides > 1
-                || effect.MiscValue)
+            if (result.output || !output || effect.DieSides < 0 || effect.DieSides > 1 || effect.MiscValue)
+                return result;
+            int32 count = effect.CalcValue();
+            if (count < 0 || (effect.BasePoints < 0 && (effect.RealPointsPerLevel || effect.PointsPerComboPoint)))
                 return result;
             result.output = effect.ItemType;
-            result.count = std::clamp<uint32>(effect.CalcValue(), 1, output->GetMaxStackSize());
+            // Normal DoCreateItem also turns a deterministic zero into one item before its stack-size clamp.
+            result.count = std::clamp<uint32>(uint32(count), 1, output->GetMaxStackSize());
         }
         else if (!effect.IsEffect(SPELL_EFFECT_KILL_CREDIT) || effect.MiscValue <= 0 || effect.ItemType)
             return result;

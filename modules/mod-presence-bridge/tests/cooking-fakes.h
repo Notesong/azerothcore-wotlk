@@ -102,6 +102,7 @@ struct SpellEffectInfo
     uint32 Amplitude = 0, ItemType = 0;
     uint8 EffectIndex = 0;
     int32 BasePoints = 0, DieSides = 1, MiscValue = 0, MiscValueB = 0;
+    float RealPointsPerLevel = 0, PointsPerComboPoint = 0;
     Target TargetA{}, TargetB{0};
     bool area = false, areaAura = false, radius = false;
     bool IsEffect() const { return Effect != 0; }

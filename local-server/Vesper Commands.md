@@ -2070,3 +2070,21 @@ On November 25, Arden completed Don't Forget The Stuffing! through normal MCP ac
 after holding Follow: the native reward hook confirmed 20 stuffing consumed (70 to 50),
 a Pilgrim's Hat received, and quest 14062 removed. Autonomous use of the new guidance
 and cards remains a separate playtest.
+
+## Cooking recipe books with a deterministic zero count
+
+Recipe: Cranberry Chutney (46805) uses the ordinary Cooking recipe-book pattern:
+Learning spell 483 plus learned Cooking spell 66035. Its create-item effect evaluates
+to zero before the core applies its normal minimum of one crafted item. The bridge's
+old negative-base check rejected it too early, hiding both recipe learning and crafting.
+
+The recipe validator now evaluates the signed count and accepts a deterministic zero
+using the same minimum-one/max-stack rule. Newly accepted negative-base cases must have
+no level or combo-point scaling; negative computed counts and variable dice remain
+unsupported. Existing Cooking-only target, effect, script, linked-spell and ordinary
+item/skill eligibility checks still apply. This is a data-pattern correction, not an
+item-ID exception or unrestricted item use.
+
+The same existing use_item action should advertise cooking_recipe_learn_v1 for an eligible
+owned recipe book. After normal learning succeeds, inspect the known Cooking recipe and
+its output count; an accepted use request alone is not learning proof.
