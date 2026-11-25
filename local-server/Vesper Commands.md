@@ -2048,3 +2048,25 @@ walk through walls, bridge missing floor, teleport, or alter follow spacing.
 
 No new action or model call is needed. A fresh exit playtest is still required for this
 fallback; the earlier passing transfer does not prove this new exit path.
+
+## Quest turn-ins: current NPC dialog and movement
+
+A completed quest and enough bag space do not mean its NPC menu is open. Body and
+active Social gameplay now share the same grounded phase cards: open the quest menu,
+complete the held quest, request its reward offer, then choose an advertised reward.
+A completed quest is not queried as a new acceptance. Current menu and dialog binding
+remain required by the native bridge.
+
+Persistent native Follow can keep moving Vesper while an NPC dialog is open, including
+during an MCP visit. When choosing to stay and finish an NPC sequence, stop that follow
+first, reopen the NPC if necessary, and follow the observed current phase. Following can
+be chosen again afterward. A receipt saying accepted or a spoken promise is not a turn-in.
+
+An active Social visit can wait while fresh quiet observations settle after a slow
+response. Each new model call still needs the ordinary safety gate, and existing danger,
+ownership, human-input, deadline, pending-action and five-step limits remain effective.
+
+On November 25, Arden completed Don't Forget The Stuffing! through normal MCP actions
+after holding Follow: the native reward hook confirmed 20 stuffing consumed (70 to 50),
+a Pilgrim's Hat received, and quest 14062 removed. Autonomous use of the new guidance
+and cards remains a separate playtest.

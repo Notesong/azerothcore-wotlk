@@ -1114,3 +1114,16 @@ that earlier test state; they are not the current running state.
   retaining all existing corridor, body, floor, departure and registration checks.
 - [ ] Verify the new fallback lets him leave with Aurenne farther ashore, without lining
   him up precisely. Remaining actual rail obstructions and boat/lift cases stay pending.
+
+## Quest-menu recovery and active Social visits
+
+- [x] Diagnose the stuffing daily with actual state: 70/20 items, 13 free slots,
+  and a rejected quest_complete caused by a missing current NPC menu.
+- [x] Share grounded quest-phase cards with the active Social lane as well as Body.
+- [x] Explain menu-before-completion and persistent Follow during NPC interactions
+  in the actual compact Body and shared Social instructions.
+- [x] Preserve an active visit during harmless quiet settling after a slow model reply;
+  require the normal generation gate before each next call and retain all existing limits.
+- [x] Verify a normal MCP turn-in after stopping Follow: reward hook, 20 items consumed,
+  Pilgrim's Hat received, and quest removed from the log.
+- [ ] Verify a future autonomous NPC turn-in uses the full sequence without a manual nudge.
