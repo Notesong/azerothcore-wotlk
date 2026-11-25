@@ -1,0 +1,68 @@
+#include <cassert>
+#include <iostream>
+#include <memory>
+#include <unordered_set>
+
+@@ABSTRACT_FOLLOWER@@
+
+class Unit
+{
+public:
+    ~Unit()
+    {
+        RemoveAllFollowers();
+    }
+    void FollowerAdded(AbstractFollower* follower)
+    {
+        m_followingMe.insert(follower);
+    }
+    void FollowerRemoved(AbstractFollower* follower)
+    {
+        m_followingMe.erase(follower);
+    }
+    void RemoveAllFollowers();
+    std::unordered_set<AbstractFollower*> m_followingMe;
+};
+
+@@TARGET_LIFETIME@@
+
+int main()
+{
+    unsigned checks = 0;
+    auto check = [&checks](bool value)
+    {
+        ++checks;
+        assert(value);
+    };
+    Unit lead, another;
+    AbstractFollower first(&lead), second(&lead);
+    check(lead.m_followingMe.size() == 2);
+    check(first.GetTarget() == &lead && second.GetTarget() == &lead);
+    lead.RemoveAllFollowers();
+    check(!first.GetTarget() && !second.GetTarget());
+    check(lead.m_followingMe.empty());
+    lead.RemoveAllFollowers();
+    check(lead.m_followingMe.empty());
+    first.SetTarget(&another);
+    check(first.GetTarget() == &another && another.m_followingMe.size() == 1);
+    first.SetTarget(&another);
+    check(another.m_followingMe.size() == 1);
+    first.SetTarget(nullptr);
+    check(!first.GetTarget() && another.m_followingMe.empty());
+    {
+        auto temporary = std::make_unique<Unit>();
+        first.SetTarget(temporary.get());
+        check(temporary->m_followingMe.size() == 1);
+        temporary.reset();
+        check(!first.GetTarget());
+    }
+    first.SetTarget(&lead);
+    {
+        AbstractFollower replacement(&lead);
+        check(lead.m_followingMe.size() == 2);
+    }
+    check(lead.m_followingMe.size() == 1);
+    lead.RemoveAllFollowers();
+    check(!first.GetTarget());
+    std::cout << checks << " actual target-lifetime checks passed\n";
+}

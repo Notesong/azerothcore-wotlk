@@ -1086,3 +1086,20 @@ The installation restored the original controller intent before this later user-
 - [ ] Verify the installed update on deck, through departure/map transfer and
   onto the destination dock; a path request alone does not complete this test.
   The earlier deck stall, partial ride evidence and pending Undercity lift tests remain recorded.
+
+## Follow continuity through ship worldports
+
+- [x] Identify the separate loss of native Follow: a map transfer removes the target
+  pointer and the previous generator expires to Idle.
+- [x] Confirm one fresh-follow disembark at Orgrimmar with Full running; both players
+  were grounded and detached in observation 273 on November 25. The user saw a shaky exit.
+- [x] Preserve GUID-only intent for a verified shared-carrier transfer, with bounded
+  waiting and current-map rebind checks; retain normal pointer invalidation and cancellation.
+- [x] Expose current MotionMaster facts and distinguish them from an earlier accepted receipt.
+- [x] Let explicit native Idle invalidate stale active-follow assumptions without sending Stop
+  or overwriting unrelated combat/taxi movement; keep missing information unknown.
+- [ ] Verify automatic following after a fresh cross-map trip without another follow command.
+- [ ] Verify smooth exits at both docks and remaining lift/boat cases.
+
+Full/Qwen was restored for the November 25 playtest. Earlier intentional-park notes describe
+that earlier test state; they are not the current running state.

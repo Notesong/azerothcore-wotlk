@@ -133,8 +133,24 @@ struct FakeSpline
     }
 };
 constexpr uint32 LINEOFSIGHT_ALL_CHECKS = 7;
+struct Player;
+struct FakePlayerReference
+{
+    Player* source = nullptr;
+    Player* GetSource() const
+    {
+        return source;
+    }
+};
 struct FakeMap
 {
+    std::vector<FakePlayerReference> players;
+    mutable uint32 playerLookups = 0;
+    auto const& GetPlayers() const
+    {
+        ++playerLookups;
+        return players;
+    }
     bool ground = false, door = false, headBlock = false;
     float edgeX = 0, floor = 0;
     float GetHeight(uint32, float x, float, float, bool, float) const
@@ -161,6 +177,16 @@ struct Player;
 struct Unit
 {
     virtual ~Unit() = default;
+    inline static uint32 nextGuid = 100;
+    ObjectGuid guid{nextGuid++};
+    ObjectGuid GetGUID() const
+    {
+        return guid;
+    }
+    uint32 GetMapId() const
+    {
+        return map;
+    }
     MovementInfo m_movementInfo;
     Transport *transport = nullptr;
     Unit *vehicleBase = nullptr;
@@ -295,14 +321,18 @@ struct Unit
 };
 struct Player : Unit
 {
-    bool teleport = false;
+    bool teleport = false, farTeleport = false;
     Player const *ToPlayer() const override
     {
         return this;
     }
     bool IsBeingTeleported() const
     {
-        return teleport;
+        return teleport || farTeleport;
+    }
+    bool IsBeingTeleportedFar() const
+    {
+        return farTeleport;
     }
 };
 struct Creature : Unit
@@ -538,6 +568,12 @@ template <class T> struct FollowMovementGenerator
     std::unique_ptr<PathGenerator> i_path;
     Optional<Position> _lastTargetPosition, _lastPredictedPosition, _lastTransportTargetPosition, _transportDestination;
     ObjectGuid _transportFrame;
+    ObjectGuid _transportFollowTarget;
+    ObjectGuid _transportFollowCarrier;
+    uint32 _transportFollowMapId = 0;
+    uint32 _transportFollowWaitMs = 0;
+    TimeTrackerSmall _transportFollowLookupTimer;
+    bool _transportFollowPending = false;
     TimeTrackerSmall _transportRecheckTimer;
     TimeTrackerSmall _transportTransitionTimer;
     bool _transportFollowActive = false;
@@ -550,6 +586,21 @@ template <class T> struct FollowMovementGenerator
     {
         return followTarget;
     }
+    void SetTarget(Unit* target)
+    {
+        followTarget = target;
+    }
+    ObjectGuid GetFollowTargetGuid() const
+    {
+        return GetTarget() ? GetTarget()->GetGUID() :
+            _transportFollowPending ? _transportFollowTarget : ObjectGuid::Empty;
+    }
+    bool IsWaitingForTransportTransfer() const
+    {
+        return _transportFollowPending;
+    }
+    void ClearTransportFollowTarget();
+    bool ResumeTransportFollowTarget(T*, uint32);
     bool DoUpdate(T *, uint32);
     bool UpdateTransportFollow(T *, Unit *, uint32);
     void MovementInform(T *u)

@@ -106,8 +106,17 @@ public:
     static void _addUnitStateMove(T* u) { u->AddUnitState(UNIT_STATE_FOLLOW_MOVE); }
 
     float GetFollowRange() const { return _range; }
+    ObjectGuid GetFollowTargetGuid() const
+    {
+        return GetTarget() ? GetTarget()->GetGUID() :
+            _transportFollowPending ? _transportFollowTarget : ObjectGuid::Empty;
+    }
+    bool IsWaitingForTransportTransfer() const { return _transportFollowPending; }
 
 private:
+    bool ResumeTransportFollowTarget(T* owner, uint32 diff);
+    void ClearTransportFollowTarget();
+
     std::unique_ptr<PathGenerator> i_path;
     TimeTrackerSmall i_recheckPredictedDistanceTimer;
     bool i_recheckPredictedDistance;
@@ -117,6 +126,12 @@ private:
     Optional<Position> _lastTransportTargetPosition;
     Optional<Position> _transportDestination;
     ObjectGuid _transportFrame;
+    ObjectGuid _transportFollowTarget;
+    ObjectGuid _transportFollowCarrier;
+    uint32 _transportFollowMapId = 0;
+    uint32 _transportFollowWaitMs = 0;
+    TimeTrackerSmall _transportFollowLookupTimer{0};
+    bool _transportFollowPending = false;
     TimeTrackerSmall _transportRecheckTimer{0};
     TimeTrackerSmall _transportTransitionTimer{0};
     bool _transportFollowActive = false;

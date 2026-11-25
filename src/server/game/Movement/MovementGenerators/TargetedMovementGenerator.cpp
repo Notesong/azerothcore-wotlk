@@ -1093,10 +1093,92 @@ static bool BuildTransportTransitionPath(Transport const* transport, Unit const*
 }
 
 template<class T>
+void FollowMovementGenerator<T>::ClearTransportFollowTarget()
+{
+    _transportFollowTarget.Clear();
+    _transportFollowCarrier.Clear();
+    _transportFollowMapId = 0;
+    _transportFollowWaitMs = 0;
+    _transportFollowLookupTimer.Reset(0);
+    _transportFollowPending = false;
+}
+
+template<class T>
+bool FollowMovementGenerator<T>::ResumeTransportFollowTarget(T* owner, uint32 diff)
+{
+    // RemoveAllFollowers must clear pointers when a player leaves its map. Retain only a previously verified intent.
+    Transport* carrier = owner->GetTransport();
+    if (!_transportFollowTarget || !_transportFollowCarrier || !carrier ||
+        carrier->GetGUID() != _transportFollowCarrier || !carrier->IsInWorld() ||
+        !owner->InSamePhase(carrier) || !IsVerifiedFollowPassenger(owner, carrier))
+    {
+        ClearTransportFollowTarget();
+        return false;
+    }
+
+    Player const* player = owner->ToPlayer();
+    bool worldport = player && player->IsBeingTeleportedFar();
+    if (!_transportFollowPending && !worldport && owner->GetMapId() == _transportFollowMapId)
+    {
+        // A leader's ordinary teleport/logout does not authorize following it to another map.
+        ClearTransportFollowTarget();
+        return false;
+    }
+    if (!_transportFollowPending)
+    {
+        owner->DisableSpline();
+        owner->ClearUnitState(UNIT_STATE_FOLLOW_MOVE);
+        _lastTargetPosition.reset();
+        _lastPredictedPosition.reset();
+        _lastTransportTargetPosition.reset();
+        _transportDestination.reset();
+        _transportFollowLookupTimer.Reset(0);
+        _transportFollowPending = true;
+    }
+    _transportFollowWaitMs += std::min<uint32>(diff, 30000 - _transportFollowWaitMs);
+    if (_transportFollowWaitMs >= 30000)
+    {
+        ClearTransportFollowTarget();
+        return false;
+    }
+    if (!owner->IsInWorld() || worldport || FollowPassengerTeleporting(owner) || !owner->IsInMap(carrier))
+        return true;
+
+    _transportFollowLookupTimer.Update(diff);
+    if (!_transportFollowLookupTimer.Passed())
+        return true;
+    _transportFollowLookupTimer.Reset(100);
+
+    // The current map owns these players during its update. Never dereference a global cross-map player lookup.
+    for (auto const& reference : owner->GetMap()->GetPlayers())
+    {
+        Player* target = reference.GetSource();
+        if (!target || target->GetGUID() != _transportFollowTarget)
+            continue;
+        if (FollowPassengerTeleporting(target))
+            return true;
+        if (!target->IsInWorld() || !target->IsAlive() || !owner->IsInMap(target) ||
+            !owner->InSamePhase(target) || !IsVerifiedFollowPassenger(target, carrier))
+        {
+            ClearTransportFollowTarget();
+            return false;
+        }
+        SetTarget(target);
+        _transportFollowPending = false;
+        _transportFollowWaitMs = 0;
+        return true;
+    }
+    return true;
+}
+
+template<class T>
 bool FollowMovementGenerator<T>::UpdateTransportFollow(T* owner, Unit* target, uint32 diff)
 {
     Transport* ownerTransport = owner->GetTransport();
     Transport* targetTransport = target->GetTransport();
+    if (_transportFollowTarget && (target->GetGUID() != _transportFollowTarget ||
+        !ownerTransport || ownerTransport != targetTransport))
+        ClearTransportFollowTarget();
     bool targetVehicleOnCarrier = target->GetVehicle() && target->GetVehicleBase() &&
         target->GetVehicleBase()->GetTransport();
     // A ground vehicle rider still has a normal world follow position; its ONTRANSPORT flag is a vehicle frame.
@@ -1227,6 +1309,17 @@ bool FollowMovementGenerator<T>::UpdateTransportFollow(T* owner, Unit* target, u
         return true;
     }
 
+    if (target->ToPlayer())
+    {
+        _transportFollowTarget = target->GetGUID();
+        _transportFollowCarrier = ownerTransport->GetGUID();
+        _transportFollowMapId = owner->GetMapId();
+        _transportFollowWaitMs = 0;
+        _transportFollowPending = false;
+    }
+    else
+        ClearTransportFollowTarget();
+
     if (!_transportRecheckTimer.Passed())
     {
         _transportRecheckTimer.Update(diff);
@@ -1307,8 +1400,12 @@ bool FollowMovementGenerator<T>::UpdateTransportFollow(T* owner, Unit* target, u
 template<class T>
 bool FollowMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
 {
-    if (!owner || !owner->IsAlive() || !GetTarget())
+    if (!owner || !owner->IsAlive())
         return false;
+    if (!GetTarget() && !ResumeTransportFollowTarget(owner, time_diff))
+        return false;
+    if (!GetTarget())
+        return true;
 
     if (UpdateTransportFollow(owner, GetTarget(), time_diff))
         return true;
@@ -1457,6 +1554,7 @@ void FollowMovementGenerator<T>::DoInitialize(T* owner)
     _transportFollowActive = false;
     _transportTransitionActive = false;
     _transportFrame.Clear();
+    ClearTransportFollowTarget();
     _transportRecheckTimer.Reset(0);
     _transportTransitionTimer.Reset(0);
     owner->AddUnitState(UNIT_STATE_FOLLOW);

@@ -568,5 +568,166 @@ int main()
     maze.model.wallMaxY = 8;
     Check(!SearchTransportFollowPath(&maze, &navigator, {{3, 0, 0}}, route, &routing),
           "search never crosses a model wall during inward recovery");
+    {
+        MotionTransport transfer;
+        Player traveler, leader;
+        Board(traveler, transfer, {-3, 0, 0});
+        Board(leader, transfer, {0, 0, 0});
+        FollowMovementGenerator<Player> retained;
+        retained.SetTarget(&leader);
+        Check(retained.DoUpdate(&traveler, 50), "shared-carrier Follow begins normally");
+        Check(retained._transportFollowTarget == leader.GetGUID(), "only verified player intent is bookmarked");
+        retained.SetTarget(nullptr); // Unit::RemoveAllFollowers during the leader's normal RemoveFromWorld.
+        traveler.farTeleport = true;
+        traveler.world = false;
+        Check(retained.DoUpdate(&traveler, 50), "leader-first removal retains a pointer-free transfer wait");
+        Check(!retained.GetTarget() && retained.IsWaitingForTransportTransfer(), "no stale player pointer retained");
+        Check(retained.GetFollowTargetGuid() == leader.GetGUID(), "pending diagnostic retains exact target GUID");
+        Check(traveler.spline.Finalized(), "old spline disabled while waiting for worldport ACK");
+        uint32 bookmarkMap = retained._transportFollowMapId;
+        transfer.map = traveler.map = 1;
+        traveler.farTeleport = false;
+        traveler.world = true;
+        traveler.worldMap.players = {};
+        Check(retained.DoUpdate(&traveler, 100), "owner-first ACK holds until the leader joins current map");
+        Check(retained._transportFollowMapId == bookmarkMap, "waiting does not overwrite original transfer evidence");
+        leader.map = 1;
+        traveler.worldMap.players = {{nullptr}, {&leader}};
+        Check(retained.DoUpdate(&traveler, 100) && retained.GetTarget() == &leader,
+              "leader ACK rebinds through the current map player list");
+        Check(!retained.IsWaitingForTransportTransfer(), "successful rebind clears pending state");
+        Check(retained._transportFollowMapId == 1, "coherent follow refreshes the bookmark after arrival");
+        Check(retained.GetFollowTargetGuid() == leader.GetGUID(), "active diagnostic uses actual current target");
+        retained.SetTarget(nullptr);
+        transfer.map = traveler.map = leader.map = 0;
+        traveler.worldMap.players = {{&leader}};
+        Check(retained.DoUpdate(&traveler, 50) && retained.GetTarget() == &leader,
+              "leader-first ACK and owner-second ACK also resume the same shared-carrier intent");
+    }
+    {
+        MotionTransport transfer;
+        Player traveler, leader;
+        Board(traveler, transfer, {-3, 0, 0});
+        Board(leader, transfer);
+        FollowMovementGenerator<Player> retained;
+        retained.SetTarget(&leader);
+        retained.DoUpdate(&traveler, 50);
+        retained.SetTarget(nullptr);
+        transfer.map = traveler.map = 1;
+        Check(retained.DoUpdate(&traveler, 1), "changed-map owner can wait without a remaining far flag");
+        uint32 scans = traveler.worldMap.playerLookups;
+        for (uint32 tick = 0; tick < 9; ++tick)
+            Check(retained.DoUpdate(&traveler, 10), "pending intent survives bounded short ticks");
+        Check(traveler.worldMap.playerLookups == scans, "map player scan is throttled to at most every 100ms");
+        Check(retained.DoUpdate(&traveler, 10), "pending lookup is retried after its bounded interval");
+        Check(traveler.worldMap.playerLookups == scans + 1, "one scan occurs on the next 100ms boundary");
+        Check(!retained.DoUpdate(&traveler, 30000), "missing ACK/target expires after 30 seconds");
+        Check(!retained.IsWaitingForTransportTransfer() && !retained.GetFollowTargetGuid(),
+              "timeout clears the pending GUID and intent");
+        FollowMovementGenerator<Player> replacement;
+        Check(!replacement.DoUpdate(&traveler, 50), "a replacement/idle generator cannot inherit cancelled intent");
+    }
+    for (uint32 failure = 0; failure < 10; ++failure)
+    {
+        MotionTransport transfer, other;
+        Player traveler, leader;
+        Board(traveler, transfer, {-3, 0, 0});
+        Board(leader, transfer);
+        FollowMovementGenerator<Player> retained;
+        retained.SetTarget(&leader);
+        retained.DoUpdate(&traveler, 50);
+        retained.SetTarget(nullptr);
+        transfer.map = traveler.map = leader.map = 1;
+        traveler.worldMap.players = {{&leader}};
+        switch (failure)
+        {
+            case 0: traveler.transport = &other; break;
+            case 1: transfer.passengers.erase(&traveler); break;
+            case 2: traveler.phase = 2; break;
+            case 3: traveler.alive = false; break;
+            case 4: leader.phase = 2; break;
+            case 5: leader.alive = false; break;
+            case 6: leader.transport = &other; break;
+            case 7: leader.flag = false; break;
+            case 8: leader.m_movementInfo.transport.guid = other.guid = ObjectGuid{55}; break;
+            case 9: transfer.passengers.erase(&leader); break;
+        }
+        Check(!retained.DoUpdate(&traveler, 50), "changed ownership/phase/death/frame cannot resurrect Follow");
+        Check(!retained.GetTarget(), "rejected target is never rebound");
+    }
+    for (uint32 ordinary = 0; ordinary < 3; ++ordinary)
+    {
+        MotionTransport transfer;
+        Player traveler, leader;
+        Board(traveler, transfer, {-3, 0, 0});
+        Board(leader, transfer);
+        FollowMovementGenerator<Player> retained;
+        retained.SetTarget(&leader);
+        retained.DoUpdate(&traveler, 50);
+        retained.SetTarget(nullptr);
+        if (ordinary == 0)
+            leader.transport = nullptr; // Ordinary hearthstone removes transport before RemoveFromWorld.
+        if (ordinary == 1)
+            leader.world = false; // Logout does not transfer the owner's map.
+        if (ordinary == 2)
+            traveler.teleport = true; // A near teleport is not a carrier worldport.
+        Check(!retained.DoUpdate(&traveler, 50), "same-map logout/hearth/near teleport keeps ordinary target expiry");
+        Check(!retained.IsWaitingForTransportTransfer() && !retained.GetFollowTargetGuid(),
+              "unrelated removal does not preserve a pending follow GUID");
+    }
+    {
+        MotionTransport transfer;
+        Player traveler, leader, unrelated;
+        Board(traveler, transfer, {-3, 0, 0});
+        Board(leader, transfer);
+        Board(unrelated, transfer);
+        FollowMovementGenerator<Player> retained;
+        retained.SetTarget(&leader);
+        retained.DoUpdate(&traveler, 50);
+        retained.SetTarget(nullptr);
+        transfer.map = traveler.map = unrelated.map = 1;
+        traveler.worldMap.players = {{&unrelated}};
+        Check(retained.DoUpdate(&traveler, 50) && !retained.GetTarget(),
+              "current map lookup never substitutes another player or follows by name");
+        leader.map = 1;
+        leader.teleport = true;
+        traveler.worldMap.players = {{&leader}};
+        Check(retained.DoUpdate(&traveler, 100) && !retained.GetTarget(),
+              "leader still teleporting in current map remains pending");
+        leader.teleport = false;
+        Check(retained.DoUpdate(&traveler, 100) && retained.GetTarget() == &leader,
+              "final coherent ACK binds the original current-map player");
+    }
+    for (uint32 ownerRemovedFirst = 0; ownerRemovedFirst < 2; ++ownerRemovedFirst)
+    {
+        MotionTransport transfer;
+        Player traveler, leader;
+        Board(traveler, transfer, {-3, 0, 0});
+        Board(leader, transfer);
+        FollowMovementGenerator<Player> retained;
+        retained.SetTarget(&leader);
+        retained.DoUpdate(&traveler, 50);
+        if (ownerRemovedFirst)
+        {
+            traveler.farTeleport = true;
+            traveler.world = false;
+            Check(retained.DoUpdate(&traveler, 50), "owner-first removal does not discard the existing target");
+        }
+        retained.SetTarget(nullptr);
+        leader.world = false;
+        traveler.farTeleport = true;
+        traveler.world = false;
+        Check(retained.DoUpdate(&traveler, 50), "either passenger removal order leaves only GUID transfer intent");
+        transfer.map = leader.map = 1;
+        leader.world = true;
+        Check(retained.DoUpdate(&traveler, 50) && !retained.GetTarget(),
+              "leader-first ACK cannot bind from another map while owner is still transferring");
+        traveler.map = 1;
+        traveler.world = true;
+        traveler.farTeleport = false;
+        traveler.worldMap.players = {{&leader}};
+        Check(retained.DoUpdate(&traveler, 100) && retained.GetTarget() == &leader,
+              "both passenger removal orders resume after owner ACK on the same current map");
+    }
     std::cout << checks << " transport Follow checks passed\n";
 }

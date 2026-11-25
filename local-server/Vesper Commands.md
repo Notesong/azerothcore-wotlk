@@ -2002,3 +2002,28 @@ Fresh startup found Vesper healthy and grounded outside Orgrimmar. Both controll
 intentionally stopped; saved settings and server configs were preserved. The earlier boarding
 update's partial ride and deck stall remain recorded. A fresh complete deck-follow, departure,
 map-transfer and disembarking playtest is still pending; lifts are not established by these checks.
+
+## Following through a ship map transfer
+
+A ship changing continents does not mean a passenger stepped off its deck.
+Do not clear valid native passenger registration merely because the map or area changed.
+Aurenne's November 25 test showed deck movement before transfer, followed by an
+Idle movement stack after transfer. A fresh follow subsequently got Vesper off at Orgrimmar;
+that single exit did not establish reliable automatic continuation.
+
+The transfer repair retains only the target GUID of an already verified shared-carrier
+follow. It clears unsafe target pointers normally, waits briefly for the ordinary player
+worldports, and resolves the target again on the current map after both passengers are
+coherent. Death, a different carrier, timeout, or replacing/stopping follow ends that intent.
+It adds no teleport or passenger grant.
+
+`self.motion_state` reports the current native movement generator, follow target and
+transfer-wait state. An old accepted follow receipt is historical intent; it does not prove
+that Follow is still active. Presence uses fresh motion facts to recognize Idle and can
+renew its existing follow choice when the leader is visible and ordinary follow is valid.
+Unknown state does not trigger repeated automatic retries.
+
+Current controller state supersedes the earlier parked-test notes: Full/Qwen was restored
+November 25 after an MCP handback explicitly used `resume_previous: false`. Ordinary MCP
+handback defaults to resuming the previous controller; false intentionally leaves it stopped.
+A fresh cross-map ride and both destination exits remain to be verified after this repair.

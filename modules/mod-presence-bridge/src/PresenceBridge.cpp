@@ -64,6 +64,7 @@
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "SpellAuras.h"
+#include "TargetedMovementGenerator.h"
 #include "Trainer.h"
 #include "Transport.h"
 #include "Util.h"
@@ -8351,6 +8352,28 @@ private:
             {"phase", actor->phase}});
     }
 
+    Json::object MotionState(Player* player)
+    {
+        MotionMaster* motion = player->GetMotionMaster();
+        auto generator = !motion->empty() ? motion->top() : nullptr;
+        uint32 type = generator ? uint32(generator->GetMovementGeneratorType()) : uint32(NULL_MOTION_TYPE);
+        Json::object result{{"scope", "native_motion_state_v1"}, {"source", "current_motion_master"},
+            {"generator_id", type}, {"generator", type == IDLE_MOTION_TYPE ? "idle" :
+                type == FOLLOW_MOTION_TYPE ? "follow" : "other"},
+            {"follow_target_guid", nullptr}, {"follow_state", nullptr},
+            {"spline_finalized", player->movespline->Finalized()},
+            {"follow_unit_state", player->HasUnitState(UNIT_STATE_FOLLOW)}};
+        if (auto follow = dynamic_cast<FollowMovementGenerator<Player>*>(generator))
+        {
+            ObjectGuid target = follow->GetFollowTargetGuid();
+            if (target)
+                result["follow_target_guid"] = std::to_string(target.GetRawValue());
+            result["follow_state"] = follow->IsWaitingForTransportTransfer() ? "waiting_for_transport_transfer" :
+                follow->GetTarget() ? "following" : "unknown";
+        }
+        return result;
+    }
+
     Json::object Observe(Json::object const& request, std::string const& name)
     {
         Player* player = ObjectAccessor::FindPlayerByName(name);
@@ -8377,6 +8400,7 @@ private:
         self["max_power"] = player->GetMaxPower(player->getPowerType());
         self["money"] = player->GetMoney();
         self["moving"] = player->isMoving();
+        self["motion_state"] = MotionState(player);
         self["in_water"] = player->IsInWater();
         self["underwater"] = player->IsUnderWater();
         self["swimming"] = player->isSwimming();
