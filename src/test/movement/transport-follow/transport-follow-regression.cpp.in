@@ -343,5 +343,86 @@ int main()
     groundVehicle.transport = &docked;
     Check(riderFollow.UpdateTransportFollow(&groundFollower, &vehicleRider, 50) && groundFollower.launches == 0,
           "vehicle rider nested on real carrier safely holds unverified crossing");
+    // Incident733: the beside-offset line crosses the verified Zeppelin rail near(-6.28,.29).
+    // This bounded rail fixture isolates route choice; the complete extracted VMO evidence is kept separately.
+    MotionTransport railShip;
+    railShip.x = 2062.37598f;
+    railShip.y = 292.99808f;
+    railShip.z = 114.97296f;
+    railShip.o = 2.872311f;
+    railShip.model.minX = -12;
+    railShip.model.halfWidth = 12;
+    railShip.model.floor = -17.46465f;
+    railShip.model.wall = true;
+    railShip.model.wallX = -6.28f;
+    railShip.model.wallMinY = -.42f;
+    railShip.model.wallMaxY = .48f;
+    Player boardingOwner, boardingLead;
+    boardingOwner.worldPosition = {2064.70605f, 289.67465f, 97.03127f};
+    boardingOwner.worldMap.ground = true;
+    boardingOwner.worldMap.floor = 97.03127f;
+    boardingOwner.worldMap.edgeX = 10000;
+    boardingOwner.radius = .6111f;
+    boardingOwner.height = 2.031f;
+    boardingOwner.reach = 1.5f;
+    Board(boardingLead, railShip, {-8.05450f, -4.03477f, -17.46470f, .421129f});
+    Position sideGoal(2071.59178f, 292.27340f, 97.50826f);
+    Check(!BuildTransportTransitionPath(&railShip, &boardingOwner, sideGoal, transition),
+          "incident rail blocks beside formation corridor");
+    Position leadGoal(boardingLead.GetPositionX(), boardingLead.GetPositionY(), boardingLead.GetPositionZ());
+    Check(BuildTransportTransitionPath(&railShip, &boardingOwner, leadGoal, transition),
+          "fresh verified lead corridor uses clear opening");
+    FollowMovementGenerator<Player> railFollow;
+    railFollow._angle.RelativeAngle = float(M_PI / 2);
+    Check(railFollow.UpdateTransportFollow(&boardingOwner, &boardingLead, 50) && boardingOwner.launches == 1,
+          "boarding falls back only to physically validated fresh lead position");
+    Check((boardingOwner.launched.back() - boardingOwner.launched.front()).length() <= .501f,
+          "fallback preserves half-yard execution cap");
+    unsigned steadyLaunches = boardingOwner.launches;
+    railFollow.UpdateTransportFollow(&boardingOwner, &boardingLead, 50);
+    Check(boardingOwner.launches == steadyLaunches, "fallback preserves bounded recheck and no frame churn");
+    Player hiddenOwner = Player();
+    hiddenOwner.worldPosition = boardingOwner.worldPosition;
+    hiddenOwner.worldMap = boardingOwner.worldMap;
+    hiddenOwner.radius = .6111f;
+    hiddenOwner.height = 2.031f;
+    hiddenOwner.reach = 1.5f;
+    boardingLead.visible = false;
+    FollowMovementGenerator<Player> hiddenFollow;
+    hiddenFollow._angle.RelativeAngle = float(M_PI / 2);
+    hiddenFollow.UpdateTransportFollow(&hiddenOwner, &boardingLead, 50);
+    Check(hiddenOwner.launches == 0, "unseen leader cannot supply alternate crossing destination");
+    boardingLead.visible = true;
+    Transport exitShip;
+    exitShip.x = 0;
+    exitShip.y = 0;
+    exitShip.z = 0;
+    exitShip.model.minX = 0;
+    exitShip.model.wall = true;
+    exitShip.model.wallX = 1.13f;
+    exitShip.model.wallMinY = -1.6f;
+    exitShip.model.wallMaxY = -.6f;
+    Player exitOwner, exitLead;
+    Board(exitOwner, exitShip, {3, 0, 0});
+    exitOwner.worldMap.ground = true;
+    exitOwner.radius = .4f;
+    exitOwner.reach = 1.5f;
+    exitLead.worldPosition = {-3, 0, 0, 3.032159f};
+    FollowMovementGenerator<Player> exitFollow;
+    exitFollow._angle.RelativeAngle = float(M_PI / 2);
+    Check(exitFollow.UpdateTransportFollow(&exitOwner, &exitLead, 50) && exitOwner.launches == 1,
+          "disembarking uses the same validated ground-leader fallback");
+    Check(!exitOwner.transformed, "disembark fallback stays local until actual registration changes");
+    Player blockedOwner;
+    Board(blockedOwner, exitShip, {3, 0, 0});
+    blockedOwner.worldMap.ground = true;
+    blockedOwner.radius = .4f;
+    blockedOwner.reach = 1.5f;
+    exitShip.model.wallMinY = -4;
+    exitShip.model.wallMaxY = 4;
+    FollowMovementGenerator<Player> blockedFollow;
+    blockedFollow._angle.RelativeAngle = float(M_PI / 2);
+    blockedFollow.UpdateTransportFollow(&blockedOwner, &exitLead, 50);
+    Check(blockedOwner.launches == 0, "both blocked corridors hold rather than crossing a wall");
     std::cout << checks << " transport Follow checks passed\n";
 }

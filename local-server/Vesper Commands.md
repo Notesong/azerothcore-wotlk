@@ -1954,3 +1954,19 @@ keep their action-specific validation.
 Verified in play on November 25: one normal direct-MCP orb interaction with centre
 LOS false teleported Vesper from Silvermoon to the normal Undercity destination.
 Fresh actor coordinates confirmed arrival, and Qwen resumed after hand-back.
+
+## Boarding and deck contact — November 25 follow-up
+
+While crossing between shore and a verified carrier, normal follow first tries
+the chosen beside formation. If that corridor is blocked, it may try the visible
+leader's current position through the same range, floor, body-clearance and line-of-sight
+checks. Each executed crossing step remains at most half a yard before rechecking.
+This does not grant passenger membership across an unsupported gap.
+
+Owned headless passenger registration requires feet contact with a supporting
+carrier surface. New attachment requires a small walkable support patch; a nearby
+steep hull or railing above the feet is insufficient. Existing passengers retain
+loading and worldport guards. This adds no movement action or model call.
+
+A fresh boat and elevator playtest is still needed. The earlier Thundercaller
+ride crossed maps but exposed a false rail attachment and failed disembarking.

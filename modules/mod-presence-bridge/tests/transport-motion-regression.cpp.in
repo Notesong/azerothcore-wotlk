@@ -1,6 +1,7 @@
 #define BOOST_JSON_NO_LIB
 #define BOOST_CONTAINER_NO_LIB
 #include <boost/json/src.hpp>
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <cstdint>
@@ -41,13 +42,16 @@ struct Position
 };
 struct Model
 {
-    float surface = 0;
-    bool enabled = true, hit = true;
+    float surface = 0, slopeX = 0, slopeY = 0, curve = 0, raisedNeighbor = 0;
+    bool enabled = true, hit = true, partialEdge = false;
     bool isEnabled() const { return enabled; }
     bool intersectRay(G3D::Ray const& ray, float& distance, bool, uint32, VMAP::ModelIgnoreFlags) const
     {
-        float hitDistance = ray.origin.z - surface;
-        if (!hit || hitDistance < 0 || hitDistance > distance)
+        float height = surface + slopeX * ray.origin.x + slopeY * ray.origin.y + curve * std::abs(ray.origin.x);
+        if (ray.origin.x > 0.1f)
+            height += raisedNeighbor;
+        float hitDistance = ray.origin.z - height;
+        if (!hit || (partialEdge && ray.origin.x > 0.1f) || hitDistance < 0 || hitDistance > distance)
             return false;
         distance = hitDistance;
         return true;
@@ -98,7 +102,8 @@ struct Player : Position
     MotionMaster motion;
     bool world = true, removing = false, teleporting = false, vehicle = false, taxi = false;
     bool onTransport = false, taxiFlag = false, oldSpline = true;
-    float hover = 0;
+    float hover = 0, radius = 0.6f;
+    float GetCollisionRadius() const { return radius; }
     uint32 phaseMask = 1;
     int disable = 0, stops = 0;
     float GetPositionX() const { return x; }
@@ -183,7 +188,7 @@ int main()
         check(f.reconcile()); check(f.player.transport == nullptr);
         check(f.player.z == height && f.player.disable == 0 && f.player.stops == 0);
     }
-    for (float height : {-0.5f, 0.0f, 0.5f})
+    for (float height : {-0.05f, 0.0f, 0.05f})
     {
         Fixture f; f.player.z = height;
         check(f.reconcile() && f.player.transport == &f.boat); check(f.player.z == height);
@@ -309,6 +314,62 @@ int main()
         Fixture f; f.board(); f.model.hit = false;
         f.boat.onRemove = [&]() { f.bridge._actors.erase("Vesper"); };
         check(!f.reconcile()); check(f.player.stops == 0);
+    }
+    for (float height : {-0.44138f, -0.5f, 0.5f, 0.3f})
+    {
+        Fixture f; f.player.z = height;
+        check(f.reconcile()); check(f.player.transport == nullptr && f.boat.adds == 0);
+    }
+    for (float slope : {0.0f, 0.57735f, 1.0f, 1.7320f})
+    {
+        Fixture f; f.model.slopeX = slope;
+        check(f.reconcile()); check(f.player.transport == &f.boat && f.boat.adds == 1);
+    }
+    for (float slope : {2.0f, 3.73205f, 10.7f})
+    {
+        Fixture f; f.model.slopeX = slope;
+        check(f.reconcile()); check(f.player.transport == nullptr && f.boat.adds == 0);
+    }
+    {
+        Fixture f; f.model.slopeX = 1.3f; f.model.slopeY = 1.3f;
+        check(f.reconcile()); check(f.player.transport == nullptr); // Combined gradient exceeds60degrees.
+    }
+    {
+        Fixture f; f.model.curve = 0.5f;
+        check(f.reconcile()); check(f.player.transport == nullptr); // Nonplanar rail ridge is not a support plane.
+    }
+    {
+        Fixture f; f.model.partialEdge = true;
+        check(f.reconcile()); check(f.player.transport == nullptr); // New membership requires positive support.
+    }
+    {
+        Fixture f; f.board(); f.model.partialEdge = true;
+        check(f.reconcile()); check(f.player.transport == &f.boat && f.boat.removes == 0);
+    }
+    {
+        Fixture f; f.board(); f.model.surface = 0.44138f;
+        check(f.reconcile()); check(f.player.transport == nullptr && f.boat.removes == 1);
+        check(f.player.z == 0 && f.player.motion.clears == 0); // Invalid contact detaches without relocation.
+    }
+    {
+        Fixture f; f.board(); f.model.slopeX = 2.0f;
+        check(f.reconcile()); check(f.player.transport == nullptr && f.boat.removes == 1);
+    }
+    {
+        Fixture f; f.model.slopeX = 0.57735f; f.player.hover = 1; f.player.z = 1;
+        check(f.reconcile()); check(f.player.transport == &f.boat && f.player.z == 1);
+    }
+    {
+        Fixture f; f.model.raisedNeighbor = 0.2f;
+        check(f.reconcile()); check(f.player.transport == nullptr); // New attachment needs a positive floor patch.
+    }
+    {
+        Fixture f; f.board(); f.model.raisedNeighbor = 0.2f;
+        check(f.reconcile()); check(f.player.transport == &f.boat && f.boat.removes == 0);
+    }
+    {
+        Fixture f; f.board(); f.model.curve = 0.5f;
+        check(f.reconcile()); check(f.player.transport == &f.boat && f.boat.removes == 0);
     }
     std::cout << checks << " actual extracted passenger reconciliation checks passed\n";
 }

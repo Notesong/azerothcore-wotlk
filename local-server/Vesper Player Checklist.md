@@ -1040,3 +1040,20 @@ Prioritize one observable loop at a time: verify the facts and action contract, 
   Undercity through direct MCP normal interaction, then restore the saved controller intent.
   Live range was 2 yd and centre LOS remained false; actual arrival matched spell 25649's
   map 0 destination. Autonomous orb choice remains a separate playtest.
+
+## Boarding and supporting deck contact — November 25 follow-up
+
+- [x] Trace the held boarding attempt to the native beside corridor, with an
+  accepted follow still active. Actual zeppelin collision data shows a rail crossing.
+- [x] Trace the carried, lodged actor to near-vertical carrier contact above his
+  feet; the earlier broad contact interval accepted it as a passenger surface.
+- [x] Add a fresh visible-leader crossing fallback through unchanged physical
+  range, floor, body and line-of-sight checks, with bounded half-yard execution.
+- [x] Require actual foot contact and positive walkable support for new owned
+  passenger membership, preserving registered loading/worldport handling.
+- [x] Check flat decks, ramps, steep rails, partial edges, boarding, disembarking
+  and callback/frame cases in extracted offline C++; focused checks pass.
+- [x] Recover Vesper normally to Gallows' End Tavern using his Hearthstone, with
+  native teleport acknowledgment, full health and no remaining carrier attachment.
+- [ ] Verify fresh boarding, a stable ride, deck following and clean disembarking
+  in play after this update. A prior map transfer alone does not complete that test.

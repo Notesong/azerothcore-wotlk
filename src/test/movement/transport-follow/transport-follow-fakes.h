@@ -160,6 +160,7 @@ struct Unit
     Transport *transport = nullptr;
     Unit *vehicleBase = nullptr;
     bool vehicle = false, flag = false, world = true, walking = false, guardian = false, alive = true;
+    bool visible = true;
     uint32 phase = 1, map = 0, state = 0;
     float radius = .5f, height = 2, reach = 0, hover = 0;
     Position worldPosition;
@@ -201,6 +202,10 @@ struct Unit
     bool IsAlive() const
     {
         return alive;
+    }
+    bool CanSeeOrDetect(Unit const* other) const
+    {
+        return other->visible;
     }
     bool IsInMap(Unit const *u) const
     {
@@ -312,6 +317,7 @@ struct GameObjectModel
     Transport *carrier = nullptr;
     bool enabled = true, hole = false, wall = false;
     float halfWidth = 8, minX = -8, floor = 0;
+    float wallX = 1.125f, wallMinY = -4, wallMaxY = 4;
     mutable unsigned rayCalls = 0;
     bool isEnabled() const
     {
@@ -434,10 +440,15 @@ bool GameObjectModel::intersectRay(G3D::Ray const &ray, float &length, bool, uin
         length = hit;
         return true;
     }
-    if (wall && (a.x < 1.f && b.x >= 1.f) && std::fabs(a.y) < 4.f)
+    if (wall && std::fabs(b.x - a.x) > 0.001f)
     {
-        length *= (1.f - a.x) / (b.x - a.x);
-        return true;
+        float fraction = (wallX - a.x) / (b.x - a.x);
+        float hitY = a.y + (b.y - a.y) * fraction;
+        if (fraction > 0 && fraction < 1 && hitY >= wallMinY && hitY <= wallMaxY)
+        {
+            length *= fraction;
+            return true;
+        }
     }
     return false;
 }

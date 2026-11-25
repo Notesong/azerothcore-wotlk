@@ -2128,7 +2128,7 @@ Json::object FeastChairFacts(Player* player, Creature* chair)
             {"target_guid", std::to_string(chair->GetGUID().GetRawValue())}}) : Json::value(nullptr)}};
 }
 
-bool OwnedTransportContact(Player const* player, Transport const* transport)
+bool OwnedTransportContact(Player const* player, Transport const* transport, bool requireFullSupport = true)
 {
     if (!player || !transport || !transport->IsInWorld() || !transport->IsInMap(player)
         || !transport->InSamePhase(player) || !transport->m_model || !transport->m_model->isEnabled())
@@ -2139,18 +2139,52 @@ bool OwnedTransportContact(Player const* player, Transport const* transport)
     if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(feetZ)
         || transport->GetExactDistSq(x, y, feetZ) > 75.0f * 75.0f)
         return false;
-    // Unlike Map::GetTransportForPos's broad downward candidate probe, require
-    // actual model surface contact within half a yard of the actor's feet.
-    G3D::Ray ray(G3D::Vector3(x, y, feetZ + 0.5f), G3D::Vector3(0, 0, -1));
-    float distance = 1.0f;
-    return transport->m_model->intersectRay(ray, distance, false, player->GetPhaseMask(),
-        VMAP::ModelIgnoreFlags::Nothing) && std::isfinite(distance) && distance >= 0.0f && distance <= 1.0f;
+    auto surfaceAt = [&](float atX, float atY, float top, float bottom, float& surface)
+    {
+        G3D::Ray ray(G3D::Vector3(atX, atY, top), G3D::Vector3(0, 0, -1));
+        float distance = top - bottom;
+        if (!transport->m_model->intersectRay(ray, distance, false, player->GetPhaseMask(),
+            VMAP::ModelIgnoreFlags::Nothing) || !std::isfinite(distance) || distance < 0 || distance > top - bottom)
+            return false;
+        surface = top - distance;
+        return std::isfinite(surface);
+    };
+    float center;
+    // A nearby side wall above the feet is not a deck. Do not attach a passenger merely passing below a rail.
+    if (!surfaceAt(x, y, feetZ + 0.1f, feetZ - 0.25f, center))
+        return false;
+    float radius = std::clamp(player->GetCollisionRadius() * 0.5f, 0.05f, 0.2f);
+    if (!std::isfinite(radius))
+        return false;
+    // Match the default mmap walkable slope (Config.h): tan(60 degrees), with only float round-off tolerance.
+    constexpr float maximumSlope = 1.732051f;
+    std::array<std::pair<float, float>, 4> offsets{{{radius, 0.0f}, {-radius, 0.0f}, {0.0f, radius}, {0.0f, -radius}}};
+    std::array<float, 4> surfaces{};
+    bool complete = true;
+    for (std::size_t index = 0; index < offsets.size(); ++index)
+    {
+        auto const& [dx, dy] = offsets[index];
+        if (!surfaceAt(x + dx, y + dy, center + 1.0f, center - 1.0f, surfaces[index]))
+        {
+            complete = false;
+            continue;
+        }
+    }
+    if (!complete)
+        return !requireFullSupport; // A real registered center contact may remain at a partially observed edge.
+    bool planar = std::abs((surfaces[0] + surfaces[1]) * 0.5f - center) <= 0.04f
+        && std::abs((surfaces[2] + surfaces[3]) * 0.5f - center) <= 0.04f;
+    if (!planar)
+        return !requireFullSupport; // Adjacent stairs/rails do not prove the registered center floor invalid.
+    float slopeX = (surfaces[0] - surfaces[1]) / (2.0f * radius);
+    float slopeY = (surfaces[2] - surfaces[3]) / (2.0f * radius);
+    return std::hypot(slopeX, slopeY) <= maximumSlope;
 }
 
 Transport* OwnedTransportSupport(Player* player)
 {
     if (Transport* current = player->GetTransport())
-        if (OwnedTransportContact(player, current))
+        if (OwnedTransportContact(player, current, false))
             return current;
     Transport* support = nullptr;
     for (Transport* transport : player->GetMap()->GetAllTransports())
@@ -3690,7 +3724,7 @@ public:
             for (Transport* current : player->GetMap()->GetAllTransports())
                 if (current->GetGUID() == guid && current->IsInWorld() && current->IsInMap(player)
                     && current->InSamePhase(player) && current->m_model && current->m_model->isEnabled()
-                    && (!requireContact || OwnedTransportContact(player, current)))
+                    && (!requireContact || OwnedTransportContact(player, current, guid != previousGuid)))
                     return current;
             return nullptr;
         };

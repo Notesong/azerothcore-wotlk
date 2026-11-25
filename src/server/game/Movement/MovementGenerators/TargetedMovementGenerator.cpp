@@ -903,7 +903,16 @@ bool FollowMovementGenerator<T>::UpdateTransportFollow(T* owner, Unit* target, u
             target->GetPositionY() + std::sin(angle) * range,
             target->GetPositionZ() - target->GetHoverHeight() + owner->GetHoverHeight(), target->GetOrientation());
         Movement::PointsArray path;
-        if (!BuildTransportTransitionPath(connection, owner, destination, path))
+        bool connected = BuildTransportTransitionPath(connection, owner, destination, path);
+        if (!connected && owner->CanSeeOrDetect(target))
+        {
+            // The beside offset can point through a rail while the leader used the actual boarding opening.
+            // During a frame crossing only, try the fresh leader position through the same physical checks.
+            Position lead(target->GetPositionX(), target->GetPositionY(),
+                target->GetPositionZ() - target->GetHoverHeight() + owner->GetHoverHeight(), target->GetOrientation());
+            connected = BuildTransportTransitionPath(connection, owner, lead, path);
+        }
+        if (!connected)
         {
             _transportTransitionTimer.Reset(500);
             if (!owner->movespline->Finalized())
