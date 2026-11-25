@@ -607,6 +607,18 @@ bool ProspectiveApproachLOS(Player* player, WorldObject* target, ApproachPoint c
     return target->IsWithinLOS(float(point.x), float(point.y), eyeZ - target->GetCollisionHeight());
 }
 
+bool ProspectiveSpellFocusRange(Player* player, GameObject* focus, ApproachPoint const& point)
+{
+    if (!focus || focus->GetGoType() != GAMEOBJECT_TYPE_SPELL_FOCUS || !focus->isSpawned()
+        || !focus->GetGOInfo()->spellFocus.focusId || !ApproachPointValid(point))
+        return false;
+    // GameObjectFocusCheck dispatches through GameObject::_IsWithinDist: the
+    // actual scaled/rotated model bounds plus focus range and the caster's ordinary size. No LOS is required.
+    float range = float(focus->GetGOInfo()->spellFocus.dist) + player->GetObjectSize();
+    return std::isfinite(range) && range >= 0
+        && focus->IsInRange3d(float(point.x), float(point.y), float(point.z), range);
+}
+
 void AddApproachFacts(Player* player, WorldObject* source, Json::object& facts)
 {
     if (!ApproachSourceEligible(player, source))
@@ -10567,6 +10579,18 @@ private:
         std::array<double, 8> offsets{0, M_PI / 4, -M_PI / 4, M_PI / 2,
             -M_PI / 2, M_PI * 3 / 4, -M_PI * 3 / 4, M_PI};
         uint32 considered = 0;
+        GameObject* focus = target->ToGameObject();
+        bool focusRange = focus && focus->GetGoType() == GAMEOBJECT_TYPE_SPELL_FOCUS
+            && focus->GetGOInfo()->spellFocus.focusId;
+        geometry["target_reachability"] = focusRange ? "normal_spell_focus_range" : "prospective_line_of_sight";
+        Json::object rejections{{"candidate_invalid", uint32(0)}, {"path_unavailable", uint32(0)},
+            {"endpoint_projection", uint32(0)}, {"target_clearance", uint32(0)},
+            {"focus_range", uint32(0)}, {"target_line_of_sight", uint32(0)},
+            {"hazard_path", uint32(0)}, {"nearby_npc_clearance", uint32(0)}};
+        auto reject = [&rejections](char const* reason)
+        {
+            ++rejections.at(reason).as_uint64();
+        };
         for (double extra : {0.0, 0.5, 1.0})
         {
             for (double offset : offsets)
@@ -10584,28 +10608,60 @@ private:
                         player->GetCollisionRadius());
                 }
                 if (!std::isfinite(radius))
+                {
+                    reject("candidate_invalid");
                     continue;
+                }
                 float x = float(center.x + std::cos(bearing) * (radius + extra));
                 float y = float(center.y + std::sin(bearing) * (radius + extra));
                 float z = float(center.z);
                 if (!Acore::IsValidMapCoord(x, y, z) || player->GetExactDist(x, y, z) > 80)
+                {
+                    reject("candidate_invalid");
                     continue;
+                }
                 PathGenerator path(player);
                 if (!path.CalculatePath(x, y, z, false) || path.GetPathType() != PATHFIND_NORMAL
                     || path.GetPath().size() < 2)
+                {
+                    reject("path_unavailable");
                     continue;
+                }
                 auto const& end = path.GetPath().back();
-                if (std::hypot(end.x - x, end.y - y) > 0.5 || std::abs(end.z - z) > 1.0
-                    || !ApproachClearance(player, target, {end.x, end.y, end.z})
-                    || !ProspectiveApproachLOS(player, target, {end.x, end.y, end.z})
-                    || !ApproachPathSafe(player, path.GetPath(), hazards))
+                if (std::hypot(end.x - x, end.y - y) > 0.5 || std::abs(end.z - z) > 1.0)
+                {
+                    reject("endpoint_projection");
                     continue;
+                }
+                if (!ApproachClearance(player, target, {end.x, end.y, end.z}))
+                {
+                    reject("target_clearance");
+                    continue;
+                }
+                if (focusRange && !ProspectiveSpellFocusRange(player, focus, {end.x, end.y, end.z}))
+                {
+                    reject("focus_range");
+                    continue;
+                }
+                if (!focusRange && !ProspectiveApproachLOS(player, target, {end.x, end.y, end.z}))
+                {
+                    reject("target_line_of_sight");
+                    continue;
+                }
+                if (!ApproachPathSafe(player, path.GetPath(), hazards))
+                {
+                    reject("hazard_path");
+                    continue;
+                }
                 bool peopleClear = std::all_of(people.begin(), people.end(), [player, &end](Unit* other)
                 {
                     return ApproachOtherPersonClearance(player, other, {end.x, end.y, end.z});
                 });
                 if (!peopleClear)
+                {
+                    reject("nearby_npc_clearance");
                     continue;
+                }
                 double length = 0;
                 auto const& points = path.GetPath();
                 for (std::size_t index = 1; index < points.size(); ++index)
@@ -10621,6 +10677,7 @@ private:
                 break;
         }
         geometry["candidates_considered"] = considered;
+        geometry["candidate_rejections"] = std::move(rejections);
         geometry["path_verified"] = !selected.empty();
         geometry["known_fire_coverage_complete"] = hazards.complete;
         geometry["nearby_npc_endpoint_clearance_checked"] = true;
@@ -10677,6 +10734,9 @@ private:
             WorldObject* target = ObjectAccessor::GetWorldObject(*player, actor.motionTarget);
             clearance = ApproachSourceEligible(player, target)
                 && ApproachClearance(player, target, ApproachPosition(player));
+            if (GameObject* focus = target ? target->ToGameObject() : nullptr)
+                if (focus->GetGoType() == GAMEOBJECT_TYPE_SPELL_FOCUS && focus->GetGOInfo()->spellFocus.focusId)
+                    clearance = clearance && ProspectiveSpellFocusRange(player, focus, ApproachPosition(player));
             for (Unit* other : ApproachNearbyPeople(player, target))
                 clearance = clearance && ApproachOtherPersonClearance(player, other, ApproachPosition(player));
             arrived = arrived && clearance;

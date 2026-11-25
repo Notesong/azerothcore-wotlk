@@ -20,7 +20,8 @@ using int64 = std::int64_t;
 using namespace Presence;
 constexpr float INTERACTION_DISTANCE = 5;
 enum { GAMEOBJECT_TYPE_QUESTGIVER = 2, GAMEOBJECT_TYPE_CHEST = 3, GAMEOBJECT_TYPE_GOOBER = 10,
-    GAMEOBJECT_TYPE_MAILBOX = 19, GAMEOBJECT_TYPE_TRANSPORT = 11, GAMEOBJECT_TYPE_MO_TRANSPORT = 15,
+    GAMEOBJECT_TYPE_MAILBOX = 19, GAMEOBJECT_TYPE_SPELL_FOCUS = 8, GAMEOBJECT_TYPE_TRANSPORT = 11,
+    GAMEOBJECT_TYPE_MO_TRANSPORT = 15,
     GO_FLAG_NOT_SELECTABLE = 1, PATHFIND_NORMAL = 1, FORCED_MOVEMENT_NONE = 0,
     UNIT_STATE_ROOT = 1, UNIT_STATE_STUNNED = 2, ESCORT_MOTION_TYPE = 1,
     POINT_MOTION_TYPE = 2, FOLLOW_MOTION_TYPE = 3 };
@@ -51,7 +52,7 @@ struct WorldObject : Position
 {
     ObjectGuid guid;
     bool visible = true, world = true, sight = true;
-    float radius = 0.5, height = 2;
+    float radius = 0.5, height = 2, objectSize = 0.5;
     mutable float lastLOSEndpointZ = 0;
     std::function<bool(float)> prospectiveSight;
     virtual ~WorldObject() = default;
@@ -61,6 +62,7 @@ struct WorldObject : Position
     bool IsInWorld() const { return world; }
     ObjectGuid GetGUID() const { return guid; }
     float GetCollisionRadius() const { return radius; }
+    float GetObjectSize() const { return objectSize; }
     float GetCollisionHeight() const { return height; }
     bool IsWithinLOS(float, float, float suppliedZ) const
     {
@@ -84,7 +86,11 @@ struct ModelStore
 } sGameObjectDisplayInfoStore;
 struct GameObject : WorldObject
 {
-    struct Info { uint32 displayId = 1; } info;
+    struct Info
+    {
+        uint32 displayId = 1;
+        struct Focus { uint32 focusId = 4, dist = 10; } spellFocus;
+    } info;
     uint32 type = GAMEOBJECT_TYPE_GOOBER, script = 0, entry = 195200;
     float scale = 1;
     bool spawned = true, selectable = true;
@@ -98,9 +104,17 @@ struct GameObject : WorldObject
     uint32 GetEntry() const { return entry; }
     bool IsInRange3d(float a, float b, float c, float padding) const
     {
+        // Mirror GameObject::IsInRange3d, including strict bounds and the zero-XY early return.
         auto const& m = sGameObjectDisplayInfoStore.model;
-        return ApproachBoxContains({{x, y, z}, orientation, scale,
-            m.minX, m.minY, m.minZ, m.maxX, m.maxY, m.maxZ, padding}, {a, b, c});
+        float dx = a - x, dy = b - y, dz = c - z;
+        float distance = std::hypot(dx, dy);
+        if (distance == 0)
+            return true;
+        float localX = std::sin(orientation) * dx + std::cos(orientation) * dy;
+        float localY = std::cos(orientation) * dx - std::sin(orientation) * dy;
+        return localX < m.maxX * scale + padding && localX > m.minX * scale - padding
+            && localY < m.maxY * scale + padding && localY > m.minY * scale - padding
+            && dz < m.maxZ * scale + padding && dz > m.minZ * scale - padding;
     }
 };
 struct ObjectMgr

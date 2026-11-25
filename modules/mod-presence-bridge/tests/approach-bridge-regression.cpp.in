@@ -208,5 +208,77 @@ int main()
         other.z = 1;
         check(!ApproachOtherPersonClearance(&f.player, &other, {6.5, 0, 0}));
     }
+    {
+        Fixture f;
+        scene.push_back(&f.fire); PathGenerator::projectZ = 0;
+        f.fire.type = GAMEOBJECT_TYPE_SPELL_FOCUS; f.fire.sight = false;
+        auto request = Json::object{{"type", "move_to"}, {"target_guid", "300"},
+            {"map_id", 530}, {"x", 4}, {"y", 0}, {"z", 0}};
+        auto response = f.bridge.MoveToAction({{"id", "focus-no-center-los"}}, request, f.actor, &f.player);
+        check(response.at("ok").as_bool());
+        auto const& geometry = response.at("result").as_object().at("approach").as_object();
+        check(geometry.at("target_reachability") == "normal_spell_focus_range");
+        check(geometry.at("candidate_rejections").as_object().at("target_line_of_sight").as_uint64() == 0);
+        check(ProspectiveSpellFocusRange(&f.player, &f.fire,
+            {f.actor.destination.x, f.actor.destination.y, f.actor.destination.z}));
+        check(!f.fire.IsInRange3d(f.actor.destination.x, f.actor.destination.y, f.actor.destination.z, 0.3f));
+        f.fire.type = GAMEOBJECT_TYPE_GOOBER;
+        auto clickable = f.bridge.MoveToAction({{"id", "clickable-still-los"}}, request, f.actor, &f.player);
+        check(!clickable.at("ok").as_bool());
+        auto const& rejected = clickable.at("result").as_object().at("approach").as_object();
+        check(rejected.at("candidate_rejections").as_object().at("target_line_of_sight").as_uint64() == 24);
+        f.npc.sight = false;
+        check(!f.move().at("ok").as_bool());
+        f.fire.type = GAMEOBJECT_TYPE_SPELL_FOCUS; f.fire.info.spellFocus.dist = 0;
+        auto tooFar = f.bridge.MoveToAction({{"id", "focus-range-fails"}}, request, f.actor, &f.player);
+        check(!tooFar.at("ok").as_bool());
+        check(tooFar.at("result").as_object().at("approach").as_object()
+            .at("candidate_rejections").as_object().at("focus_range").as_uint64() == 24);
+    }
+    {
+        Fixture f;
+        scene.push_back(&f.fire); PathGenerator::projectZ = 0;
+        f.fire.type = GAMEOBJECT_TYPE_SPELL_FOCUS; f.fire.sight = false;
+        f.fire.info.spellFocus.dist = 0; f.fire.objectSize = 40; f.player.objectSize = 1.02f;
+        auto response = f.bridge.MoveToAction({{"id", "actual-focus-range"}},
+            {{"type", "move_to"}, {"target_guid", "300"}, {"map_id", 530},
+                {"x", 4}, {"y", 0}, {"z", 0}}, f.actor, &f.player);
+        check(response.at("ok").as_bool());
+        f.player.Relocate(f.actor.destination.x - 0.25f, f.actor.destination.y, f.actor.destination.z);
+        f.player.spline.finalized = true;
+        f.bridge.CompleteOwnedPointMovement(f.actor, &f.player);
+        check(!f.bridge.results.back().at("arrived").as_bool()); // Nearby still must be within actual focus range.
+    }
+    {
+        Fixture f;
+        f.fire.type = GAMEOBJECT_TYPE_SPELL_FOCUS;
+        f.fire.info.spellFocus.dist = 10; f.fire.objectSize = 0.5f; f.player.objectSize = 1.5f;
+        check(ProspectiveSpellFocusRange(&f.player, &f.fire, {16.49, 0, 0}));
+        check(!ProspectiveSpellFocusRange(&f.player, &f.fire, {16.5, 0, 0})); // Actual strict model-box edge.
+        check(ProspectiveSpellFocusRange(&f.player, &f.fire, {16.4, 12.4, 0})); // Box corner, outside sphere.
+        check(ProspectiveSpellFocusRange(&f.player, &f.fire, {4.1, 0, 13.49}));
+        check(!ProspectiveSpellFocusRange(&f.player, &f.fire, {4.1, 0, 13.5})); // Vertical bound too.
+        check(ProspectiveSpellFocusRange(&f.player, &f.fire, {4, 0, 100})); // Preserve the core zero-XY quirk.
+        f.fire.objectSize = 400;
+        check(!ProspectiveSpellFocusRange(&f.player, &f.fire, {16.5, 0, 0})); // GO size is not added again.
+        f.fire.spawned = false;
+        check(!ProspectiveSpellFocusRange(&f.player, &f.fire, {4, 0, 0}));
+        f.fire.spawned = true; f.fire.info.spellFocus.focusId = 0;
+        check(!ProspectiveSpellFocusRange(&f.player, &f.fire, {4, 0, 0}));
+    }
+    {
+        Fixture f;
+        Model original = sGameObjectDisplayInfoStore.model;
+        sGameObjectDisplayInfoStore.model = {-1, -0.5, 0, 2, 0.5, 1};
+        f.fire.type = GAMEOBJECT_TYPE_SPELL_FOCUS; f.fire.info.spellFocus.dist = 1;
+        f.fire.scale = 2; f.fire.orientation = float(M_PI / 2); f.player.objectSize = 1.5f;
+        check(ProspectiveSpellFocusRange(&f.player, &f.fire, {10.49, 0, 0}));
+        check(!ProspectiveSpellFocusRange(&f.player, &f.fire, {10.5, 0, 0}));
+        check(ProspectiveSpellFocusRange(&f.player, &f.fire, {4.1, 3.49, 0}));
+        check(!ProspectiveSpellFocusRange(&f.player, &f.fire, {4.1, 3.5, 0}));
+        check(ProspectiveSpellFocusRange(&f.player, &f.fire, {4.1, 0, 4.49}));
+        check(!ProspectiveSpellFocusRange(&f.player, &f.fire, {4.1, 0, 4.5}));
+        sGameObjectDisplayInfoStore.model = original;
+    }
     std::cout << checks << " extracted native approach checks passed\n";
 }
