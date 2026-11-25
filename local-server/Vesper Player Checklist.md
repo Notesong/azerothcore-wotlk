@@ -1041,7 +1041,7 @@ Prioritize one observable loop at a time: verify the facts and action contract, 
   Live range was 2 yd and centre LOS remained false; actual arrival matched spell 25649's
   map 0 destination. Autonomous orb choice remains a separate playtest.
 
-## Boarding and supporting deck contact — November 25 follow-up
+## Boarding and supporting deck contact — installed November 25; partial playtest
 
 - [x] Trace the held boarding attempt to the native beside corridor, with an
   accepted follow still active. Actual zeppelin collision data shows a rail crossing.
@@ -1055,5 +1055,14 @@ Prioritize one observable loop at a time: verify the facts and action contract, 
   and callback/frame cases in extracted offline C++; focused checks pass.
 - [x] Recover Vesper normally to Gallows' End Tavern using his Hearthstone, with
   native teleport acknowledgment, full health and no remaining carrier attachment.
-- [ ] Verify fresh boarding, a stable ride, deck following and clean disembarking
-  in play after this update. A prior map transfer alone does not complete that test.
+- [x] Install the boarding/contact follow-up with 271 focused offline checks, clean startup and
+  unchanged saved settings. Normal ground follow moved Vesper 13.4459 yards in the install check.
+- [x] Observe new boarding, actual carrier translation/rotation and joint map 0 disembarking.
+  Later map 1 observation 588 found both characters grounded outside Orgrimmar at full health.
+- [ ] Resolve stalled deck-follow: map 1 observation 387 found Vesper stationary aboard while
+  Aurenne had moved away on deck. This remains unsolved; the follow-up is in progress.
+- [ ] Verify reliable deck following, a complete cross-map journey and clean disembarking without
+  assistance. Partial samples do not complete this test; Undercity lift checks remain pending.
+
+Vesper is intentionally parked with both controllers stopped for Aurenne's ordinary-bot comparison.
+The installation restored the original controller intent before this later user-requested stop.

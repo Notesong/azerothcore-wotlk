@@ -1130,13 +1130,14 @@ floor, closed door, wall or unsafe gap makes it wait. Walking toward a ship labe
 Verify the actual passenger state before saying that Vesper is aboard.
 
 Once aboard together, the ship's translation or rotation does not count as the leader walking away.
-Follow keeps its intended spacing in deck coordinates. Short shore/deck transitions are rechecked;
+Follow uses deck coordinates, but the November 25 playtest still exposed stalled deck-follow.
+Short shore/deck transitions are rechecked;
 this does not grant long-distance boarding, teleport across gaps or change your saved follow setting.
 Static lifts use the same frame distinction. Vehicle seats remain separate from world transports.
 
 Other bots share the corrected native follow routine. Their module-specific distant boarding
-assist remains unchanged and still needs its own checks. Boat rides, Undercity lift doors and
-cross-map journeys have not yet been playtested with this build.
+assist remains unchanged and still needs its own checks. The later boarding follow-up below records
+partial boat results; reliable deck-follow, Undercity lift doors and cross-map continuation remain pending.
 
 Vesper's already stale airborne position was recovered with his ordinary Hearthstone on November 24.
 The verified ten-second cast moved him from map 0 to his Tranquillien home on map 530 at full health;
@@ -1955,7 +1956,7 @@ Verified in play on November 25: one normal direct-MCP orb interaction with cent
 LOS false teleported Vesper from Silvermoon to the normal Undercity destination.
 Fresh actor coordinates confirmed arrival, and Qwen resumed after hand-back.
 
-## Boarding and deck contact — November 25 follow-up
+## Boarding and deck contact — installed November 25; partial playtest
 
 While crossing between shore and a verified carrier, normal follow first tries
 the chosen beside formation. If that corridor is blocked, it may try the visible
@@ -1968,5 +1969,12 @@ carrier surface. New attachment requires a small walkable support patch; a nearb
 steep hull or railing above the feet is insufficient. Existing passengers retain
 loading and worldport guards. This adds no movement action or model call.
 
-A fresh boat and elevator playtest is still needed. The earlier Thundercaller
-ride crossed maps but exposed a false rail attachment and failed disembarking.
+Installed with 271 focused offline checks and a normal server restart; saved settings were preserved.
+Normal ground follow moved Vesper 13.4459 yards in the installation check. The new playtest verified
+boarding, actual ship translation and rotation, and a joint map 0 disembark. On map 1, however, he
+stalled aboard at observation 387. Observation 588 later found both characters grounded outside
+Orgrimmar at full health. These samples do not prove a continuously successful journey.
+
+Deck-follow is still unsolved; its follow-up is in progress. Full boat, lift and cross-map reliability
+remain pending. Vesper is intentionally parked with both controllers stopped while Aurenne compares
+ordinary bot behavior; installation had restored the original Full-running intent before that request.

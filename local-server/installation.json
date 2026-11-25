@@ -3,7 +3,7 @@
   "Root": "C:\\Games\\AzerothCore",
   "CoreRepository": "https://github.com/mod-playerbots/azerothcore-wotlk.git",
   "CoreBranch": "feat/vesper-bag-report-2026-11-14",
-  "CoreCommit": "958efe3c5087d8bcdff351686a53899c16c97e70",
+  "CoreCommit": "88a11de54e22f3816a8686a11114322790bd8b5d",
   "PlayerbotsCommit": "ecc4a537a3b43056e412fae63fb4a4271849b472",
   "AutoBalanceCommit": "1d707cb61a0962ab01e4123681e2d3b66cc558a2",
   "Configuration": "RelWithDebInfo x64",
@@ -1124,5 +1124,95 @@
     },
     "AutonomousOrbChoicePlaytestPending": true,
     "SavedControllerIntentRestored": true
+  },
+  "LastNativeTransportBoardingUTC": "2026-11-25T07:30:53.183529+00:00",
+  "NativeTransportBoarding": {
+    "Scope": "native_transport_follow_transition_v1",
+    "Source": "shared_native_follow_transition",
+    "ExistingPassengerRegistrationAndCarrierFramesPreserved": true,
+    "PreferredFormationWithBoundedConnectedFallback": true,
+    "NormalGroundFollowAndVehicleSeparationPreserved": true,
+    "NoTeleportOrPassengerGrantAcrossGaps": true,
+    "NoNewActionsOrModelCalls": true,
+    "ExistingSettingsAndIndependentLaunchersPreserved": true,
+    "SourceSnapshots": {
+      "presence": {
+        "commit": "22bc90c3a7581276a0aea77c998a261a92207c19",
+        "receipt_sha256": "209e304978502e125ae66169ce4fc1cd0966c7ade9ba8b69ebea709bdfce64f9",
+        "file_count": 6,
+        "pushed": false
+      },
+      "gateway": {
+        "commit": "9bd4b3e2d7dec8027783776b3e49b387c3d5cbef",
+        "receipt_sha256": "b9e556daa7eb330ceb32aebde0fba99288e5fed463a81cb4cac70490aa91f2a5",
+        "file_count": 3,
+        "pushed": false
+      }
+    },
+    "PresenceUnchanged": true,
+    "GatewayUnchanged": true,
+    "AppSourceManifestSHA256": "20b512d2d5a546e4fd8ae5cd519ada293beb51295c22ab50a1c21ea8322a7e86",
+    "OfflineChecksValidated": true,
+    "LiveBoardingPending": true,
+    "BoardingOrTravelNotClaimedByInstallation": true,
+    "FinalizationStatus": "installed_partial_playtest_followup_needed",
+    "DeckFollowStillUnsolved": true,
+    "FullTransportReliabilityVerified": false,
+    "LivePlaytestProofs": {
+      "live-playtest-observations.json": {
+        "file": "live-playtest-observations.json",
+        "sha256": "b2c6993f2b0c4c1f9dc465c0b0d90c3fed228027cbb7ae455388c806e34cb803"
+      },
+      "destination-follow-failure.json": {
+        "file": "destination-follow-failure.json",
+        "sha256": "4f79f9b4cc556e189006fd709833174b0ab6ad05f18db4b45f61a643956841f0"
+      },
+      "org-disembark.json": {
+        "file": "org-disembark.json",
+        "sha256": "c96029a90362bcb6341ba18d00e8d544cba72c2c742b144898e9f98fd47b9bc7"
+      }
+    },
+    "OwnGroundMove": 13.445943830764206,
+    "OwnGroundMoveProof": {
+      "file": "live-ground-follow.json",
+      "sha256": "9d6fec939da7071ff9c6851a568113fe3729d8c282338c312fc2fa87a4d58a00"
+    },
+    "SourceFreeze": {
+      "file": "native-source-freeze.json",
+      "sha256": "7ace92524d579ea715c8867322015a7717908695d097d5b751ade5ef2f32e102",
+      "core_follow_sha256": "c506a93074e1cef52c3e2b62e561628aa923836bee2332adbbed5ba27571dd70",
+      "owned_contact_sha256": "0340dbd5e7ea84dd1e001b6d898dd27949ce8e40b3b1a68db469cc287c08de69"
+    },
+    "OwnedContactPredicate": {
+      "feet_above_surface_max_yards": 0.25,
+      "surface_above_feet_max_yards": 0.1,
+      "new_attachment": "tight center plus four walkable carrier-model support probes",
+      "registered_retention": "tight center; missing/nonplanar neighbors remain ambiguous, complete consistent steep plane rejected",
+      "maximum_walkable_slope_degrees": 60,
+      "plane_center_tolerance_yards": 0.04,
+      "callback_and_loading_guards_preserved": true
+    },
+    "PartialLiveObservations": {
+      "normal_boarding_observed": true,
+      "carrier_translation_and_rotation_observed": true,
+      "map0_joint_disembark_observed": true,
+      "map1_onboard_stalled_sequence": 387,
+      "map1_joint_grounded_sequence": 588,
+      "both_full_health_at_final_ground_observation": true,
+      "continuous_full_route_proof": false,
+      "deck_follow_followup_in_progress": true
+    },
+    "AtInstallationControllersRestored": {
+      "full": true,
+      "social": false,
+      "proof": "installation-readiness.json"
+    },
+    "CurrentAuthorizedControllerIntent": {
+      "full_stop": true,
+      "social_stop": true,
+      "generation": 130,
+      "reason": "user requested normal bot comparison",
+      "proof": "parked-control-preservation.json"
+    }
   }
 }
