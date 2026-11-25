@@ -1103,3 +1103,14 @@ The installation restored the original controller intent before this later user-
 
 Full/Qwen was restored for the November 25 playtest. Earlier intentional-park notes describe
 that earlier test state; they are not the current running state.
+
+## Ship-exit endpoint flexibility
+
+- [x] Record Aurenne's November 25 playtest: deck following continued before and after
+  the area/map change; getting off still needed alignment and could look jittery.
+- [x] Identify the short-crossing limitation: only the full beside position and exact
+  leader position were tried, so a reachable dock could fail when both exceeded 12 yards.
+- [x] Add a bounded fallback toward a nearer independently supported shore endpoint,
+  retaining all existing corridor, body, floor, departure and registration checks.
+- [ ] Verify the new fallback lets him leave with Aurenne farther ashore, without lining
+  him up precisely. Remaining actual rail obstructions and boat/lift cases stay pending.

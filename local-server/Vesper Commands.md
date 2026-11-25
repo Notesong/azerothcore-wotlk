@@ -2027,3 +2027,24 @@ Current controller state supersedes the earlier parked-test notes: Full/Qwen was
 November 25 after an MCP handback explicitly used `resume_previous: false`. Ordinary MCP
 handback defaults to resuming the previous controller; false intentionally leaves it stopped.
 A fresh cross-map ride and both destination exits remain to be verified after this repair.
+
+## Leaving a docked ship through a nearer shore point
+
+On November 25, Aurenne reported that Vesper followed on deck before and after the
+continent change. Disembarking still needed careful alignment and looked hesitant.
+That confirms the follow-transfer behavior in her playtest; remaining exits and lifts
+are separate checks.
+
+The crossing fallback no longer requires the final beside position or Aurenne's exact
+position to fit inside the short crossing range. If both fail, a visible shore-side
+leader can guide a nearer endpoint along that same direction. The endpoint must have
+independent static-world floor under the full footprint and must not still be supported
+by the ship. Once actually off deck, ordinary ground follow takes over.
+
+The existing 12-yard crossing limit, full corridor floor/body checks, half-yard movement
+steps, departure rechecks and normal passenger registration remain in place. This removes
+an unnecessarily distant destination requirement; it does not remove physical rails,
+walk through walls, bridge missing floor, teleport, or alter follow spacing.
+
+No new action or model call is needed. A fresh exit playtest is still required for this
+fallback; the earlier passing transfer does not prove this new exit path.

@@ -729,5 +729,181 @@ int main()
         Check(retained.DoUpdate(&traveler, 100) && retained.GetTarget() == &leader,
               "both passenger removal orders resume after owner ACK on the same current map");
     }
+    {
+        MotionTransport dock;
+        dock.x = dock.y = dock.z = 0;
+        dock.model.halfWidth = 4;
+        Player traveler, shoreLead;
+        Board(traveler, dock);
+        traveler.radius = .75f;
+        shoreLead.worldPosition = {14, 0, 0};
+        traveler.worldMap.staticHeight = [](float x, float, float)
+        {
+            return x >= 3 ? 0.0f : -10000.0f;
+        };
+        Movement::PointsArray connection;
+        Check(!BuildTransportTransitionPath(&dock, &traveler, {14, 0, 0}, connection),
+              "final leader beyond 12yd remains outside the connection cap");
+        Check(BuildTransportShoreConnector(&dock, &traveler, &shoreLead, connection),
+              "farther shore leader can have a shorter fully supported connector");
+        Check(connection.size() > 1 && Near(connection.back().x, .5f),
+              "connector executes only the existing half-yard prefix");
+        G3D::Vector3 actualShore(11.5f, 0, 0);
+        Check(TransportStaticShorePoint(&dock, &traveler, actualShore),
+              "candidate uses independent static full-foot shore proof");
+        G3D::Vector3 overlap(3.5f, 0, 0);
+        traveler.worldMap.staticHeight = [](float, float, float)
+        {
+            return 0.0f;
+        };
+        Check(!TransportStaticShorePoint(&dock, &traveler, overlap),
+              "static floor overlapping the carrier does not count as disembark progress");
+        traveler.worldMap.staticHeight = [](float x, float, float)
+        {
+            return x >= 3 ? 0.0f : -10000.0f;
+        };
+        FollowMovementGenerator<Player> reconnect;
+        reconnect.SetTarget(&shoreLead);
+        Check(reconnect.DoUpdate(&traveler, 50) && traveler.launches == 1,
+              "actual Follow crossing chooses a shorter shore connector after both final goals fail");
+        Check(Near(traveler.launched.back().x, .5f) && !traveler.transformed,
+              "aboard execution remains in its actual carrier-local frame");
+        uint32 probes = traveler.worldMap.staticHeightQueries;
+        reconnect.DoUpdate(&traveler, 50);
+        Check(traveler.worldMap.staticHeightQueries == probes, "connector keeps the existing 100ms recheck interval");
+        dock.x = -20;
+        reconnect.DoUpdate(&traveler, 50);
+        Check(traveler.launches == 1 && traveler.spline.Finalized(),
+              "departing carrier stops instead of pursuing a vanished dock connection");
+        Check(traveler.GetTransport() == &dock && dock.passengers.size() == 1 && !shoreLead.GetTransport(),
+              "connector does not create or remove transport membership");
+    }
+    for (uint32 failure = 0; failure < 9; ++failure)
+    {
+        MotionTransport dock;
+        dock.x = dock.y = dock.z = 0;
+        dock.model.halfWidth = 4;
+        Player traveler, shoreLead;
+        Board(traveler, dock);
+        traveler.radius = .75f;
+        shoreLead.worldPosition = {14, 0, 0};
+        traveler.worldMap.staticHeight = [](float x, float, float)
+        {
+            return x >= 3 ? 0.0f : -10000.0f;
+        };
+        switch (failure)
+        {
+            case 0:
+                traveler.worldMap.staticHeight = [](float, float, float)
+                {
+                    return -10000.0f;
+                };
+                break;
+            case 1:
+                traveler.worldMap.staticHeight = [](float x, float, float)
+                {
+                    return x >= 6 ? 0.0f : -10000.0f;
+                };
+                break;
+            case 2:
+                traveler.worldMap.staticHeight = [](float, float, float)
+                {
+                    return -8.0f;
+                };
+                break;
+            case 3:
+                traveler.worldMap.staticHeight = [](float, float, float)
+                {
+                    return 8.0f;
+                };
+                break;
+            case 4:
+                traveler.worldMap.door = true;
+                break;
+            case 5:
+                dock.model.wall = true;
+                dock.model.wallX = 2.125f;
+                break;
+            case 6:
+                shoreLead.visible = false;
+                break;
+            case 7:
+                shoreLead.phase = 2;
+                break;
+            case 8:
+                shoreLead.map = 1;
+                break;
+        }
+        FollowMovementGenerator<Player> reconnect;
+        reconnect.SetTarget(&shoreLead);
+        reconnect.DoUpdate(&traveler, 50);
+        Check(traveler.launches == 0, "gap/wall/wrong floor/hidden or mismatched leader never launches a connector");
+        uint32 queries = traveler.worldMap.staticHeightQueries;
+        if (failure == 0)
+            Check(queries == 12, "no-shore failure checks at most twelve bounded candidate centers");
+        reconnect.DoUpdate(&traveler, 50);
+        Check(traveler.worldMap.staticHeightQueries == queries, "failed connector retains bounded retry backoff");
+    }
+    {
+        MotionTransport dock;
+        dock.x = dock.y = dock.z = 0;
+        dock.model.halfWidth = 20;
+        Player traveler, shoreLead;
+        Board(traveler, dock);
+        traveler.radius = .75f;
+        shoreLead.worldPosition = {14, 0, 0};
+        traveler.worldMap.staticHeight = [](float, float, float)
+        {
+            return 0.0f;
+        };
+        Movement::PointsArray connection;
+        Check(!BuildTransportShoreConnector(&dock, &traveler, &shoreLead, connection),
+              "all twelve carrier-supported centers are rejected even with overlapping static ground");
+        dock.model.halfWidth = 4;
+        traveler.worldMap.staticHeight = [](float x, float y, float)
+        {
+            return x >= 3 && std::fabs(y) < .6f ? 0.0f : -10000.0f;
+        };
+        Check(!BuildTransportShoreConnector(&dock, &traveler, &shoreLead, connection),
+              "center-only narrow dock support cannot bypass the full-foot endpoint check");
+        dock.model.halfWidth = 1.5f;
+        shoreLead.worldPosition = {3, 0, 0};
+        std::vector<float> sampled;
+        traveler.worldMap.staticHeight = [&sampled](float x, float, float)
+        {
+            sampled.push_back(x);
+            return x >= .75f ? 0.0f : -10000.0f;
+        };
+        Check(BuildTransportShoreConnector(&dock, &traveler, &shoreLead, connection),
+              "a close shore goal uses a nearer non-overshooting connector");
+        Check(!sampled.empty() && Near(sampled.front(), 2.5f), "first candidate stops short of the current lead");
+        Check(Near(connection.back().x, .5f), "short connector still executes a bounded prefix");
+    }
+    {
+        MotionTransport dock;
+        dock.x = dock.y = dock.z = 0;
+        dock.model.halfWidth = 4;
+        Player traveler, shoreLead;
+        Board(traveler, dock);
+        traveler.radius = .75f;
+        shoreLead.worldPosition = {14, 0, 0};
+        traveler.worldMap.staticHeight = [](float x, float, float)
+        {
+            return x >= 3 ? 0.0f : -10000.0f;
+        };
+        traveler.worldMap.bodyWallX = 10.125f;
+        Movement::PointsArray connection;
+        Check(!BuildTransportTransitionPath(&dock, &traveler, {11.5f, 0, 0}, connection),
+              "first full-foot shore candidate still fails an actual body obstruction");
+        Check(!BuildTransportTransitionPath(&dock, &traveler, {10.5f, 0, 0}, connection),
+              "second full-foot shore candidate does not bypass the same body obstruction");
+        Check(BuildTransportTransitionPath(&dock, &traveler, {9.5f, 0, 0}, connection),
+              "third nearer shore candidate can keep the complete original body corridor clear");
+        traveler.worldMap.bodyWallHits = 0;
+        Check(BuildTransportShoreConnector(&dock, &traveler, &shoreLead, connection),
+              "bounded selector reaches a shorter clear shore connection after two rejected candidates");
+        Check(traveler.worldMap.bodyWallHits == 2, "first two candidates were physically checked and rejected");
+        Check(Near(connection.back().x, .5f), "shorter valid candidate still executes only half a yard");
+    }
     std::cout << checks << " transport Follow checks passed\n";
 }

@@ -1092,6 +1092,59 @@ static bool BuildTransportTransitionPath(Transport const* transport, Unit const*
     return path.size() > 1;
 }
 
+// Shore proof is static terrain/VMAP only; the phased height overload also includes this carrier's model.
+static bool TransportStaticShorePoint(Transport const* transport, Unit const* owner, G3D::Vector3& point)
+{
+    float feetZ = point.z - owner->GetHoverHeight();
+    float floor = owner->GetMap()->GetHeight(point.x, point.y, feetZ + 0.6f, true, 1.2f);
+    if (!std::isfinite(floor) || std::fabs(floor - feetZ) > 0.6f)
+        return false;
+    point.z = floor + owner->GetHoverHeight();
+    for (uint32 sample = 0; sample < 8; ++sample)
+    {
+        float angle = float(sample) * float(M_PI / 4.0f);
+        float x = point.x + std::cos(angle) * owner->GetCollisionRadius();
+        float y = point.y + std::sin(angle) * owner->GetCollisionRadius();
+        float edge = owner->GetMap()->GetHeight(x, y, floor + 0.6f, true, 1.2f);
+        if (!std::isfinite(edge) || std::fabs(edge - floor) > 0.6f)
+            return false;
+    }
+
+    // A genuine shore endpoint must also leave the carrier's center contact, even where a dock overlaps it.
+    float contactDistance = 0.35f;
+    G3D::Ray contact(G3D::Vector3(point.x, point.y, floor + 0.1f), G3D::Vector3(0.0f, 0.0f, -1.0f));
+    return !transport->m_model->intersectRay(contact, contactDistance, false, owner->GetPhaseMask(),
+        VMAP::ModelIgnoreFlags::Nothing);
+}
+
+static bool BuildTransportShoreConnector(Transport const* transport, Unit const* owner, Unit const* target,
+    Movement::PointsArray& path)
+{
+    if (!owner->CanSeeOrDetect(target))
+        return false;
+    G3D::Vector3 start(owner->GetPositionX(), owner->GetPositionY(), owner->GetPositionZ());
+    G3D::Vector3 lead(target->GetPositionX(), target->GetPositionY(),
+        target->GetPositionZ() - target->GetHoverHeight() + owner->GetHoverHeight());
+    float distance = (lead - start).length();
+    if (!transport->m_model || !std::isfinite(distance) || distance < 0.6f)
+        return false;
+
+    // At most twelve nearer endpoints; no destination or executed connection exceeds the existing 12yd bound.
+    for (uint32 candidate = 0; candidate < 12; ++candidate)
+    {
+        float reach = 11.5f - float(candidate);
+        if (reach >= distance - 0.1f)
+            continue;
+        G3D::Vector3 end = start + (lead - start) * (reach / distance);
+        if (!TransportStaticShorePoint(transport, owner, end) || (lead - end).length() >= distance - 0.1f)
+            continue;
+        if (BuildTransportTransitionPath(transport, owner,
+            Position(end.x, end.y, end.z, target->GetOrientation()), path))
+            return true;
+    }
+    return false;
+}
+
 template<class T>
 void FollowMovementGenerator<T>::ClearTransportFollowTarget()
 {
@@ -1255,6 +1308,8 @@ bool FollowMovementGenerator<T>::UpdateTransportFollow(T* owner, Unit* target, u
             Position lead(target->GetPositionX(), target->GetPositionY(),
                 target->GetPositionZ() - target->GetHoverHeight() + owner->GetHoverHeight(), target->GetOrientation());
             connected = BuildTransportTransitionPath(connection, owner, lead, path);
+            if (!connected && ownerTransport)
+                connected = BuildTransportShoreConnector(connection, owner, target, path);
         }
         if (!connected)
         {

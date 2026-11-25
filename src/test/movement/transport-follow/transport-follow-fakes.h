@@ -153,13 +153,27 @@ struct FakeMap
     }
     bool ground = false, door = false, headBlock = false;
     float edgeX = 0, floor = 0;
-    float GetHeight(uint32, float x, float, float, bool, float) const
+    float bodyWallX = std::numeric_limits<float>::infinity();
+    mutable uint32 bodyWallHits = 0;
+    std::function<float(float, float, float)> staticHeight;
+    mutable uint32 staticHeightQueries = 0;
+    float GetHeight(float x, float y, float z, bool, float) const
     {
-        return ground && x <= edgeX ? floor : -10000.f;
+        ++staticHeightQueries;
+        return staticHeight ? staticHeight(x, y, z) : ground && x <= edgeX ? floor : -10000.f;
     }
-    bool isInLineOfSight(float, float, float fromZ, float, float, float toZ, uint32, uint32,
+    float GetHeight(uint32, float x, float y, float z, bool vmap, float range) const
+    {
+        return GetHeight(x, y, z, vmap, range);
+    }
+    bool isInLineOfSight(float fromX, float, float fromZ, float toX, float, float toZ, uint32, uint32,
                          VMAP::ModelIgnoreFlags) const
     {
+        if (std::min(fromX, toX) < bodyWallX && std::max(fromX, toX) > bodyWallX)
+        {
+            ++bodyWallHits;
+            return false;
+        }
         return !door && (!headBlock || (fromZ < floor + 1.8f && toZ < floor + 1.8f));
     }
     bool isInLineOfSight(float, float, float, float, float, float, uint32, VMAP::ModelIgnoreFlags) const
