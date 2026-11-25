@@ -652,11 +652,12 @@ and Spice Bread from Roberta Carter for 1 silver and 10 copper; Basic Campfire a
 learned normally with the profession.
 
 Live MCP play on November 24, 2026 confirmed cookbook opening, recipe learning and five actual
-Spice Bread Stuffing crafts: Vesper's held quest 14037 advanced from 0/5 to 5/5 and was turned in
-through the normal reward interaction. A later bread-and-stuffing pair reached Cooking 15/75;
-the bread craft after the verified fire approach then reached 16/75. He also bought five Autumnal
-Herbs for 10 copper. The latest verified inventory held three flour, three spices, four herbs,
-one bread and one stuffing. These are dated receipts, not a continuously updated bag report.
+Spice Bread Stuffing crafts: held quest 14037 advanced from 0/5 to 5/5 and was turned in normally.
+Later batch play made two breads from one request; a five-cast request then made the one bread
+its remaining ingredients allowed and truthfully stopped at 1/5. A four-cast stuffing request
+completed all four normally. Cooking reached 24/75, with five stuffing held and the carried flour,
+spices, bread and herbs used up. The batches needed no additional decision between casts.
+These are dated manual MCP receipts, not a continuously updated bag report or an autonomous-model test.
 
 The native `cooking` view reports his skill, known recipes, produced items, carried versus required
 ingredients, tools, cooking-fire focus, readiness and actual held-quest objectives. Body and Social

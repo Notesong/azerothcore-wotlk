@@ -3,7 +3,7 @@
   "Root": "C:\\Games\\AzerothCore",
   "CoreRepository": "https://github.com/mod-playerbots/azerothcore-wotlk.git",
   "CoreBranch": "feat/vesper-bag-report-2026-11-14",
-  "CoreCommit": "73f96eb8b9660836aa1ea711773ea0ee4d080cd3",
+  "CoreCommit": "d417fd815a25c46eaf93ee3a76f41c993c412658",
   "PlayerbotsCommit": "ecc4a537a3b43056e412fae63fb4a4271849b472",
   "AutoBalanceCommit": "1d707cb61a0962ab01e4123681e2d3b66cc558a2",
   "Configuration": "RelWithDebInfo x64",
@@ -790,5 +790,74 @@
       "Pilot": "operator MCP; no model call"
     }
   },
-  "LastNativeApproachFocusRangeUTC": "2026-11-25T02:47:05.456218+00:00"
+  "LastNativeApproachFocusRangeUTC": "2026-11-25T02:47:05.456218+00:00",
+  "LastNativeCookingBatchUTC": "2026-11-25T03:29:48.025914+00:00",
+  "PresenceCookingBatchCommit": "fdfdd610bef2d425eb8d446d64719a0fcb5d6f68",
+  "GatewayCookingBatchCommit": "9bd4b3e2d7dec8027783776b3e49b387c3d5cbef",
+  "NativeCookingBatch": {
+    "Scope": "known_cooking_recipe_v1",
+    "Action": "craft_recipe",
+    "OptionalCountMinimum": 1,
+    "OptionalCountMaximum": 100,
+    "DefaultCount": 1,
+    "CountMeaning": "Normal recipe casts, not output units",
+    "OneOriginalOperationUUID": true,
+    "SequentialLocalNativeQueue": true,
+    "NormalPerCastSpellReagentProductAndQuestProof": true,
+    "NextCastWaitsForVerifiedPriorCast": true,
+    "NoPerCastModelCalls": true,
+    "ConfirmedPartialCountsPreserved": true,
+    "UnknownCurrentCastRemainsFenced": true,
+    "NoAutomaticRetryOfUnknownCraft": true,
+    "StopConditions": [
+      "explicit_stop",
+      "mechanical_preemption",
+      "combat",
+      "death",
+      "movement",
+      "protected_creature_avoidance",
+      "next_cast_not_ready",
+      "uncertain_current_cast"
+    ],
+    "OrdinaryChatAndEmotesDoNotCancelBatch": true,
+    "ExplicitMCPTransferCancelsQueuedRemainder": true,
+    "LeaseTokenTransportDisconnectRetainsControlAndQueue": true,
+    "SingleCastCompatibilityPreserved": true,
+    "NormalMoonProtectionPreserved": true,
+    "SourceSnapshots": {
+      "presence": {
+        "commit": "fdfdd610bef2d425eb8d446d64719a0fcb5d6f68",
+        "receipt_sha256": "ec1298b8795db5d963d9ada22ab54e4c2dce0a2044bcbb11b645bdd7e4ccaef3",
+        "file_count": 10,
+        "pushed": false
+      },
+      "gateway": {
+        "commit": "9bd4b3e2d7dec8027783776b3e49b387c3d5cbef",
+        "receipt_sha256": "b9e556daa7eb330ceb32aebde0fba99288e5fed463a81cb4cac70490aa91f2a5",
+        "file_count": 3,
+        "pushed": false
+      }
+    },
+    "AppSourceManifestSHA256": "b79b4a1768a0711b9ae103216ae096298c04dd4dcbbd9cc387a3378b99952769",
+    "OfflineChecksValidated": true,
+    "LiveCookingBatchPlaytestPending": false,
+    "CraftOrQuestCompletionNotClaimedByInstallation": true,
+    "LiveProof": {
+      "File": "batch-cooking-2026-11-24/live-batch-play.json",
+      "SHA256": "328856f9018fc09103780821f0225e001d8020ea5a8db7eadae1d88a718ceb75",
+      "NativeCommit": "d417fd815a25c46eaf93ee3a76f41c993c412658",
+      "NormalBreadBatchVerified": 2,
+      "NormalStuffingBatchVerified": 4,
+      "ResourceStopVerified": {
+        "requested": 5,
+        "completed": 1,
+        "remaining": 4
+      },
+      "Pilot": "operator MCP",
+      "ProviderCallsDuringManualVisit": 0,
+      "ControlReturned": true,
+      "FinalCooking": 24,
+      "Coverage": "Combat/death/explicit stop/MCP-transfer/uncertainty covered offline; live visit tested normal batches and missing-resource partial stop."
+    }
+  }
 }

@@ -408,7 +408,9 @@ Also: we should absolutely teach me to equip the damned bag before I become the 
   verifying each output and reporting requested/completed/remaining/confirmed-output progress.
 - [x] Keep original-request uncertainty fences and confirmed partial output; stop queued remainder on
   combat/death, movement, resource failure, relevant preemption or MCP ownership transfer.
-- [ ] Playtest a successful batch and a partial stopped batch; verify no per-cast model call is needed.
+- [x] November 24 manual MCP play: one request made two breads; a five-cast request made 1/5 then
+  stopped for missing ingredients with confirmed partial output; a four-cast stuffing batch completed.
+  No decision was needed between casts. Cooking reached 24/75; normal close follow and Qwen were restored.
 
 - [x] Learn Cooking and Spice Bread through normal trainer actions; confirmed 110 copper spent and
   newly learned profession, Basic Campfire and starter recipes. No skill grants or quest credits used.
