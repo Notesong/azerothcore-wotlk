@@ -2145,7 +2145,7 @@ that distinction in receipts and add an explicit source-map guard to movement co
 
 ## Body context, quiet navigation and stopped combat movement
 
-The compact Body view stays within 12 KiB. Duplicate explanations and low-priority
+The compact Body view stays within 16 KiB (updated November 26). Duplicate explanations and low-priority
 catalog detail yield before current actor/map/position, party lead, native movement,
 protection and pending-operation facts. A home-bind location remains a destination,
 not evidence of Vesper's current location. Full MCP and Social views keep their existing
@@ -2337,3 +2337,28 @@ The realm stayed up. His active visit was preserved rather than handed back for 
 Generation160 then completed five Candied Sweet Potatoes, reached Cooking225/225,
 completed the quest craft objective, and explicitly handed back. Native batch receipts
 confirmed five products and reagent consumption; Qwen resumed with a fresh heartbeat.
+
+## Body task snapshot headroom — installed November 26
+
+The compact Body task snapshot is capped at **16 KiB of UTF-8 JSON**. This is separate
+from Qwen's **32,768-token model context window**. The snapshot is rebuilt from current
+facts; capped recent chat, entities, recipes and receipt/goal details do not form an
+ever-growing conversation log. Detailed flight destinations already come from grounded
+flightmaster/taxi state when relevant; ordinary travel does not receive every flight path.
+
+The installed headroom change preserved normal action choices in a fresh **14,478-byte**
+adventure view. Speech permission and delivery rules are unchanged. A new Qwen utterance
+has not yet been verified on this revision.
+
+## Extra Social item inspections — installed November 26
+
+The installed allowance applies only to an active **Social API visit**: up to **five
+ordinary gameplay decisions**, plus up to **three `inspect_item` attempts**, with
+**eight planning turns total**. Only successful pure inspections receive separate credit. Repeated inspection loops still stop the chain. Failed,
+uncertain or mismatched inspections receive no extra-step credit and retain their
+original outcome handling. NPC menus, quest-phase queries and `taxi_list` still consume
+the ordinary gameplay allowance.
+
+The controller reports the new five/three/eight budgets, and 162 offline checks passed.
+A natural inspect/equip playtest remains pending. This does not impose an eight-step limit on
+direct MCP use; existing MCP permissions, ownership and normal player/Moon rules remain.

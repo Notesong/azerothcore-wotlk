@@ -1778,5 +1778,40 @@
     "CraftBatchCompletedVerified": 5,
     "CraftQuestObjectiveVerifiedComplete": true,
     "FinalVerificationUTC": "2026-11-26T07:03:46.605877+00:00"
-  }
+  },
+  "BodyContextHeadroom": {
+    "SourceCommit": "b4e131fc144a564eec9ebe25ebb6acdc39eb64c9",
+    "SnapshotMaxBytes": 16384,
+    "PriorSnapshotMaxBytes": 12288,
+    "ConfiguredModelContextTokensUnchanged": 32768,
+    "BoundedHistory": true,
+    "FlightDetailsAlreadyConditional": true,
+    "SpeechPermissionUnchanged": true,
+    "LiveBodyScope": "adventure",
+    "LiveBodyBytes": 14478,
+    "ActualNewBodyUtteranceVerified": false,
+    "TestsPassed": 416,
+    "BaselineFixtureExclusions": 2,
+    "RealmRestarted": false
+  },
+  "SocialInspectionBudget": {
+    "SourceCommit": "896b77320ef5f7470f5d3b5f9117106984ef9688",
+    "Scope": "Presence Social API visits only",
+    "GameplaySteps": 5,
+    "InspectionAttempts": 3,
+    "MaxPlanningTurns": 8,
+    "InspectionAction": "inspect_item",
+    "VerifiedCompletedReceiptRequiredForCredit": true,
+    "RepeatedUnchangedInspectionStops": true,
+    "PreDispatchGameplayLimit": true,
+    "ExistingCompatibilityRetryUnchanged": true,
+    "DirectMCPBudgetUnchanged": true,
+    "BodyBudgetUnchanged": true,
+    "TestsPassed": 162,
+    "RuntimeBudgetFieldsVerified": true,
+    "NaturalInspectionEquipPlaytestPending": true,
+    "RealmRestarted": false
+  },
+  "LastPresencePrivateSourceCommit": "896b77320ef5f7470f5d3b5f9117106984ef9688",
+  "LastContextAndInspectionUpdateUTC": "2026-11-26T08:51:17.724897+00:00"
 }

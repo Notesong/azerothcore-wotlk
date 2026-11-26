@@ -1277,3 +1277,23 @@ that earlier test state; they are not the current running state.
 
 - [x] Verify160 completes the five-item cooking batch and quest craft objective, reaches225/225,
   explicitly releases control and restores Qwen. Raising the cooking cap is a separate next task.
+
+## Body task snapshot headroom — installed November 26
+
+- [x] Raise only the compact Body task snapshot limit from 12 to **16 KiB**; keep Qwen's
+  separate **32,768-token model window**, settings, action schemas and execution fences.
+- [x] Keep recent chat, entities, Cooking and receipt/goal details bounded. Flight destinations
+  remain tied to relevant grounded flightmaster/taxi views rather than an always-sent route network.
+- [x] Verify a fresh **14,478-byte** adventure view with normal action choices after installation.
+- [x] Save the offline validation reports and preserve the old pressure-test cases.
+- [ ] Verify a useful optional Qwen utterance on this revision. Speech permissions and delivery
+  rules are unchanged; the context check alone does not establish chat delivery.
+
+## Extra Social item inspections — installed November 26
+
+- [x] Install and verify the loaded Social API visit budget: **five ordinary gameplay decisions +
+  three `inspect_item` attempts with verified pure-read credit, at most eight planning turns total**.
+- [x] Keep repeated-inspection stopping, no extra credit for failed/uncertain/mismatched reads,
+  original outcome fences, and ordinary gameplay charging for NPC menus, quest queries and taxi lists.
+- [ ] Verify a useful inspect/equip chain. Apply this allowance only to Social API visits;
+  direct MCP keeps its existing scope and is not subject to this visit budget.
