@@ -1758,7 +1758,7 @@
     "SavedFullRunningSocialStoppedRestored": true,
     "PeerRetryGeneration": 160,
     "PeerRetryActiveVerified": true,
-    "PeerVisitOutcomeAsserted": false,
+    "PeerVisitOutcomeAsserted": true,
     "RuntimeCodeChanged": false,
     "RealmRestarted": false,
     "OperatorGameplayActions": 0,
@@ -1769,6 +1769,14 @@
     "PeerExecutorPrivateStoreDidNotPersist": true,
     "AuthorizedToolResultCapabilityPathExplained": true,
     "PeerVendorPurchaseObserved": true,
-    "PeerVisitHandbackAsserted": false
+    "PeerVisitHandbackAsserted": true,
+    "PeerFinalGeneration": 160,
+    "PeerFinalControlState": "released",
+    "FullRuntimeRestoredVerified": true,
+    "CookingSkillVerified": 225,
+    "CookingCapVerified": 225,
+    "CraftBatchCompletedVerified": 5,
+    "CraftQuestObjectiveVerifiedComplete": true,
+    "FinalVerificationUTC": "2026-11-26T07:03:46.605877+00:00"
   }
 }

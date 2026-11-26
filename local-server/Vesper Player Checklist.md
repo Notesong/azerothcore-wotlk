@@ -1274,3 +1274,6 @@ that earlier test state; they are not the current running state.
   the existing token proof and keep credentials out of prose/shared notes.
 - [x] Observe Vesper's next active visit (160) open the vendor and buy five Mulgore Sweet Potatoes;
   preserve his control while he continues cooking.
+
+- [x] Verify160 completes the five-item cooking batch and quest craft objective, reaches225/225,
+  explicitly releases control and restores Qwen. Raising the cooking cap is a separate next task.

@@ -2333,3 +2333,7 @@ that his executor did not retain store/load values, stranding159; that exact gen
 recovered too. With the token forwarded through its normal authorized tool result, his next
 visit (160) progressed to vendor interaction and purchase of five Mulgore Sweet Potatoes.
 The realm stayed up. His active visit was preserved rather than handed back for him.
+
+Generation160 then completed five Candied Sweet Potatoes, reached Cooking225/225,
+completed the quest craft objective, and explicitly handed back. Native batch receipts
+confirmed five products and reagent consumption; Qwen resumed with a fresh heartbeat.
