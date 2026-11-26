@@ -1748,5 +1748,19 @@
     "FullRuntimeRestoredVerified": true,
     "SeparateSocialRuntimeRemainedStopped": true,
     "LivePeerVerificationUTC": "2026-11-26T06:08:24.924084+00:00"
+  },
+  "MCPCapabilityRecovery": {
+    "TimeUTC": "2026-11-26T06:58:00.589144+00:00",
+    "RecoveredGeneration": 157,
+    "VerifiedCrossCallGeneration": 158,
+    "OwnedByControlTokenVerified": true,
+    "HandbackVerified": true,
+    "SavedFullRunningSocialStoppedRestored": true,
+    "PeerRetryGeneration": 159,
+    "PeerRetryActiveVerified": true,
+    "PeerVisitOutcomeAsserted": false,
+    "RuntimeCodeChanged": false,
+    "RealmRestarted": false,
+    "OperatorGameplayActions": 0
   }
 }

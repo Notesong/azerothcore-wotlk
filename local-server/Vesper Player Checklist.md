@@ -1261,3 +1261,12 @@ that earlier test state; they are not the current running state.
 - [x] Pass 198 Python tests plus ten subtests and 189 Gateway checks; save both source checkpoints.
 - [x] Reload only the Gateway and verify public WoW status with the existing realm still running.
 - [x] Verify Vesper's fresh takeover (generation156 active), subsequent release and restored Full/Qwen runtime in his current conversation; no realm restart.
+
+## MCP capability retention
+
+- [x] Recover only stranded active generation157 and restore its saved controller intent.
+- [x] Verify a privately stored capability across separate code calls and MCP sessions,
+  including token-bearing ownership proof and explicit handback (generation158).
+- [x] Explain fresh execution-cell variables versus persistent private storage and safe
+  recovery when the original capability is lost; preserve the existing ownership boundary.
+- [x] Coordinate with Vesper in Cooking Progress Update; his fresh retry reached active159.
