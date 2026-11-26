@@ -7,7 +7,7 @@ import struct
 import subprocess
 import tempfile
 
-def export_mesh(source, destination):
+def export_mesh(source, destination, expected_count):
     raw = source.read_bytes()
     cursor = 0
     triangles = []
@@ -29,7 +29,7 @@ def export_mesh(source, destination):
             assert max(indices) < count
             triangles.append(tuple(value for index in indices for value in vertices[index]))
         cursor = finish
-    assert len(triangles) == 2931
+    assert len(triangles) == expected_count
     with destination.open('wb') as stream:
         stream.write(b'PFMESH01')
         stream.write(struct.pack('<I', len(triangles)))
@@ -53,7 +53,13 @@ def main():
         folder = Path(temporary)
         binary = folder / 'local-carrier.bin'
         model = Path('C:/Games/AzerothCore/server/data/vmaps/Transport_Zeppelin.wmo.vmo')
-        export_mesh(model, binary)
+        export_mesh(model, binary, 2931)
+        door_model = model.parent / 'Undeadelevatordoor.m2.vmo'
+        lift_model = model.parent / 'Undeadelevator.m2.vmo'
+        door_binary = folder / 'local-door.bin'
+        lift_binary = folder / 'local-lift.bin'
+        export_mesh(door_model, door_binary, 12)
+        export_mesh(lift_model, lift_binary, 68)
         cpp = folder / 'contact.cpp'
         cpp.write_text(text, encoding='utf-8', newline='\n')
         setup = Path('C:/Games/AzerothCore/tools/VSBuildTools/VC/Auxiliary/Build/vcvars64.bat')
@@ -65,7 +71,8 @@ def main():
             + f'cl /nologo /std:c++20 /EHsc /W4 /WX /I"{here}" "{cpp}" '
             + f'/Fe:"{executable}" /Fo:"{cpp.with_suffix(".obj")}"\n'
             + 'if errorlevel 1 exit /b %errorlevel%\n'
-            + f'"{executable}" "{binary}" "{expectation}"\n', encoding='utf-8', newline='\r\n')
+            + f'"{executable}" "{binary}" "{expectation}" '
+            + f'"{door_binary}" "{lift_binary}"\n', encoding='utf-8', newline='\r\n')
         result = subprocess.run(['cmd.exe', '/d', '/c', str(command)], cwd=folder,
             capture_output=True, text=True, encoding='utf-8', errors='replace')
         print(result.stdout.strip())
@@ -74,9 +81,11 @@ def main():
         if result.returncode:
             raise SystemExit(result.returncode)
         if arguments.receipt:
-            receipt = {'schema': 'vesper-owned-contact-local-mesh/v1',
+            receipt = {'schema': 'vesper-owned-contact-local-mesh/v2',
                 'production_sha256': hashlib.sha256(source.read_bytes()).hexdigest(),
                 'model_sha256': hashlib.sha256(model.read_bytes()).hexdigest(),
+                'door_model_sha256': hashlib.sha256(door_model.read_bytes()).hexdigest(),
+                'lift_model_sha256': hashlib.sha256(lift_model.read_bytes()).hexdigest(),
                 'test_sha256': hashlib.sha256(Path(__file__).with_suffix('.cpp.in').read_bytes()).hexdigest(),
                 'expected': expectation, 'output': result.stdout.strip(),
                 'temporary_mesh_export_removed': True, 'asset_embedded': False,

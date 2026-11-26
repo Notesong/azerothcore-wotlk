@@ -55,9 +55,25 @@ struct Model
         return mesh->IntersectRay(G3D::Ray(Local(ray.from), direction), length);
     }
 };
+constexpr uint32 GAMEOBJECT_TYPE_TRANSPORT = 11;
+struct GameObjectDisplayInfoEntry { char const* filename; };
+struct GameObjectTemplateRecord { uint32 displayId = 3031; };
+struct DisplayStore
+{
+    std::map<uint32, GameObjectDisplayInfoEntry> rows;
+    GameObjectDisplayInfoEntry const* LookupEntry(uint32 id) const
+    {
+        auto found = rows.find(id);
+        return found == rows.end() ? nullptr : &found->second;
+    }
+} sGameObjectDisplayInfoStore;
 struct Transport
 {
     Model* m_model;
+    uint32 type = 15;
+    GameObjectTemplateRecord info;
+    uint32 GetGoType() const { return type; }
+    GameObjectTemplateRecord const* GetGOInfo() const { return &info; }
     bool IsInWorld() const { return true; }
     bool IsInMap(Player const*) const { return true; }
     bool InSamePhase(Player const*) const { return true; }
@@ -103,7 +119,7 @@ int main(int argc, char** argv)
 {
     try
     {
-        Check(argc == 3, "mesh and expectation arguments required");
+        Check(argc == 5, "ship, expectation, door and lift meshes required");
         TransportFollowMesh mesh;
         Check(mesh.Load(argv[1]), "runtime local mesh loads");
         Check(mesh.TriangleCount() == 2931, "reviewed local mesh triangle count");
@@ -134,6 +150,34 @@ int main(int argc, char** argv)
         Check(!OwnedTransportContact(&above, &transport, true), "new contact cannot float above rail");
         Check(!OwnedTransportContact(nullptr, &transport, true), "null actor rejected");
         Check(!OwnedTransportContact(&edge, nullptr, true), "null transport rejected");
+        TransportFollowMesh doorMesh, liftMesh;
+        Check(doorMesh.Load(argv[3]), "runtime actual Undercity door mesh loads");
+        Check(doorMesh.TriangleCount() == 12, "reviewed door collision triangle count");
+        Check(liftMesh.Load(argv[4]), "runtime actual Undercity platform mesh loads");
+        Check(liftMesh.TriangleCount() == 68, "reviewed platform collision triangle count");
+        sGameObjectDisplayInfoStore.rows.emplace(462, GameObjectDisplayInfoEntry{
+            "WORLD\\GENERIC\\UNDEAD\\PASSIVE DOODADS\\UNDERCITYELEVATORS\\UNDEADELEVATORDOOR.MDX"});
+        sGameObjectDisplayInfoStore.rows.emplace(455, GameObjectDisplayInfoEntry{
+            "WORLD\\GENERIC\\UNDEAD\\PASSIVE DOODADS\\UNDERCITYELEVATORS\\UNDEADELEVATOR.MDX"});
+        Model doorModel{&doorMesh, {0.0f, 0.0f, 0.0f}, 0.0f};
+        Transport door{&doorModel};
+        door.type = GAMEOBJECT_TYPE_TRANSPORT;
+        door.info.displayId = 462;
+        Player capturedDoor = AtLocal(door, {0.916747987f, -1.216533899f, -0.825305939f});
+        Check(!OwnedTransportContact(&capturedDoor, &door, false), "actual captured door cannot retain passenger");
+        Check(!OwnedTransportContact(&capturedDoor, &door, true), "actual captured door cannot register passenger");
+        // The geometry itself was previously accepted; missing metadata keeps that existing behavior.
+        door.info.displayId = 999;
+        Check(OwnedTransportContact(&capturedDoor, &door, false), "unknown role keeps real registered geometry");
+        door.info.displayId = 462;
+        Model liftModel{&liftMesh, {0.0f, 0.0f, 0.0f}, 0.0f};
+        Transport lift{&liftModel};
+        lift.type = GAMEOBJECT_TYPE_TRANSPORT;
+        lift.info.displayId = 455;
+        // This independently probed platform surface is not a claim about the live platform position.
+        Player platformInterior = AtLocal(lift, {0.0f, 0.0f, -0.463952f});
+        Check(OwnedTransportContact(&platformInterior, &lift, false), "actual platform can retain passenger");
+        Check(OwnedTransportContact(&platformInterior, &lift, true), "actual platform may register passenger");
         std::cout << "actual carrier footprint checks passed: " << checks << '\n';
         return 0;
     }

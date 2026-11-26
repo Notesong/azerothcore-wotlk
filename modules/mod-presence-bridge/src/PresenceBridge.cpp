@@ -2138,6 +2138,22 @@ bool OwnedTransportContact(Player const* player, Transport const* transport, boo
     if (!player || !transport || !transport->IsInWorld() || !transport->IsInMap(player)
         || !transport->InSamePhase(player) || !transport->m_model || !transport->m_model->isEnabled())
         return false;
+    if (transport->GetGoType() == GAMEOBJECT_TYPE_TRANSPORT)
+        if (auto model = sGameObjectDisplayInfoStore.LookupEntry(transport->GetGOInfo()->displayId);
+            model && model->filename)
+        {
+            std::string asset = model->filename;
+            auto separator = asset.find_last_of("\\/");
+            if (separator != std::string::npos)
+                asset.erase(0, separator + 1);
+            for (char& character : asset)
+                if (character >= 'A' && character <= 'Z')
+                    character = char(character - 'A' + 'a');
+            // The synchronized lift door is moving collision, not the passenger platform.
+            // Keep it resolvable for normal removal of an existing wrong attachment.
+            if (asset == "undeadelevatordoor.mdx")
+                return false;
+        }
     float x = player->GetPositionX();
     float y = player->GetPositionY();
     float feetZ = player->GetPositionZ() - player->GetHoverHeight();

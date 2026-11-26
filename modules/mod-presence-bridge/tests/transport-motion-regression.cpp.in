@@ -19,6 +19,20 @@ using uint64 = std::uint64_t;
 constexpr uint32 MOVEMENTFLAG_ONTRANSPORT = 1;
 constexpr uint32 UNIT_FLAG_TAXI_FLIGHT = 2;
 constexpr uint32 LINEOFSIGHT_ALL_CHECKS = 0;
+constexpr uint32 GAMEOBJECT_TYPE_TRANSPORT = 11;
+struct DisplayInfo
+{
+    char const* filename;
+};
+struct DisplayStore
+{
+    std::map<uint32, DisplayInfo> records;
+    DisplayInfo const* LookupEntry(uint32 id) const
+    {
+        auto found = records.find(id);
+        return found == records.end() ? nullptr : &found->second;
+    }
+} sGameObjectDisplayInfoStore;
 constexpr double M_PI = 3.14159265358979323846;
 namespace VMAP { enum class ModelIgnoreFlags { Nothing }; }
 namespace G3D
@@ -109,6 +123,19 @@ struct Transport : Position
     Model* m_model = nullptr;
     bool world = true, phase = true;
     float orientation = 0;
+    struct Template
+    {
+        uint32 displayId = 3031;
+    } info;
+    uint32 goType = 15;
+    uint32 GetGoType() const
+    {
+        return goType;
+    }
+    Template const* GetGOInfo() const
+    {
+        return &info;
+    }
     int adds = 0, removes = 0;
     std::set<Player*> passengers;
     std::function<void()> onAdd, onRemove;
@@ -569,6 +596,65 @@ int main()
         check(OwnedTransportContact(&f.player, &f.boat, false));
         check(!OwnedTransportContact(&f.player, &f.boat));
         check(f.reconcile() && f.boat.adds == 0 && f.player.disable == 0);
+    }
+    for (char const* asset : {"UNDEADELEVATORDOOR.MDX", "World\\Undercity\\UndeadElevatorDoor.mdx",
+        "world/undercity/UNDEADELEVATORDOOR.MDX"})
+    {
+        Fixture f;
+        f.boat.goType = GAMEOBJECT_TYPE_TRANSPORT;
+        f.boat.info.displayId = 462;
+        sGameObjectDisplayInfoStore.records[462] = {asset};
+        check(!OwnedTransportContact(&f.player, &f.boat, false));
+        check(!OwnedTransportContact(&f.player, &f.boat, true));
+        check(f.reconcile() && !f.player.transport && f.boat.adds == 0 && f.player.disable == 0);
+        f.board();
+        check(f.reconcile() && !f.player.transport && f.boat.removes == 1);
+        check(!f.player.onTransport && !f.player.m_movementInfo.transport.guid);
+        check(f.player.disable == 1 && f.player.stops == 1 && !f.player.oldSpline);
+        check(f.player.x == 0 && f.player.y == 0 && f.player.z == 0);
+    }
+    for (char const* asset : std::array<char const*, 5>{"UNDEADELEVATOR.MDX", "another_elevatordoor.mdx",
+        "UNDEADELEVATORDOOR.MDX.extra", "", nullptr})
+    {
+        Fixture f;
+        f.boat.goType = GAMEOBJECT_TYPE_TRANSPORT;
+        f.boat.info.displayId = 455;
+        sGameObjectDisplayInfoStore.records[455] = {asset};
+        check(OwnedTransportContact(&f.player, &f.boat, true));
+        check(f.reconcile() && f.player.transport == &f.boat && f.boat.adds == 1);
+        check(f.reconcile() && f.boat.removes == 0 && f.boat.adds == 1);
+    }
+    {
+        Fixture f;
+        f.boat.goType = GAMEOBJECT_TYPE_TRANSPORT;
+        f.boat.info.displayId = 99999;
+        check(OwnedTransportContact(&f.player, &f.boat, true));
+        check(f.reconcile() && f.player.transport == &f.boat);
+    }
+    {
+        Fixture f;
+        f.boat.info.displayId = 462;
+        sGameObjectDisplayInfoStore.records[462] = {"UNDEADELEVATORDOOR.MDX"};
+        check(OwnedTransportContact(&f.player, &f.boat, true));
+        check(f.reconcile() && f.player.transport == &f.boat);
+    }
+    {
+        Fixture f;
+        Transport platform;
+        platform.guid.value = 8;
+        platform.map = &f.map;
+        platform.m_model = &f.model;
+        platform.goType = GAMEOBJECT_TYPE_TRANSPORT;
+        platform.info.displayId = 455;
+        sGameObjectDisplayInfoStore.records[455] = {"UNDEADELEVATOR.MDX"};
+        f.boat.goType = GAMEOBJECT_TYPE_TRANSPORT;
+        f.boat.info.displayId = 462;
+        f.map.transports.insert(&platform);
+        f.board();
+        check(f.reconcile() && f.player.transport == &platform);
+        check(f.boat.removes == 1 && f.boat.adds == 1 && platform.adds == 1);
+        check(!f.boat.passengers.contains(&f.player) && platform.passengers.contains(&f.player));
+        check(f.player.m_movementInfo.transport.guid == platform.guid);
     }
     std::cout << checks << " actual extracted passenger reconciliation checks passed\n";
 }
