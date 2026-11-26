@@ -2248,7 +2248,17 @@ The regression reproduced a normal scene falling back to wait-only. The correcte
 fits the full adventure view in 11,166 bytes. The controller-only repair passed 261 affected
 checks and 19 isolated deployment checks; the realm and model servers stayed up, with saved
 settings preserved. A fresh Qwen request retained useful actions in 10,761 bytes, and Qwen
-chose Adventure toward Aurenne again. Fighting and corpse-loot behavior remain a live check.
+chose Adventure toward Aurenne again. The first pass restored an accepted attack and Judgement, but a second post-combat view still
+exceeded the working budget. The follow-up also compacts redundant source-count metadata,
+empty receipts and auxiliary copies on referenced entities. Exact target geometry/actions,
+current casts and nondefault/unknown transport facts remain intact.
+
+The captured free-for-all Stormsnout was lootable at 0.8 yards with seven free general bag
+slots. Its reconstructed final replay retains the exact loot action, active Adventure goal
+and full Moon instruction in 11,147 bytes. The follow-up passed 172 affected checks and 19
+isolated rollout checks, with no realm or model-server restart. Subsequent live reviews retained
+normal action views and an active Adventure goal. A live pickup and consecutive fights remain
+playtests; an offered loot action is not proof of stored items.
 
 Native Follow tracks position. Adventure is the model-chosen standing intention that adds
 assistance and safe nearby looting. A controller restart clears that in-memory intention;

@@ -1694,5 +1694,28 @@
     "LiveContextBytes": 10761,
     "ModelChosenAdventureActive": true,
     "LiveAssistAndLootPlaytestPending": true
+  },
+  "LastBodyPostcombatContextRepairUTC": "2026-11-26T05:24:02.302955+00:00",
+  "BodyPostcombatContextRepair": {
+    "Scope": "native_body_reference_pressure_v1",
+    "PresenceSnapshot": "871fd464544fabbe987a9ed33b86c174134b16dd",
+    "PreviousPresenceSnapshot": "3400b42a0ceb14d6eac1f3897edfaced053956cb",
+    "SourceFreezeSHA256": "2b6808df87527a42473481dd5fb2a271a576de8443ef6e84996095e102f7ab76",
+    "ProductionMaxContextBytes": 12288,
+    "FullMoonPendingUnknownFactsAndExactGeometryPreserved": true,
+    "NewActionScopeOrExecutionPolicy": false,
+    "RealmRestarted": false,
+    "ModelsSettingsAndServerProcessesPreserved": true,
+    "AffectedOfflineChecks": 172,
+    "DeploymentOfflineChecks": 19,
+    "ReconstructedCapturedCorpseWorldSequence": 2440,
+    "ReconstructedCapturedCorpseBodySequence": 2435,
+    "ReconstructedReplayAfterBytes": 11147,
+    "ReconstructedExactLootActionRetained": true,
+    "CapturedFreeGeneralBagSlots": 7,
+    "LiveNormalBodyReviewsVerified": true,
+    "ModelChosenAdventureActive": true,
+    "ActualLootPickupConfirmed": false,
+    "ConsecutiveFightAndLootPlaytestPending": true
   }
 }

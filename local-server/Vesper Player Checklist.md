@@ -1238,4 +1238,12 @@ that earlier test state; they are not the current running state.
   and real HTTP/report-TTL permission-binding cases; pass 19 fake deployment lifecycle checks.
 - [x] Install the three reviewed source/test files without restarting the realm or model servers.
 - [x] Verify a fresh normal Qwen request and model-chosen active Adventure toward Aurenne.
-- [ ] Verify assisting and nearby corpse looting in the current play session without another instruction.
+- [x] Observe one accepted attack and Judgement after the first pass; identify a second post-combat
+  budget failure before claiming the whole player loop repaired.
+- [x] Compact redundant source counts, empty receipts and auxiliary referenced-entity copies while
+  preserving exact geometry/actions, current casts, unknown transport and active Moon instructions.
+- [x] Verify the reconstructed lootable Stormsnout case retains its exact loot action and active goal;
+  seven free bag slots rule out a full-bag explanation in the captured case.
+- [x] Pass 172 affected checks and 19 rollout checks; install the follow-up without a realm restart.
+- [x] Observe repeated normal Body views and an active model-chosen Adventure goal after the follow-up.
+- [ ] Verify consecutive fights and actual corpse-item pickup without another instruction.
