@@ -1205,7 +1205,9 @@ that earlier test state; they are not the current running state.
 - [x] Pass 280 native checks (257 extracted plus 23 actual mesh cases) and 76 native-only
   operator checks. No action/schema, model, Moon or settings change.
 - [x] Install the reviewed role filter with clean restart and the current captured Full/Social profile.
-- [ ] Verify no door attachment during ordinary lift boarding, a complete ride and clean exit.
+- [x] Verify one upward boarding/ride/exit reported by Aurenne; the fresh endpoint has
+  both characters off transport together with Follow14 active toward Aurenne.
+- [ ] Verify downward and repeated rides and remaining transport edge cases.
   Earlier boat observations and remaining transport playtests keep their existing status.
 
 - [x] Confirm after startup that Vesper is alive, no longer registered on a door, and

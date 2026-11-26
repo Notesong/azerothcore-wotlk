@@ -1620,13 +1620,18 @@
     "LiveStartupVerified": true,
     "ControllerRestoreVerified": true,
     "LiveDoorDetachmentVerified": false,
-    "LiveElevatorRidePlaytestPending": true,
+    "LiveElevatorRidePlaytestPending": false,
     "EvidenceDirectory": "elevator-carrier-2026-11-25/evidence",
     "NativeReleaseReceipt": "elevator-carrier-2026-11-25/native-release-receipt.json",
     "SettingsAndConfigsRestoreVerified": true,
     "LiveDoorAttachmentAbsentVerified": true,
     "NativeFollowActivePostStartup": true,
     "RuntimeProof": "elevator-carrier-2026-11-25/runtime-verification.json",
-    "CompletedUTC": "2026-11-26T03:32:01.340274+00:00"
+    "CompletedUTC": "2026-11-26T03:32:01.340274+00:00",
+    "OneUpwardBoardingRideExitUserConfirmed": true,
+    "PostRideProximityAndFollowVerified": true,
+    "DownwardRideVerified": false,
+    "RepeatedRideReliabilityPending": true,
+    "LiveRideProof": "elevator-carrier-2026-11-25/upward-ride-playtest.json"
   }
 }

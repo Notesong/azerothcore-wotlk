@@ -2201,6 +2201,7 @@ choices, Moon protection and server settings are unchanged.
 
 The update passed 280 native checks (257 extracted checks and 23 actual door/lift/ship
 mesh cases), plus 76 native-only operator checks. Source:
-cbb88bc92d821f155a2502e81dc8dd34cea9b7e3. Installation is not proof of an elevator ride:
-fresh boarding, riding and disembarking still need live verification, along with the
-previously recorded wider boat and lift checks.
+cbb88bc92d821f155a2502e81dc8dd34cea9b7e3. Aurenne confirmed one upward trip: Vesper
+boarded and exited. The fresh endpoint showed both characters off transport together,
+with native Follow14 still targeting Aurenne. This is one successful run; downward and
+repeated rides, along with the wider boat checks, remain pending.
