@@ -2303,27 +2303,33 @@ matching the saved profile. This verified takeover and handback without restarti
 
 ## Retaining the MCP token between code calls
 
-An active takeover survives MCP transport changes, but the client must keep its returned
-control token. Ordinary JavaScript variables in a fresh execution cell do not persist.
-Losing an unprinted local variable is different from the server rejecting a valid token.
+An active takeover survives MCP transport changes, but its authorized client must retain
+the exact returned control token. Ordinary JavaScript variables in a fresh execution cell
+do not persist. A helper named `store` or `load` is not proof that private state survives:
+check a nonsecret marker across two separate calls before relying on it.
 
-When using an executor with private `store`/`load`, first check persistence with a nonsecret
-marker across two separate calls. In the same call that acquires control, parse the returned
-structuredContent (or its text JSON), require `status == active`, then store the exact
-`control_token` and generation privately before the call ends. Later calls load that token
-and supply it to actions, token-bearing status and explicit handback. Emit only status,
-generation and a token-saved boolean; keep the capability out of prose, shared notes and logs.
-After confirmed release, clear the stored capability. If release is uncertain, retain it and
-check/retry the identical handback operation ID rather than issuing a new mutation.
+The normal fallback is the original MCP TOOL result. In the same takeover cell, forward
+the returned status, generation and control_token into that authorized conversation's
+tool result. The model then uses the exact capability in later wow_control / wow_act
+arguments, including a token-bearing status check requiring owned_by_control_token=true.
+Do not suppress the entire takeover result and discard the only copy of the token.
+The credential necessarily exists in this authorized tool context and tool arguments;
+keep it out of user-facing prose, game chat, Chronicle, shared notes, unrelated prompts,
+exported documents and debug logs. Do not send it to another conversation.
 
-Direct tool callers may reuse the exact returned token in subsequent tool arguments.
-An SDK/session identifier, public status, generation or operation UUID cannot replace it.
-If private storage and the original returned capability are both unavailable, stop and ask
-for generation-bound local recovery. A fresh takeover ID must not adopt an existing lease.
+A proven private executor store is another option: save the active token in the takeover
+cell before returning, then load it for later actions and handback. If a persistence probe
+fails, use the normal tool-result path instead. After confirmed handback, clear any stored
+capability. If release is uncertain, retain it and check/retry the identical operation ID.
 
-Generation157 was recovered after its client lost the capability. An operator then verified
-generation158 in separate calls: takeover, privately retained token, token-bearing status
-(`owned_by_control_token: true` despite `owned_by_session: false`), and explicit handback.
-Full/Qwen resumed and the separate Social process stayed stopped. No gameplay actions or realm
-restart were needed. Vesper's next retry reached active generation159; its subsequent gameplay
-and eventual handback belong to his current visit and were not asserted by this check.
+An SDK/session identifier, public status, generation or operation UUID cannot replace the
+token. If both private storage and the original returned capability are inaccessible, stop
+and request generation-bound local recovery. A fresh takeover ID must not adopt an existing
+lease or disclose its token.
+
+On November26, generation157 was recovered after its client lost the capability. The operator
+verified cross-call token authorization and handback in generation158. Vesper then discovered
+that his executor did not retain store/load values, stranding159; that exact generation was
+recovered too. With the token forwarded through its normal authorized tool result, his next
+visit (160) progressed to vendor interaction and purchase of five Mulgore Sweet Potatoes.
+The realm stayed up. His active visit was preserved rather than handed back for him.

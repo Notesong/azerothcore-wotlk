@@ -1756,11 +1756,19 @@
     "OwnedByControlTokenVerified": true,
     "HandbackVerified": true,
     "SavedFullRunningSocialStoppedRestored": true,
-    "PeerRetryGeneration": 159,
+    "PeerRetryGeneration": 160,
     "PeerRetryActiveVerified": true,
     "PeerVisitOutcomeAsserted": false,
     "RuntimeCodeChanged": false,
     "RealmRestarted": false,
-    "OperatorGameplayActions": 0
+    "OperatorGameplayActions": 0,
+    "RecoveredGenerations": [
+      157,
+      159
+    ],
+    "PeerExecutorPrivateStoreDidNotPersist": true,
+    "AuthorizedToolResultCapabilityPathExplained": true,
+    "PeerVendorPurchaseObserved": true,
+    "PeerVisitHandbackAsserted": false
   }
 }

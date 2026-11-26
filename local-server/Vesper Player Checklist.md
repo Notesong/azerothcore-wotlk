@@ -1269,4 +1269,8 @@ that earlier test state; they are not the current running state.
   including token-bearing ownership proof and explicit handback (generation158).
 - [x] Explain fresh execution-cell variables versus persistent private storage and safe
   recovery when the original capability is lost; preserve the existing ownership boundary.
-- [x] Coordinate with Vesper in Cooking Progress Update; his fresh retry reached active159.
+- [x] Recover159 after Vesper demonstrated that his executor did not preserve store/load state.
+- [x] Use the original authorized tool result as the cross-call capability path; preserve
+  the existing token proof and keep credentials out of prose/shared notes.
+- [x] Observe Vesper's next active visit (160) open the vendor and buy five Mulgore Sweet Potatoes;
+  preserve his control while he continues cooking.
