@@ -12,15 +12,49 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <vector>
 namespace Json = boost::json;
 using uint32 = std::uint32_t;
 using uint64 = std::uint64_t;
 constexpr uint32 MOVEMENTFLAG_ONTRANSPORT = 1;
 constexpr uint32 UNIT_FLAG_TAXI_FLIGHT = 2;
+constexpr uint32 LINEOFSIGHT_ALL_CHECKS = 0;
+constexpr double M_PI = 3.14159265358979323846;
 namespace VMAP { enum class ModelIgnoreFlags { Nothing }; }
 namespace G3D
 {
-struct Vector3 { float x, y, z; Vector3(float a, float b, float c) : x(a), y(b), z(c) {} };
+struct Vector3
+{
+    float x, y, z;
+    Vector3(float a, float b, float c) : x(a), y(b), z(c) { }
+    Vector3 operator+(Vector3 const& other) const
+    {
+        return {x + other.x, y + other.y, z + other.z};
+    }
+    Vector3 operator-(Vector3 const& other) const
+    {
+        return {x - other.x, y - other.y, z - other.z};
+    }
+    Vector3 operator*(float value) const
+    {
+        return {x * value, y * value, z * value};
+    }
+    Vector3 operator/(float value) const
+    {
+        return {x / value, y / value, z / value};
+    }
+    Vector3& operator*=(float value)
+    {
+        x *= value;
+        y *= value;
+        z *= value;
+        return *this;
+    }
+    float length() const
+    {
+        return std::sqrt(x * x + y * y + z * z);
+    }
+};
 struct Ray { Vector3 origin, direction; Ray(Vector3 a, Vector3 b) : origin(a), direction(b) {} };
 }
 struct Guid
@@ -40,14 +74,23 @@ struct Position
     float GetPositionY() const { return y; }
     float GetPositionZ() const { return z; }
 };
+namespace Movement { using PointsArray = std::vector<G3D::Vector3>; }
 struct Model
 {
     float surface = 0, slopeX = 0, slopeY = 0, curve = 0, raisedNeighbor = 0;
     bool enabled = true, hit = true, partialEdge = false;
+    float ringRaised = 0;
+    std::function<bool(float, float)> supported;
     bool isEnabled() const { return enabled; }
     bool intersectRay(G3D::Ray const& ray, float& distance, bool, uint32, VMAP::ModelIgnoreFlags) const
     {
+        if (std::abs(ray.direction.x) > 0.00001f || std::abs(ray.direction.y) > 0.00001f)
+            return false; // Synthetic flat floors do not intersect the elevated body corridor.
+        if (supported && !supported(ray.origin.x, ray.origin.y))
+            return false;
         float height = surface + slopeX * ray.origin.x + slopeY * ray.origin.y + curve * std::abs(ray.origin.x);
+        if (ray.origin.x > 0.3f)
+            height += ringRaised;
         if (ray.origin.x > 0.1f)
             height += raisedNeighbor;
         float hitDistance = ray.origin.z - height;
@@ -65,6 +108,7 @@ struct Transport : Position
     Map* map = nullptr;
     Model* m_model = nullptr;
     bool world = true, phase = true;
+    float orientation = 0;
     int adds = 0, removes = 0;
     std::set<Player*> passengers;
     std::function<void()> onAdd, onRemove;
@@ -75,10 +119,39 @@ struct Transport : Position
     float GetExactDistSq(float a, float b, float c) const
     { return (x-a)*(x-a)+(y-b)*(y-b)+(z-c)*(z-c); }
     std::set<Player*> const& GetPassengers() const { return passengers; }
+    void CalculatePassengerPosition(float& px, float& py, float& pz) const
+    {
+        float localX = px, localY = py;
+        px = x + localX * std::cos(orientation) - localY * std::sin(orientation);
+        py = y + localX * std::sin(orientation) + localY * std::cos(orientation);
+        pz += z;
+    }
+    void CalculatePassengerOffset(float& px, float& py, float& pz) const
+    {
+        float dx = px - x, dy = py - y;
+        px = dx * std::cos(orientation) + dy * std::sin(orientation);
+        py = -dx * std::sin(orientation) + dy * std::cos(orientation);
+        pz -= z;
+    }
     void AddPassenger(Player* player, bool withAll);
     void RemovePassenger(Player* player, bool withAll);
 };
-struct Map { std::set<Transport*> transports; auto const& GetAllTransports() const { return transports; } };
+struct Map
+{
+    std::set<Transport*> transports;
+    bool dock = false, bodyBlocked = false;
+    float dockEdge = 0.8f;
+    auto const& GetAllTransports() const { return transports; }
+    float GetHeight(uint32, float px, float, float, bool, float) const
+    {
+        return dock && px <= dockEdge ? 0.0f : -10000.0f;
+    }
+    bool isInLineOfSight(float, float, float, float, float, float, uint32, uint32,
+        VMAP::ModelIgnoreFlags) const { return !bodyBlocked; }
+    bool isInLineOfSight(float, float, float, float, float, float, uint32,
+        VMAP::ModelIgnoreFlags) const { return !bodyBlocked; }
+    Map const& GetDynamicMapTree() const { return *this; }
+};
 struct MotionMaster
 {
     int clears = 0;
@@ -104,6 +177,7 @@ struct Player : Position
     bool onTransport = false, taxiFlag = false, oldSpline = true;
     float hover = 0, radius = 0.6f;
     float GetCollisionRadius() const { return radius; }
+    float GetCollisionHeight() const { return 2.0f; }
     uint32 phaseMask = 1;
     int disable = 0, stops = 0;
     float GetPositionX() const { return x; }
@@ -130,7 +204,9 @@ void Transport::AddPassenger(Player* player, bool withAll)
     assert(withAll && !player->transport); // Detect the real nested-lock hazard.
     ++adds; passengers.insert(player); player->transport = this; player->onTransport = true;
     player->m_movementInfo.transport.guid = guid;
-    player->m_movementInfo.transport.pos = {player->x-x, player->y-y, player->z-z};
+    float px = player->x, py = player->y, pz = player->z;
+    CalculatePassengerOffset(px, py, pz);
+    player->m_movementInfo.transport.pos = {px, py, pz};
     if (onAdd) onAdd();
 }
 void Transport::RemovePassenger(Player* player, bool withAll)
@@ -144,7 +220,9 @@ void Transport::RemovePassenger(Player* player, bool withAll)
     if (onRemove) onRemove();
 }
 struct Actor { std::unique_ptr<Session> session = std::make_unique<Session>(); std::string phase = "ready", motionId; };
+using Unit = Player;
 @@CONTACT@@
+@@TRANSITION@@
 struct Bridge
 {
     std::map<std::string, std::shared_ptr<Actor>> _actors;
@@ -323,7 +401,10 @@ int main()
     for (float slope : {0.0f, 0.57735f, 1.0f, 1.7320f})
     {
         Fixture f; f.model.slopeX = slope;
-        check(f.reconcile()); check(f.player.transport == &f.boat && f.boat.adds == 1);
+        check(OwnedTransportContact(&f.player, &f.boat, false)); // Registered contact behavior stays unchanged.
+        check(f.reconcile());
+        check(slope <= 1.0f ? f.player.transport == &f.boat && f.boat.adds == 1
+            : f.player.transport == nullptr && f.boat.adds == 0);
     }
     for (float slope : {2.0f, 3.73205f, 10.7f})
     {
@@ -370,6 +451,124 @@ int main()
     {
         Fixture f; f.board(); f.model.curve = 0.5f;
         check(f.reconcile()); check(f.player.transport == &f.boat && f.boat.removes == 0);
+    }
+    {
+        Fixture f;
+        f.player.radius = 0.75f;
+        f.model.supported = [](float px, float)
+        {
+            return px >= 0.0f;
+        };
+        f.player.x = 0.25f;
+        check(OwnedTransportContact(&f.player, &f.boat, false));
+        check(!OwnedTransportContact(&f.player, &f.boat));
+        check(f.reconcile());
+        check(!f.player.transport && f.boat.adds == 0 && f.player.disable == 0 && f.player.stops == 0);
+        check(f.player.oldSpline); // A supported boarding step must keep its world frame until fully aboard.
+        f.map.dock = true;
+        Position lead{2.0f, 0.0f, 0.0f};
+        unsigned segments = 0;
+        while (!f.player.transport && segments < 8)
+        {
+            Movement::PointsArray path;
+            check(BuildTransportTransitionPath(&f.boat, &f.player, lead, path));
+            check(path.size() >= 2 && (path.back() - path.front()).length() <= 0.5001f);
+            f.player.x = path.back().x;
+            f.player.y = path.back().y;
+            f.player.z = path.back().z;
+            ++segments;
+            check(f.reconcile());
+        }
+        check(f.player.transport == &f.boat && segments <= 3);
+        check(f.boat.adds == 1 && f.player.disable == 1 && f.player.stops == 1);
+        check(f.player.x >= f.player.radius && f.player.z == 0.0f);
+        check(f.reconcile() && f.boat.adds == 1);
+    }
+    {
+        Fixture f;
+        f.player.radius = 0.75f;
+        f.player.x = 0.25f;
+        f.model.supported = [](float px, float)
+        {
+            return px >= 0.0f;
+        };
+        Movement::PointsArray path;
+        check(!BuildTransportTransitionPath(&f.boat, &f.player, Position{2, 0, 0}, path));
+        check(f.reconcile() && f.boat.adds == 0 && f.player.oldSpline);
+        f.map.dock = true;
+        f.map.bodyBlocked = true;
+        check(!BuildTransportTransitionPath(&f.boat, &f.player, Position{2, 0, 0}, path));
+    }
+    for (float radius : {0.0f, -0.1f, std::numeric_limits<float>::infinity(),
+        std::numeric_limits<float>::quiet_NaN()})
+    {
+        Fixture f;
+        f.player.radius = radius;
+        check(!OwnedTransportContact(&f.player, &f.boat));
+        check(f.reconcile() && f.boat.adds == 0 && f.player.disable == 0);
+    }
+    {
+        Fixture f;
+        f.player.radius = 0.75f;
+        f.model.ringRaised = 1.0f;
+        check(OwnedTransportContact(&f.player, &f.boat, false));
+        check(!OwnedTransportContact(&f.player, &f.boat));
+        check(f.reconcile() && f.boat.adds == 0 && f.player.oldSpline);
+    }
+    {
+        Fixture f;
+        f.player.radius = 0.75f;
+        f.model.supported = [](float px, float py)
+        {
+            return !(px > 0.5f && py < 0.1f);
+        };
+        check(OwnedTransportContact(&f.player, &f.boat, false));
+        check(!OwnedTransportContact(&f.player, &f.boat));
+        f.board();
+        check(f.reconcile() && f.player.transport == &f.boat && f.boat.removes == 0);
+    }
+    {
+        Fixture f;
+        f.player.radius = 0.75f;
+        f.boat.x = 100;
+        f.boat.y = -40;
+        f.boat.z = 12;
+        f.boat.orientation = float(M_PI / 2.0);
+        f.model.surface = 12;
+        f.model.supported = [&f](float px, float py)
+        {
+            float pz = 12;
+            f.boat.CalculatePassengerOffset(px, py, pz);
+            return px >= 0.0f;
+        };
+        f.player.x = 0.25f;
+        f.player.y = 0;
+        f.player.z = 0;
+        f.boat.CalculatePassengerPosition(f.player.x, f.player.y, f.player.z);
+        check(f.reconcile() && !f.player.transport && f.player.oldSpline);
+        f.player.x = 1;
+        f.player.y = 0;
+        f.player.z = 0;
+        f.boat.CalculatePassengerPosition(f.player.x, f.player.y, f.player.z);
+        check(f.reconcile() && f.player.transport == &f.boat);
+        check(std::abs(f.player.m_movementInfo.transport.pos.x - 1.0f) < 0.001f);
+        check(std::abs(f.player.m_movementInfo.transport.pos.y) < 0.001f);
+    }
+    {
+        Fixture f;
+        f.boat.orientation = std::numeric_limits<float>::quiet_NaN();
+        check(OwnedTransportContact(&f.player, &f.boat, false));
+        check(!OwnedTransportContact(&f.player, &f.boat));
+        check(f.reconcile() && f.boat.adds == 0 && f.player.disable == 0);
+    }
+    {
+        Fixture f;
+        f.boat.x = std::numeric_limits<float>::max();
+        f.player.x = f.boat.x;
+        f.player.radius = std::numeric_limits<float>::max();
+        check(OwnedTransportContact(&f.player, &f.boat, false));
+        check(!OwnedTransportContact(&f.player, &f.boat));
+        check(f.reconcile() && f.boat.adds == 0 && f.player.disable == 0);
     }
     std::cout << checks << " actual extracted passenger reconciliation checks passed\n";
 }

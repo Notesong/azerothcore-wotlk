@@ -2183,7 +2183,34 @@ bool OwnedTransportContact(Player const* player, Transport const* transport, boo
         return !requireFullSupport; // Adjacent stairs/rails do not prove the registered center floor invalid.
     float slopeX = (surfaces[0] - surfaces[1]) / (2.0f * radius);
     float slopeY = (surfaces[2] - surfaces[3]) / (2.0f * radius);
-    return std::hypot(slopeX, slopeY) <= maximumSlope;
+    bool walkablePatch = std::hypot(slopeX, slopeY) <= maximumSlope;
+    if (!requireFullSupport || !walkablePatch)
+        return walkablePatch;
+
+    // Keep the validated world boarding spline until this carrier supports the
+    // full footprint used by native Follow. A tiny rail patch must not switch frames early.
+    float bodyRadius = player->GetCollisionRadius();
+    if (!std::isfinite(bodyRadius) || bodyRadius <= 0.0f)
+        return false;
+    float localX = x, localY = y, localZ = center;
+    transport->CalculatePassengerOffset(localX, localY, localZ);
+    if (!std::isfinite(localX) || !std::isfinite(localY) || !std::isfinite(localZ))
+        return false;
+    for (uint32 sample = 0; sample < 8; ++sample)
+    {
+        float angle = float(sample) * float(M_PI / 4.0f);
+        float atX = localX + std::cos(angle) * bodyRadius;
+        float atY = localY + std::sin(angle) * bodyRadius;
+        float atZ = localZ;
+        transport->CalculatePassengerPosition(atX, atY, atZ);
+        if (!std::isfinite(atX) || !std::isfinite(atY) || !std::isfinite(atZ))
+            return false;
+        float surface;
+        if (!surfaceAt(atX, atY, atZ + 0.6f, atZ - 0.6f, surface)
+            || std::fabs(surface - center) > 0.6f)
+            return false;
+    }
+    return true;
 }
 
 Transport* OwnedTransportSupport(Player* player)

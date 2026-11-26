@@ -1,0 +1,145 @@
+#define _USE_MATH_DEFINES
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+namespace G3D
+{
+struct Vector3
+{
+    float x, y, z;
+    Vector3(float a = 0, float b = 0, float c = 0) : x(a), y(b), z(c) { }
+    Vector3 operator+(Vector3 const& other) const { return {x + other.x, y + other.y, z + other.z}; }
+    Vector3 operator-(Vector3 const& other) const { return {x - other.x, y - other.y, z - other.z}; }
+    Vector3 operator*(float value) const { return {x * value, y * value, z * value}; }
+};
+struct Ray
+{
+    Vector3 from, dir;
+    Ray(Vector3 a, Vector3 b) : from(a), dir(b) { }
+};
+}
+#include "transport-footprint-mesh.h"
+using uint32 = std::uint32_t;
+namespace VMAP { enum class ModelIgnoreFlags { Nothing }; }
+struct Player
+{
+    G3D::Vector3 position;
+    float hover = 0, radius = 0.75f;
+    float GetPositionX() const { return position.x; }
+    float GetPositionY() const { return position.y; }
+    float GetPositionZ() const { return position.z; }
+    float GetHoverHeight() const { return hover; }
+    float GetCollisionRadius() const { return radius; }
+    uint32 GetPhaseMask() const { return 1; }
+};
+struct Model
+{
+    TransportFollowMesh* mesh;
+    G3D::Vector3 origin;
+    float orientation = 0;
+    bool isEnabled() const { return true; }
+    G3D::Vector3 Local(G3D::Vector3 point) const
+    {
+        float dx = point.x - origin.x, dy = point.y - origin.y;
+        return {dx * std::cos(orientation) + dy * std::sin(orientation),
+                -dx * std::sin(orientation) + dy * std::cos(orientation), point.z - origin.z};
+    }
+    bool intersectRay(G3D::Ray const& ray, float& length, bool, uint32, VMAP::ModelIgnoreFlags) const
+    {
+        float c = std::cos(orientation), s = std::sin(orientation);
+        G3D::Vector3 direction(ray.dir.x * c + ray.dir.y * s, -ray.dir.x * s + ray.dir.y * c, ray.dir.z);
+        return mesh->IntersectRay(G3D::Ray(Local(ray.from), direction), length);
+    }
+};
+struct Transport
+{
+    Model* m_model;
+    bool IsInWorld() const { return true; }
+    bool IsInMap(Player const*) const { return true; }
+    bool InSamePhase(Player const*) const { return true; }
+    float GetExactDistSq(float x, float y, float z) const
+    {
+        G3D::Vector3 delta = G3D::Vector3(x, y, z) - m_model->origin;
+        return delta.x * delta.x + delta.y * delta.y + delta.z * delta.z;
+    }
+    void CalculatePassengerPosition(float& x, float& y, float& z) const
+    {
+        float c = std::cos(m_model->orientation), s = std::sin(m_model->orientation);
+        float first = x * c - y * s + m_model->origin.x;
+        y = y * c + x * s + m_model->origin.y;
+        x = first;
+        z += m_model->origin.z;
+    }
+    void CalculatePassengerOffset(float& x, float& y, float& z) const
+    {
+        G3D::Vector3 local = m_model->Local({x, y, z});
+        x = local.x;
+        y = local.y;
+        z = local.z;
+    }
+};
+@@CONTACT@@
+static unsigned checks = 0;
+static void Check(bool value, char const* message)
+{
+    ++checks;
+    if (!value)
+        throw std::runtime_error(message);
+}
+static Player AtLocal(Transport const& transport, G3D::Vector3 local, float hover = 0)
+{
+    local.z += hover;
+    transport.CalculatePassengerPosition(local.x, local.y, local.z);
+    Player player;
+    player.position = local;
+    player.hover = hover;
+    return player;
+}
+int main(int argc, char** argv)
+{
+    try
+    {
+        Check(argc == 3, "mesh and expectation arguments required");
+        TransportFollowMesh mesh;
+        Check(mesh.Load(argv[1]), "runtime local mesh loads");
+        Check(mesh.TriangleCount() == 2931, "reviewed local mesh triangle count");
+        bool legacy = std::string(argv[2]) == "legacy";
+        Model model{&mesh, {-12406.890625f, 211.83767700195312f, 49.69843292236328f}, 1.6086636781692505f};
+        Transport transport{&model};
+        Player edge;
+        edge.position = {-12406.873046875f, 208.30712890625f, 32.506591796875f};
+        Check(OwnedTransportContact(&edge, &transport, false), "actual113 registered edge keeps true contact");
+        Check(OwnedTransportContact(&edge, &transport, true) == legacy,
+            "actual113 new registration follows footprint gate");
+        Model movedModel{&mesh, {-12405.615234375f, 192.2373046875f, 49.917999267578125f}, 1.6619062423706055f};
+        Transport movedTransport{&movedModel};
+        Player movedEdge;
+        movedEdge.position = {-12405.4091796875f, 188.7126922607422f, 32.726158142089844f};
+        Check(OwnedTransportContact(&movedEdge, &movedTransport, false),
+            "actual141 registered contact survives motion");
+        Check(OwnedTransportContact(&movedEdge, &movedTransport, true) == legacy,
+            "actual141 new contact uses footprint");
+        Player interior = AtLocal(transport, {-4.331892058f, -0.558108855f, -17.838420174f});
+        Check(OwnedTransportContact(&interior, &transport, false), "actual mesh interior retained");
+        Check(OwnedTransportContact(&interior, &transport, true), "actual mesh interior may register");
+        Player hovered = AtLocal(transport, {-4.331892058f, -0.558108855f, -17.838420174f}, 0.2f);
+        Check(OwnedTransportContact(&hovered, &transport, true), "hovered interior uses feet below origin");
+        Player above = edge;
+        above.position.z += 0.5f;
+        Check(!OwnedTransportContact(&above, &transport, false), "registered contact cannot float above rail");
+        Check(!OwnedTransportContact(&above, &transport, true), "new contact cannot float above rail");
+        Check(!OwnedTransportContact(nullptr, &transport, true), "null actor rejected");
+        Check(!OwnedTransportContact(&edge, nullptr, true), "null transport rejected");
+        std::cout << "actual carrier footprint checks passed: " << checks << '\n';
+        return 0;
+    }
+    catch (std::exception const& error)
+    {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}
