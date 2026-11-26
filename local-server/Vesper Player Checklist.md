@@ -1247,3 +1247,17 @@ that earlier test state; they are not the current running state.
 - [x] Pass 172 affected checks and 19 rollout checks; install the follow-up without a realm restart.
 - [x] Observe repeated normal Body views and an active model-chosen Adventure goal after the follow-up.
 - [ ] Verify consecutive fights and actual corpse-item pickup without another instruction.
+
+## MCP unfinished-takeover recovery
+
+- [x] Recover stranded preparation155 using its exact generation and original private receipt;
+  restore the saved Full-running/Social-stopped intent without a realm restart.
+- [x] Retry transient Windows inventory failures within one bounded stop/proof deadline;
+  preserve strict identity checks and independent fresh proofs afterward.
+- [x] Clean up only the original SDK's ungranted preparation after cancellation/disconnect;
+  bind original UUID, generation and private receipt and retain active capabilities.
+- [x] Reuse the original cooking-stop proof, retain configuration guards and terminal cancellation
+  receipts, and prevent operation IDs from becoming token-recovery credentials.
+- [x] Pass 198 Python tests plus ten subtests and 189 Gateway checks; save both source checkpoints.
+- [x] Reload only the Gateway and verify public WoW status with the existing realm still running.
+- [ ] Verify Vesper's fresh takeover and handback in his current conversation.

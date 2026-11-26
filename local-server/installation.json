@@ -1717,5 +1717,30 @@
     "ModelChosenAdventureActive": true,
     "ActualLootPickupConfirmed": false,
     "ConsecutiveFightAndLootPlaytestPending": true
+  },
+  "LastMCPPreparationRepairUTC": "2026-11-26T06:04:48.219423+00:00",
+  "MCPPreparationRepair": {
+    "Scope": "native_mcp_ungranted_preparation_rollback_v1",
+    "HarnessSourceCommit": "0761d296828796b6e2b364322ed03546b3c78a41",
+    "GatewayPrivateCommit": "4d6dd4a4ac501b93ebab741da823f6cbf5165a7c",
+    "GatewayPreviousPrivateCommit": "9bd4b3e2d7dec8027783776b3e49b387c3d5cbef",
+    "RecoveredGeneration": 155,
+    "PriorFullRunningSocialStoppedRestored": true,
+    "BoundedTransientInventoryRetry": true,
+    "ActiveLeaseDisconnectRetentionPreserved": true,
+    "TokenDisclosureAndConfigGuardsPreserved": true,
+    "OriginalCookingStopReceiptReused": true,
+    "FailedPreparationRollsBackExactPriorProfile": true,
+    "NewPublicToolSchema": false,
+    "PythonTests": 198,
+    "PythonSubtests": 10,
+    "GatewayTests": 189,
+    "GatewayReloaded": true,
+    "GatewayRuntimeArtifactsReplaced": [
+      "dist/src/wow-inspection.js"
+    ],
+    "RealmRestarted": false,
+    "ModelsAndSavedSettingsPreserved": true,
+    "LivePeerTakeoverAndHandbackPending": true
   }
 }

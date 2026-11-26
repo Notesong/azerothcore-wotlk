@@ -2270,3 +2270,29 @@ if he remains in follow-only mode, request it afresh in party chat:
 
 This request still goes through his planner. It is separate from the exact formation commands,
 which change only beside/behind geometry.
+
+## Recovery of unfinished MCP takeovers
+
+A takeover must report `active` and return its secret control token before gameplay actions
+are permitted. The token continues to work across MCP transport sessions. Successful active
+visits remain held until explicit handback or guarded local recovery; disconnect is not handback.
+
+A Windows process-inventory read can briefly fail while a process exits. The bridge now retries
+those read failures within the existing 45-second stop deadline, including the final proof.
+Unknown processes remain unknown and block takeover; exceptions are never treated as an empty
+process list, and no controller is forcibly killed.
+
+If an unfinished takeover is cancelled or its original SDK session closes, targeted cleanup checks
+the original initiator, operation, generation and private receipt. Only an ungranted preparation
+can roll back its pause and restore the captured prior controller profile. Previously parked
+controllers remain parked. A requested `resume_previous:false` governs a successful visit's later
+handback, not rollback of a failed preparation. Configuration-change guards still apply.
+
+Never solve `preparing` by repeatedly creating unrelated takeover IDs. While its original session
+is live, an unchanged request can use its original ID. After cancellation, read control status
+and use a fresh operation for a genuinely new visit. A lost active capability still requires
+guarded owner/operator recovery; knowing an operation ID does not disclose its secret token.
+
+Generation155 was recovered without restarting the realm. The repair passed 198 Python tests
+plus ten subtests and 189 Gateway checks. Only the reviewed WoW Gateway module was replaced;
+existing launcher, model choices, realm services, Moon protection and other tool settings stayed intact.
