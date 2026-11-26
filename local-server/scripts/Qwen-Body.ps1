@@ -142,6 +142,39 @@ function Test-QwenOwnedProcess($State, $Process) {
     } catch { return $false }
 }
 
+function Get-QwenTrackedProcess($State) {
+    if (-not $State) { return $null }
+    try {
+        $valid = $State.schema -eq 'qwen-action-owner/v1' -and [int]$State.pid -gt 0 -and
+            [int]$State.port -eq $QwenPort -and $State.alias -eq $QwenAlias -and
+            $State.model_path -eq $QwenModelPath -and
+            [string]::Equals([string]$State.executable_path, $QwenExecutable,
+                [StringComparison]::OrdinalIgnoreCase) -and
+            [string]$State.command_line_sha256 -cmatch '^[0-9a-f]{64}$' -and
+            -not [string]::IsNullOrWhiteSpace([string]$State.created_at_utc)
+        $recordedTicks = ([datetime]$State.created_at_utc).ToUniversalTime().Ticks
+    } catch { $valid = $false }
+    if (-not $valid) { throw 'The Qwen ownership record could not be verified; nothing was changed.' }
+    $process = Get-QwenProcess ([int]$State.pid)
+    if (-not $process) { return $null }
+    if (Test-QwenOwnedProcess $State $process) { return $process }
+    # Windows can reuse a terminated model's PID for another application. Only
+    # positive evidence of a different executable AND creation instant is stale.
+    # Missing metadata or an unverified llama server remains an error.
+    try {
+        if ([int]$process.ProcessId -eq [int]$State.pid -and
+            -not [string]::IsNullOrWhiteSpace([string]$process.ExecutablePath) -and
+            -not [string]::Equals([string]$process.ExecutablePath, $QwenExecutable,
+                [StringComparison]::OrdinalIgnoreCase) -and $null -ne $process.CreationDate -and
+            -not [string]::IsNullOrWhiteSpace([string]$process.CreationDate) -and
+            ([datetime]$process.CreationDate).ToUniversalTime().Ticks -ne $recordedTicks) {
+            Write-Verbose 'The saved Qwen PID was reused by another application; Qwen is stopped.'
+            return $null
+        }
+    } catch { }
+    throw 'The saved PID could not be verified as Qwen or a stale record; nothing was changed.'
+}
+
 function Get-QwenListeners {
     $netstat = Join-Path $env:SystemRoot 'System32\netstat.exe'
     foreach ($line in @(& $netstat '-ano' '-p' 'TCP')) {
@@ -184,7 +217,7 @@ function Save-QwenState($State) {
 
 function Show-QwenStatus {
     $state = Get-QwenState
-    $process = if ($state) { Get-QwenProcess ([int]$state.pid) } else { $null }
+    $process = Get-QwenTrackedProcess $state
     Assert-QwenListenerOwnership $state $process
     if ($process -and -not (Test-QwenOwnedProcess $state $process)) {
         throw 'The saved PID belongs to another process. No process was stopped.'
@@ -200,7 +233,7 @@ function Start-QwenBody {
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Required Qwen runtime file is missing: $path" }
     }
     $state = Get-QwenState
-    $process = if ($state) { Get-QwenProcess ([int]$state.pid) } else { $null }
+    $process = Get-QwenTrackedProcess $state
     Assert-QwenListenerOwnership $state $process
     if ($process) {
         if (-not (Test-QwenOwnedProcess $state $process)) { throw 'The saved PID is not this Qwen process; nothing was changed.' }
@@ -250,7 +283,7 @@ function Start-QwenBody {
 
 function Stop-QwenBody {
     $state = Get-QwenState
-    $process = if ($state) { Get-QwenProcess ([int]$state.pid) } else { $null }
+    $process = Get-QwenTrackedProcess $state
     Assert-QwenListenerOwnership $state $process
     if (-not $process) { Show-QwenStatus; return }
     if (-not (Test-QwenOwnedProcess $state $process)) { throw 'The saved PID is not the owned Qwen runtime. No process was stopped.' }

@@ -1552,5 +1552,22 @@
       "portal_transfer_original_point_receipt",
       "preparing_MCP_takeover_session_capability"
     ]
+  },
+  "LastQwenOwnerRecoveryUTC": "2026-11-26T02:05:11.656669+00:00",
+  "QwenOwnerRecovery": {
+    "Scope": "verified_owner_or_positive_reused_PID_v1",
+    "LauncherSHA256": "754e39cdbe3cc87b3270e1eb5323ed35e1629a207212a085db9a82ad6d4047cd",
+    "TestsSHA256": "a41bf5c95b544ea5ad1517086acf90735cde0cdba087fedb220e193d91931d2e",
+    "PositiveExecutableAndCreationInstantChangeRequired": true,
+    "UnknownOrUntrackedModelProcessBlocked": true,
+    "DedicatedPortListenerChecksPreserved": true,
+    "FixedArgumentsModelContextAndReasoningUnchanged": true,
+    "OfflineChecksPerPowerShellHost": 196,
+    "WindowsPowerShell5AndPowerShell7Verified": true,
+    "LiveQwenReadyPID": 25292,
+    "DedicatedPort": 8082,
+    "OtherModel8081Preserved": true,
+    "RealmRestartRequired": false,
+    "RecoveryRecord": "qwen-owner-recovery-2026-11-25/installation-receipt.json"
   }
 }
