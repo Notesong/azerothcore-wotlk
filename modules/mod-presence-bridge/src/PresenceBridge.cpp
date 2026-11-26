@@ -41,6 +41,7 @@
 #include "PresenceApproachGeometry.h"
 #include "PresenceObservedVisuals.h"
 #include "PresenceBagCommand.h"
+#include "PresenceFollowFormationPolicy.h"
 #include "PresenceCommercePolicy.h"
 #include "PresenceEmotePolicy.h"
 #include "PresenceEventJournal.h"
@@ -2644,6 +2645,16 @@ struct QuestAbandonCommand
     std::chrono::steady_clock::time_point received;
 };
 
+struct FollowFormationCommand
+{
+    ObjectGuid sender;
+    ObjectGuid group;
+    ObjectGuid character;
+    std::string name;
+    FollowFormationInput input;
+    std::chrono::steady_clock::time_point received;
+};
+
 struct BagReportCommand
 {
     ObjectGuid sender;
@@ -2713,6 +2724,13 @@ public:
             _protectionFile = sConfigMgr->GetOption<std::string>(
                 "PresenceBridge.ProtectionFile", "presence-bridge-protection.jsonl");
             LoadProtection();
+        }
+        if (!_followFormationsLoaded)
+        {
+            _followFormationsLoaded = true;
+            _followFormationFile = sConfigMgr->GetOption<std::string>(
+                "PresenceBridge.FollowFormationFile", "presence-bridge-follow-formations.json");
+            LoadFollowFormations();
         }
         if (!_taxiLoaded)
         {
@@ -3973,6 +3991,7 @@ public:
                 RefreshResurrectionOffer(player);
                 RefreshQuestLifecycleBaseline(player);
                 ProcessBagReportCommands(*actor, player);
+                ProcessFollowFormationCommands(*actor, player);
                 ProcessTaxi(*actor, player);
                 if (player->IsInFlight() || player->HasUnitFlag(UNIT_FLAG_TAXI_FLIGHT))
                 {
@@ -3994,6 +4013,7 @@ public:
                 ProcessFeast(*actor, player);
                 ProcessCooking(*actor, player);
                 ProcessCookingBook(*actor, player);
+                RefreshFollowFormation(*actor, player);
                 if (player->IsInWorld())
                     SampleJournal(*actor, player);
             }
@@ -6010,6 +6030,7 @@ public:
                 event = ChatEvent(packet);
                 CaptureQuestAbandonCommand(session, event);
                 CaptureBagReportCommand(session, event);
+                CaptureFollowFormationCommand(session, event);
                 CaptureProtectionClear(session, event);
                 break;
             case MSG_RAID_TARGET_UPDATE:
@@ -7154,6 +7175,7 @@ private:
         _lastQuestAbandon.erase(session);
         _bagReports.erase(session);
         _lastBagReport.erase(session);
+        _followFormationCommands.erase(session);
         _markerChanges.erase(session);
         _vendorMenus.erase(session);
         _trainerMenus.erase(session);
@@ -7922,6 +7944,333 @@ private:
         return Response(request, true, std::move(result));
     }
 
+    FollowFormation SavedFollowFormation(ObjectGuid actor) const
+    {
+        auto found = _followFormations.find(actor);
+        return found == _followFormations.end() ? FollowFormation::Beside : found->second;
+    }
+
+    void LoadFollowFormations()
+    {
+        try
+        {
+            std::filesystem::path path(_followFormationFile);
+            if (std::filesystem::is_symlink(path))
+                throw std::runtime_error("Formation state cannot be a symbolic link");
+            if (!std::filesystem::exists(path))
+                return;
+            if (!std::filesystem::is_regular_file(path)
+                || std::filesystem::file_size(path) > FollowFormationMaxBytes)
+                throw std::runtime_error("Invalid formation state file");
+            std::ifstream input(path, std::ios::binary);
+            if (!input)
+                throw std::runtime_error("Cannot open formation state file");
+            std::string data(FollowFormationMaxBytes + 1, '\0');
+            input.read(data.data(), std::streamsize(data.size()));
+            if (input.bad() || input.gcount() > std::streamsize(FollowFormationMaxBytes))
+                throw std::runtime_error("Cannot read bounded formation state");
+            data.resize(std::size_t(input.gcount()));
+            auto value = Json::parse(data);
+            if (!value.is_object())
+                throw std::runtime_error("Invalid formation state object");
+            auto const& row = value.as_object();
+            auto actors = row.if_contains("actors");
+            if (row.size() != 2 || Unsigned(row, "v") != 1 || !actors || !actors->is_array()
+                || actors->as_array().size() > FollowFormationMaxActors)
+                throw std::runtime_error("Invalid formation state schema");
+            std::map<ObjectGuid, FollowFormation> loaded;
+            for (auto const& item : actors->as_array())
+            {
+                if (!item.is_object())
+                    throw std::runtime_error("Invalid formation actor record");
+                auto const& entry = item.as_object();
+                ObjectGuid guid(GuidNumber(entry, "actor_guid"));
+                std::string mode = Text(entry, "mode");
+                if (entry.size() != 2 || !guid || !guid.IsPlayer() || loaded.contains(guid)
+                    || (mode != "beside" && mode != "behind"))
+                    throw std::runtime_error("Invalid formation actor identity or mode");
+                loaded[guid] = mode == "behind" ? FollowFormation::Behind : FollowFormation::Beside;
+            }
+            _followFormations = std::move(loaded);
+        }
+        catch (std::exception const& exception)
+        {
+            _followFormationStateValid = false;
+            _followFormationPersistenceOk = false;
+            LOG_ERROR("module.presence", "Follow formation state unavailable: {}", exception.what());
+        }
+    }
+
+    bool StoreFollowFormation(ObjectGuid actor, FollowFormation mode)
+    {
+        if (!_followFormationStateValid || !actor || !actor.IsPlayer()
+            || (mode != FollowFormation::Beside && mode != FollowFormation::Behind))
+            return false;
+        std::filesystem::path temporary;
+        bool created = false;
+        try
+        {
+            auto saved = _followFormations;
+            saved[actor] = mode;
+            if (saved.size() > FollowFormationMaxActors)
+                throw std::runtime_error("Too many saved formation actors");
+            Json::array actors;
+            for (auto const& [guid, formation] : saved)
+                actors.emplace_back(Json::object{{"actor_guid", std::to_string(guid.GetRawValue())},
+                    {"mode", std::string(FollowFormationName(formation))}});
+            std::string data = Json::serialize(Json::object{{"v", 1}, {"actors", std::move(actors)}}) + "\n";
+            if (data.size() > FollowFormationMaxBytes)
+                throw std::runtime_error("Formation state is too large");
+            std::filesystem::path path(_followFormationFile);
+            if (std::filesystem::is_symlink(path)
+                || (std::filesystem::exists(path) && !std::filesystem::is_regular_file(path)))
+                throw std::runtime_error("Formation state target is not a regular file");
+            temporary = path;
+            temporary += "." + _journalEpoch + ".tmp";
+            if (std::filesystem::exists(temporary) || std::filesystem::is_symlink(temporary))
+                throw std::runtime_error("Formation temporary file already exists");
+            std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
+            if (!output)
+                throw std::runtime_error("Cannot create formation temporary file");
+            created = true;
+            output << data;
+            output.flush();
+            if (!output)
+                throw std::runtime_error("Cannot write formation temporary file");
+            output.close();
+            if (!output)
+                throw std::runtime_error("Cannot close formation temporary file");
+            // A sibling rename replaces atomically, including on MSVC. Never remove the old file first.
+            std::filesystem::rename(temporary, path);
+            created = false;
+            _followFormations = std::move(saved);
+            _followFormationPersistenceOk = true;
+            return true;
+        }
+        catch (std::exception const& exception)
+        {
+            if (created)
+            {
+                std::error_code ignored;
+                std::filesystem::remove(temporary, ignored);
+            }
+            _followFormationPersistenceOk = false;
+            LOG_ERROR("module.presence", "Follow formation save failed: {}", exception.what());
+            return false;
+        }
+    }
+
+    std::string FollowFormationRefreshReason(Actor const& actor, Player* player)
+    {
+        if (actor.phase != "ready" || actor.session->GetPlayer() != player || !actor.session->IsHeadless()
+            || !player->IsInWorld() || player->IsDuringRemoveFromWorld() || !player->IsAlive())
+            return "character_not_ready";
+        if (player->IsBeingTeleported())
+            return "teleport_in_progress";
+        if (player->m_mover != player || player->GetVehicle() || player->IsInFlight()
+            || player->HasUnitFlag(UNIT_FLAG_TAXI_FLIGHT) || !PendingTaxiRequest(player->GetName()).empty())
+            return "movement_reserved";
+        if (player->IsInCombat() || player->GetVictim() || player->IsNonMeleeSpellCast(false)
+            || player->HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED))
+            return "combat_cast_or_immobile";
+        if (actor.protectionMode == "evading" || actor.protectionMode == "stopped_no_safe_path"
+            || ProtectionUncertain(player))
+            return "avoidance_reserved";
+        if (!actor.motionId.empty() || !actor.lootId.empty() || !actor.resurrectionRequest.empty()
+            || player->GetTradeData())
+            return "operation_reserved";
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            auto session = actor.session.get();
+            if (!_ownedSessions.contains(session) || _itemUses.contains(session) || _cookingCrafts.contains(session)
+                || _cookingBooks.contains(session) || _openingLoot.contains(session) || _feastPending.contains(session))
+                return "operation_reserved";
+            if (auto receipt = _itemDestroyReceipts.find(player->GetGUID()); receipt != _itemDestroyReceipts.end()
+                && Text(receipt->second, "status") == "unknown")
+                return "operation_uncertain";
+        }
+        TameAttempt attempt;
+        bool active = false;
+        if (TameFor(player, attempt, active))
+            return "tame_reserved";
+        if (Transport* transport = player->GetTransport(); transport
+            && (!transport->IsInWorld() || !transport->IsInMap(player) || !transport->InSamePhase(player)
+                || !transport->GetPassengers().contains(player)
+                || !player->HasUnitMovementFlag(MOVEMENTFLAG_ONTRANSPORT)
+                || player->m_movementInfo.transport.guid != transport->GetGUID()))
+            return "transport_frame_unready";
+        auto motion = player->GetMotionMaster();
+        auto follow = motion->empty() ? nullptr : dynamic_cast<FollowMovementGenerator<Player>*>(motion->top());
+        if (!follow)
+            return "not_following";
+        if (follow->IsWaitingForTransportTransfer() || !follow->GetTarget())
+            return "waiting_for_transport_transfer";
+        Unit* target = follow->GetTarget();
+        if (!target->IsInWorld() || !target->IsAlive() || target == player || !target->IsInMap(player)
+            || !target->InSamePhase(player) || !player->CanSeeOrDetect(target) || !player->IsFriendlyTo(target)
+            || !player->IsWithinDistInMap(target, 90) || !player->IsWithinLOSInMap(target))
+            return "follow_target_not_ready";
+        return {};
+    }
+
+    bool RefreshFollowFormation(Actor& actor, Player* player)
+    {
+        if (!player || actor.session->GetPlayer() != player || actor.phase != "ready")
+            return false;
+        auto owner = _actors.find(player->GetName());
+        if (owner == _actors.end() || owner->second.get() != &actor)
+            return false;
+        if (!_followFormations.contains(player->GetGUID()))
+            return false;
+        auto motion = player->GetMotionMaster();
+        auto follow = motion->empty() ? nullptr : dynamic_cast<FollowMovementGenerator<Player>*>(motion->top());
+        FollowFormation mode = SavedFollowFormation(player->GetGUID());
+        if (!follow || FollowFormationAngleMatches(follow->GetFollowAngle(), mode)
+            || !FollowFormationRefreshReason(actor, player).empty())
+            return false;
+        Unit* target = follow->GetTarget();
+        float distance = follow->GetFollowRange();
+        ClearCosmeticEmote(actor, player);
+        motion->MoveFollow(target, distance, FollowFormationAngle(mode), MOTION_SLOT_ACTIVE, true, false);
+        return true;
+    }
+
+    Json::object FollowFormationSnapshot(Player* player)
+    {
+        FollowFormation mode = SavedFollowFormation(player->GetGUID());
+        auto motion = player->GetMotionMaster();
+        auto follow = motion->empty() ? nullptr : dynamic_cast<FollowMovementGenerator<Player>*>(motion->top());
+        Json::object result{{"scope", "native_follow_formation_v1"},
+            {"mode", std::string(FollowFormationName(mode))}, {"angle_radians", FollowFormationAngle(mode)},
+            {"source", _followFormations.contains(player->GetGUID()) ? "saved" : "default"},
+            {"persistence_ok", _followFormationPersistenceOk}, {"actual_follow_angle_radians", nullptr},
+            {"status", follow ? "deferred" : "not_following"}, {"reason", "not_following"}};
+        if (follow)
+        {
+            float actual = follow->GetFollowAngle();
+            if (std::isfinite(actual))
+                result["actual_follow_angle_radians"] = actual;
+            if (FollowFormationAngleMatches(actual, mode))
+            {
+                result["status"] = "applied";
+                result["reason"] = "follow_angle_matches_preference_not_arrival";
+            }
+            else
+            {
+                auto found = _actors.find(player->GetName());
+                std::string reason = found == _actors.end() ? "not_owned" :
+                    FollowFormationRefreshReason(*found->second, player);
+                result["reason"] = reason.empty() ? "awaiting_follow_refresh" : reason;
+            }
+        }
+        return result;
+    }
+
+    void CaptureFollowFormationCommand(WorldSession* session, Json::object& event)
+    {
+        if (Text(event, "type") != "chat" || event.if_contains("decode_error"))
+            return;
+        uint32 chat = Unsigned(event, "chat_type", MAX_CHAT_MSG_TYPE);
+        if (chat != CHAT_MSG_PARTY && chat != CHAT_MSG_PARTY_LEADER)
+            return;
+        Player* player = session->GetPlayer();
+        if (!player)
+            return;
+        auto input = ParseFollowFormationCommand(Text(event, "text"), player->GetName());
+        if (!input.addressed)
+            return;
+        ObjectGuid sender(GuidNumber(event, "sender_guid"));
+        if (!sender || sender == player->GetGUID())
+            return;
+        event["type"] = "follow_formation_command";
+        Group* group = player->GetGroup();
+        Player* issuer = ObjectAccessor::FindPlayer(sender);
+        if (!group || !issuer || !issuer->IsInWorld() || issuer->GetGroup() != group || !group->IsLeader(sender))
+        {
+            event["status"] = "rejected";
+            event["reason"] = "not_party_leader";
+            return;
+        }
+        std::lock_guard<std::mutex> lock(_eventMutex);
+        if (!_ownedSessions.contains(session))
+            return;
+        auto& pending = _followFormationCommands[session];
+        if (!pending.empty())
+        {
+            event["status"] = "queue_full";
+            return;
+        }
+        pending.push_back({sender, group->GetGUID(), player->GetGUID(), player->GetName(), input,
+            std::chrono::steady_clock::now()});
+        event["status"] = "queued";
+    }
+
+    void ProcessFollowFormationCommands(Actor& actor, Player* player)
+    {
+        std::deque<FollowFormationCommand> commands;
+        bool owned = false;
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            auto pending = _followFormationCommands.find(actor.session.get());
+            if (pending == _followFormationCommands.end())
+                return;
+            commands.swap(pending->second);
+            _followFormationCommands.erase(pending);
+            owned = _ownedSessions.contains(actor.session.get());
+        }
+        for (auto const& command : commands)
+        {
+            Group* group = player->GetGroup();
+            Player* sender = ObjectAccessor::FindPlayer(command.sender);
+            bool sameParty = group && group->GetGUID() == command.group && sender
+                && sender->IsInWorld() && sender->GetGroup() == group;
+            bool leader = sameParty && group->IsLeader(command.sender);
+            bool sameCharacter = actor.phase == "ready" && actor.session->GetPlayer() == player
+                && actor.session->IsHeadless() && player->IsInWorld() && player->GetGUID() == command.character
+                && player->GetName() == command.name;
+            bool fresh = std::chrono::steady_clock::now() - command.received <= std::chrono::seconds(30);
+            bool authorized = FollowFormationAuthorized(owned, sameParty, leader, sameCharacter, fresh);
+            std::string reason = "reported";
+            if (!authorized)
+                reason = "authorization_or_character_changed";
+            else if (!command.input.valid)
+                reason = "usage";
+            else if (!command.input.status && !StoreFollowFormation(player->GetGUID(), command.input.mode))
+                reason = "persistence_failed";
+            else if (!command.input.status)
+                RefreshFollowFormation(actor, player);
+            auto state = FollowFormationSnapshot(player);
+            std::string line = '[' + player->GetName() + " formation] ";
+            if (reason == "usage")
+                line += "Use: /p " + player->GetName() + " formation behind, beside, or status.";
+            else if (reason == "persistence_failed")
+                line += "Could not save; my previous formation remains unchanged.";
+            else if (!authorized)
+                line += "That request is no longer valid; my current party leader can retry.";
+            else
+            {
+                line += "Formation: " + Text(state, "mode") + " (" + Text(state, "source") + "). ";
+                std::string phase = Text(state, "status");
+                line += phase == "applied" ? "Selected for my current follow."
+                    : phase == "not_following" ? "Ready for my next follow; no active follow."
+                    : "Current follow adjustment deferred.";
+            }
+            bool submitted = false;
+            if (sameParty && leader && player->GetGroup() == group && sender->GetGroup() == group)
+            {
+                Language language = player->GetTeamId() == TEAM_ALLIANCE ? LANG_COMMON : LANG_ORCISH;
+                WorldPacket reply(CMSG_MESSAGECHAT, line.size() + 9);
+                reply << uint32(CHAT_MSG_PARTY) << uint32(language) << line;
+                actor.session->HandleMessagechatOpcode(reply);
+                submitted = true;
+            }
+            RecordEvent(actor.session.get(), {{"type", "follow_formation_result"}, {"source", "server"},
+                {"status", authorized && command.input.valid && reason != "persistence_failed"
+                    ? "completed" : "rejected"},
+                {"reason", reason}, {"reply_submitted", submitted}, {"follow_formation", std::move(state)}});
+        }
+    }
+
     void CaptureBagReportCommand(WorldSession* session, Json::object& event)
     {
         if (Text(event, "type") != "chat" || event.if_contains("decode_error"))
@@ -8521,6 +8870,7 @@ private:
         self["money"] = player->GetMoney();
         self["moving"] = player->isMoving();
         self["motion_state"] = MotionState(player);
+        self["follow_formation"] = FollowFormationSnapshot(player);
         self["in_water"] = player->IsInWater();
         self["underwater"] = player->IsUnderWater();
         self["swimming"] = player->isSwimming();
@@ -11971,11 +12321,12 @@ private:
                 Finish(actor.motionId, false, {{"status", "failed"}, {"reason", "superseded"}});
             actor.motionId.clear();
             float distance = float(std::clamp(Number(action, "distance", 3), 1.0, 20.0));
-            float angle = float(M_PI * 0.5);
+            float angle = FollowFormationAngle(SavedFollowFormation(player->GetGUID()));
             ClearCosmeticEmote(actor, player);
             player->GetMotionMaster()->MoveFollow(unit, distance, angle, MOTION_SLOT_ACTIVE, true, false);
             return Response(request, true, {{"status", "accepted"}, {"request_id", id}, {"persistent", true},
-                {"follow_distance", distance}, {"follow_angle", angle}});
+                {"follow_distance", distance}, {"follow_angle", angle},
+                {"follow_formation", std::string(FollowFormationName(SavedFollowFormation(player->GetGUID())))}});
         }
         if (type == "attack")
         {
@@ -12747,6 +13098,13 @@ private:
     std::map<WorldSession*, std::pair<std::string, std::chrono::steady_clock::time_point>> _lastQuestAbandon;
     std::map<WorldSession*, std::deque<BagReportCommand>> _bagReports;
     std::map<WorldSession*, std::chrono::steady_clock::time_point> _lastBagReport;
+    std::map<WorldSession*, std::deque<FollowFormationCommand>> _followFormationCommands;
+    std::map<ObjectGuid, FollowFormation> _followFormations;
+    bool _followFormationsLoaded = false;
+    bool _followFormationStateValid = true;
+    bool _followFormationPersistenceOk = true;
+    std::string _followFormationFile;
+
     std::map<ObjectGuid, TameAttempt> _tameAttempts;
     std::map<ObjectGuid, ProtectionBinding> _protections;
     std::map<WorldSession*, std::deque<MarkerChange>> _markerChanges;

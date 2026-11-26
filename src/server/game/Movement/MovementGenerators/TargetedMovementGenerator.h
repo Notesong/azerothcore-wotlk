@@ -106,6 +106,7 @@ public:
     static void _addUnitStateMove(T* u) { u->AddUnitState(UNIT_STATE_FOLLOW_MOVE); }
 
     float GetFollowRange() const { return _range; }
+    float GetFollowAngle() const { return _angle.RelativeAngle; }
     ObjectGuid GetFollowTargetGuid() const
     {
         return GetTarget() ? GetTarget()->GetGUID() :
