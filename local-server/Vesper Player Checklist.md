@@ -1227,3 +1227,15 @@ that earlier test state; they are not the current running state.
 - [x] Record Aurenne's first test: he catches up when she stops; he is farther away while running.
 - [ ] Verify switching back to beside, close running spacing and narrow-door alignment in game.
 - [ ] Assess breadcrumb trailing only if fixed rear-offset turns still cause trouble.
+
+## Body context budget priority — November 25
+
+- [x] Reproduce an ordinary fresh scene exceeding the working byte limit and becoming wait-only.
+- [x] Reclaim idle, unrequested, nonpending travel/Cooking details and resolved history before
+  current combat/loot, preserving explicit requests and pending/unknown original IDs.
+- [x] Keep full Moon protection, request-bound action permissions and the 12,288-byte cap unchanged.
+- [x] Pass 261 affected checks, including combat, full-bag corpse loot, mixed unknown effects
+  and real HTTP/report-TTL permission-binding cases; pass 19 fake deployment lifecycle checks.
+- [x] Install the three reviewed source/test files without restarting the realm or model servers.
+- [x] Verify a fresh normal Qwen request and model-chosen active Adventure toward Aurenne.
+- [ ] Verify assisting and nearby corpse looting in the current play session without another instruction.

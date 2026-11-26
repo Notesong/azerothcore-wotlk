@@ -2234,3 +2234,29 @@ cbb88bc92d821f155a2502e81dc8dd34cea9b7e3. Aurenne confirmed one upward trip: Ves
 boarded and exited. The fresh endpoint showed both characters off transport together,
 with native Follow14 still targeting Aurenne. This is one successful run; downward and
 repeated rides, along with the wider boat checks, remain pending.
+
+## Body context priority repair — November 25
+
+The Body controller's byte limit remains 12,288. Under pressure it now omits unrequested,
+nonpending Hearthstone details and already-inactive Cooking summaries before current
+combat or loot cards. Definite resolved history also yields before current mechanics.
+Full Moon instructions, native/shared unknown or pending effects and original request IDs
+remain visible. Explicit Hearthstone/Cooking requests keep their relevant cards. Truly
+unavailable context still permits only wait; this does not weaken execution validation.
+
+The regression reproduced a normal scene falling back to wait-only. The corrected replay
+fits the full adventure view in 11,166 bytes. The controller-only repair passed 261 affected
+checks and 19 isolated deployment checks; the realm and model servers stayed up, with saved
+settings preserved. A fresh Qwen request retained useful actions in 10,761 bytes, and Qwen
+chose Adventure toward Aurenne again. Fighting and corpse-loot behavior remain a live check.
+
+Native Follow tracks position. Adventure is the model-chosen standing intention that adds
+assistance and safe nearby looting. A controller restart clears that in-memory intention;
+if he remains in follow-only mode, request it afresh in party chat:
+
+```text
+/p Vesper, adventure with me. Help with our fights and collect the loot you need nearby.
+```
+
+This request still goes through his planner. It is separate from the exact formation commands,
+which change only beside/behind geometry.

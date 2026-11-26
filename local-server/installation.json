@@ -1673,5 +1673,26 @@
     "StateFileMustBeIncludedInServerBackups": true,
     "UserConfirmedCatchUpWhenStopped": true,
     "UserReportedLargerRunningGap": true
+  },
+  "LastBodyTaskPriorityRepairUTC": "2026-11-26T05:06:31.929903+00:00",
+  "BodyTaskPriorityRepair": {
+    "Scope": "native_body_pressure_priority_v1",
+    "PresenceSnapshot": "3400b42a0ceb14d6eac1f3897edfaced053956cb",
+    "PreviousPresenceSnapshot": "35ea44c27f95ac6acd10bc7e6ff4a6c2956148aa",
+    "SourceFreezeSHA256": "b52dd20eb7753fbb5e2d57275de919886b1c745588da31b5a732f2168d03afef",
+    "ProductionMaxContextBytes": 12288,
+    "FullMoonInstructionsAndPendingIdentitiesPreserved": true,
+    "NoNewActionScopeOrExecutionPolicy": true,
+    "RealmRestarted": false,
+    "ModelsSettingsAndServerProcessesPreserved": true,
+    "AffectedOfflineChecks": 261,
+    "DeploymentOfflineChecks": 19,
+    "ArchivedReplayBefore": "context_unavailable",
+    "ArchivedReplayAfter": "adventure",
+    "ArchivedReplayAfterBytes": 11166,
+    "LiveQwenAdventureRequestVerified": true,
+    "LiveContextBytes": 10761,
+    "ModelChosenAdventureActive": true,
+    "LiveAssistAndLootPlaytestPending": true
   }
 }
