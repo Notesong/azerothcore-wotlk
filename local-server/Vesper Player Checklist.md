@@ -1193,3 +1193,20 @@ that earlier test state; they are not the current running state.
 - [ ] Verify new boarding continues onto supported deck, followed by departure, deck movement
   and clean disembarking. Installation alone does not complete this live check.
   Earlier ride/worldport observations and the broader boat/elevator checklist remain unchanged.
+
+## Undercity elevator carrier roles — installed November 25
+
+- [x] Identify upperLdoor20653 as moving door collision, not the Undervator20652
+  passenger platform; reproduce the wrong attachment despite the larger footprint check.
+- [x] Exclude the exact known static lift-door model from new and existing owned-passenger
+  contact, while keeping the prior carrier resolvable for normal RemovePassenger retirement.
+- [x] Preserve the real platform/model455, unknown models, ships, full-footprint boarding,
+  normal Follow, wall/floor/rail checks and loading/callback/worldport guards.
+- [x] Pass 280 native checks (257 extracted plus 23 actual mesh cases) and 76 native-only
+  operator checks. No action/schema, model, Moon or settings change.
+- [x] Install the reviewed role filter with clean restart and the current captured Full/Social profile.
+- [ ] Verify no door attachment during ordinary lift boarding, a complete ride and clean exit.
+  Earlier boat observations and remaining transport playtests keep their existing status.
+
+- [x] Confirm after startup that Vesper is alive, no longer registered on a door, and
+  native Follow14 targets Aurenne with the controller running. This is not a full ride test.

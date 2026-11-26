@@ -2179,3 +2179,28 @@ cases), plus 76 native-only operator checks. Source: 838c26d5957f2d464f910d1106a
 Build and installation records do not prove a boat trip. A fresh boarding, departure,
 deck-follow and disembarking playtest remains pending; earlier ride/worldport evidence
 and remaining elevator checks retain their existing status.
+
+## Undercity elevator carrier roles — installed November 25
+
+Vesper could attach to upperLdoor (entry20653), the synchronized moving lift door,
+instead of the Undervator passenger platform (entry20652). Both use the static-transport
+object type. A supporting patch on the door can pass geometry checks, so a larger boarding
+footprint alone does not identify the object's role. The wrong attachment recurred after
+an ordinary recovery while native Follow remained active.
+
+The bridge now excludes the exact known UndeadElevatorDoor.mdx model from owned-passenger
+contact, using its normalized DBC model filename and static-transport type. This applies to
+new contact and an already-saved wrong door attachment. The old carrier remains resolvable
+for normal RemovePassenger bookkeeping; it is not hidden or removed from the world.
+No teleport, deck snapping or extra movement action is added.
+
+The real lift/platform (model455), unknown models and moving ships retain their existing
+contact rules. Full-footprint boarding, rail/wall/floor checks, loading and callback guards,
+normal Follow and worldport continuity remain unchanged. Presence/Gateway code, model
+choices, Moon protection and server settings are unchanged.
+
+The update passed 280 native checks (257 extracted checks and 23 actual door/lift/ship
+mesh cases), plus 76 native-only operator checks. Source:
+cbb88bc92d821f155a2502e81dc8dd34cea9b7e3. Installation is not proof of an elevator ride:
+fresh boarding, riding and disembarking still need live verification, along with the
+previously recorded wider boat and lift checks.
