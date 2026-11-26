@@ -1153,3 +1153,28 @@ that earlier test state; they are not the current running state.
 - [ ] Expose grounded nearby portal approach facts if following loses her just outside.
 - [ ] Annotate verified portal transfers separately from interrupted point destinations;
   guard movement completion against a changed source map rather than claiming old-map arrival.
+
+## Body context, navigation tiers and post-combat follow recovery
+
+- [x] Identify ordinary context-budget exhaustion removing current dungeon, lead and
+  movement facts while leaving a home-bind name and the full action list.
+- [x] Preserve the captured audit: 83 local rejected proposals and three native
+  rejections; 42 rejected adventure choices targeted Vesper himself.
+- [x] Keep bounded current actor/map/position, lead, native motion, protection and original
+  operation identities ahead of duplicate explanatory text and low-priority catalogs.
+- [x] Keep genuinely unavailable context wait-only across prompt, local/API request
+  schema and normalization, without stopping ongoing native work.
+- [x] Bind permissions to the actual serialized request so report expiry during a model
+  response cannot change its scope; discard model-supplied permission metadata.
+- [x] Limit stopped-Chase follow recovery to a current model-chosen adventure with fresh
+  quiet, stationary, noncasting and unreserved facts; preserve the one-shot guard.
+- [x] Compact duplicated dead-hostile corpse catalog geometry under pressure while
+  preserving exact loot offers, selected/movement-bound targets and conflicting geometry.
+- [x] Observe a live RFC Body request retaining map389, lead103 and Follow14 in 11,119 bytes.
+  This is a request-content and current-motion check, not a sustained post-combat playtest.
+- [x] Install and verify the final reduced_navigation tier: exact current lead offers
+  only under known-clear conditions, with unknown or pending work remaining wait-only.
+- [x] Inspect a fresh live Body request after installation: current map and lead facts
+  retained with useful permitted choices; settings and running realm preserved.
+- [ ] Verify sustained post-combat regrouping on the next outing. Aurenne was already
+  hearthing during the earlier RFC context check; this behavior remains unverified.

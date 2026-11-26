@@ -1486,5 +1486,71 @@
     "LiveProof": "rfc-entry-2026-11-25/live-portal-verification.json",
     "AutonomousFollowAcrossPortalPlaytestPending": true,
     "InterruptedPointReceiptFollowup": true
+  },
+  "LastPresenceBodyContextRecoveryUTC": "2026-11-26T01:08:08.849518+00:00",
+  "PresenceBodyContextRecovery": {
+    "Scope": "bounded_native_body_context_and_request_bound_navigation_v1",
+    "SourceSnapshot": "263431ea66eeb623748c9ff6dc9e54660971181a",
+    "SourceReceiptSHA256": "28585065d03b09e1b0cd5f7eb2a3f175457fc39a86e6bb5a2338382102284d14",
+    "SourceFreezeSHA256": "5fd020efcdbdb378c2aca16689567a679ef2eadfafb32feb18967fd152fae0af",
+    "PreviousSnapshots": [
+      "ffde64ffe2b880a439ebc9b40d3d3b7ad2ab54f5",
+      "a1af13633a14fffb0766c4bf0521c86a13fd99aa"
+    ],
+    "CoreWorldFactsRetainedUnderPressure": true,
+    "UnavailableContextWaitOnlyAcrossRequestAndNormalization": true,
+    "PermissionsBoundToOriginalSentRequest": true,
+    "ExactCurrentQuietNavigationOffersOnly": true,
+    "StoppedChaseRecoveryWithinCurrentChosenAdventure": true,
+    "FailureAudit": "body-context-recovery-2026-11-25/execution-failure-audit.json",
+    "OfflineChecks": {
+      "schema": "vesper-body-context-navigation-tests/v1",
+      "passed": 375,
+      "failed": 0,
+      "junit_file": "C:\\Users\\aurenne\\AppData\\Local\\Temp\\vesper-body-context-navigation-20261125\\affected-tests.xml",
+      "junit_sha256": "f49b52df3bba6319852a3c1d91e9a5b877387e29a969ed86f5765c5f87e143f5",
+      "command": "python -B -m pytest backend/tests/test_game_player_body_context_recovery.py backend/tests/test_game_player_adventure_stopped_chase.py backend/tests/test_game_player_native_task_context.py backend/tests/test_game_player_loot_task_context.py backend/tests/test_game_player_equipment_task_context.py backend/tests/test_game_player_native_adventure.py backend/tests/test_game_player_motion_state.py -q --tb=short",
+      "fixture_provenance": "Minimal synthetic city view derived from already-captured raw City game facts00:45:30 and controller core00:48:47; these are mixed timestamps, not one observed live packet. Only current self/lead, explicit quiet/protection/operation facts and generic utility metadata remain. Player names/GUIDs/operation IDs anonymized; no inventory, party list, chat, credentials, persona or model narrative. Tests lower the byte budget to exercise arbitrary metadata pressure without relying on another particular optional catalog.",
+      "pressure_probe": {
+        "byte_limit": 8192,
+        "normal_production_byte_limit": 12288,
+        "scope": "reduced_navigation",
+        "bytes": 4831,
+        "allowed_actions": [
+          "wait",
+          "follow",
+          "adventure",
+          "stop"
+        ],
+        "actor_guid": "102",
+        "lead_guid": "103",
+        "current_motion": "follow14",
+        "accepted_follow_remains_historical": true
+      },
+      "coverage": [
+        "27 quiet/ownership/casting/protection/tame/protocol/freshness eligibility negatives",
+        "local+API exact schema and original request semantic offer validation",
+        "valid Follow/Adventure with omitted spacing and strict API default key/text/seconds",
+        "valid current lead approach with map0/x0/z0 and tiny JSON rounding",
+        "optional cfg-allowed owned Stop and Wait",
+        "loot/cast/oldNPCmove/wrongSpacing/boolAlias/nondefaultKey/malformedAction rejection",
+        "model metadata and grounding spoof overwritten from original request",
+        "original four real reporter TTL transitions remain passing",
+        "raw cast uncertainty still blocks even when canonical display omits that field",
+        "old621 and1698 scenes +375 affected tests remain passing"
+      ],
+      "limitation": "Null aggregate party_engaged remains explicitly unknown; eligible self and lead must be explicitly noncombat and there must be no positive party engagement. Ordinary predispatch danger/ownership/human/protocol guards remain unchanged. No claim that every party member is known clear. No live playtest was performed.",
+      "runtime_changes": "Only task projection and planner request/normalization contract. No Source/native build, model settings, user profiles, MCP/Social full snapshots or gameplay calls."
+    },
+    "LiveProof": "body-context-navigation-2026-11-25/live-model-verification.json",
+    "FreshUsefulBodyRequestVerified": true,
+    "SustainedPostCombatRegroupPlaytestPending": true,
+    "ModelsSettingsMoonCoreAndIndependentLaunchersPreserved": true,
+    "RealmRestartRequired": false,
+    "GatewayUnchanged": true,
+    "PendingFollowups": [
+      "portal_transfer_original_point_receipt",
+      "preparing_MCP_takeover_session_capability"
+    ]
   }
 }

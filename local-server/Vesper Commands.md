@@ -2113,3 +2113,46 @@ Aurenne was offline during these checks; following her through the portal remain
 Known follow-up: an entry can interrupt its original walking endpoint. The fresh map/zone
 proves portal transfer, while that old point request can report movement failure. Preserve
 that distinction in receipts and add an explicit source-map guard to movement completion.
+
+## Body context, quiet navigation and stopped combat movement
+
+The compact Body view stays within 12 KiB. Duplicate explanations and low-priority
+catalog detail yield before current actor/map/position, party lead, native movement,
+protection and pending-operation facts. A home-bind location remains a destination,
+not evidence of Vesper's current location. Full MCP and Social views keep their existing
+mechanics and detail.
+
+Under pressure, an exact corpse loot card can carry the same approach facts without a
+second copy in the nearby-unit catalog. Selected or movement-bound targets and conflicting
+geometry remain separate. Coverage identifies omitted catalog rows; omission does not
+mean that no corpse exists.
+
+If the fuller task view still cannot fit, reduced_navigation can retain only current
+lead navigation offers in a fresh, alive, controller-owned, quiet scene. It requires
+known-clear combat/casting, protection/tame and pending-operation facts. Only the exact
+advertised follow, adventure, move_to or stop choices are available. Coordinates come
+from current observed lead/approach facts, never conversation or movement history.
+Unknown conditions or pending/uncertain work keep the genuinely unavailable view on wait.
+Waiting leaves ongoing native work intact.
+
+The permitted scope and exact offers are bound to the request actually sent, for both
+the local Body model and API providers. Expiring report text while a response is pending
+cannot widen that request afterward. Model-written metadata cannot replace this binding.
+A context_unavailable response cannot regain the full gameplay action list.
+
+When the model has currently chosen adventure with Aurenne, a fresh, verified stopped
+combat Chase can permit one ordinary follow recovery to that chosen lead. It requires
+combat to be over, no current victim or cast, and no transport, conflicting operation or
+uncertain request. Active Chase, unrelated movement and missing facts retain their guards.
+Observed Follow resets the one-shot recovery allowance; an old accepted receipt alone
+does not authorize repeated recovery.
+
+The captured RFC failure window contained 83 local rejections and three native rejections
+among 86 failed proposals; 42 rejected adventure choices targeted Vesper himself after
+context pressure hid the lead. That audit did not establish a native pathfinding failure.
+A later live RFC request retained map389, lead103 and actual Follow14 in 11,119 bytes.
+This verifies the supplied context and movement state at that sample. Aurenne was already
+hearthing, so sustained post-combat recovery was not playtested. A later city fallback
+motivated the reduced_navigation tier. After installation, a fresh live Body request
+retained the current map, Aurenne and exact permitted movement choices. Sustained
+post-combat regrouping remains a next-outing playtest.
