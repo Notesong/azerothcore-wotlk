@@ -351,7 +351,7 @@ def dispatch_operation(inspector: Inspector, request: dict[str, Any], *,
         "control": {"action", "operation_id", "control_token", "resume_previous"},
         "act": {"control_token", "operation_id", "action", "observed_sequence"},
         "action_result": {"operation_id"}, "wait": {"since", "timeout_sec", "event_types"},
-        "session_closed": set(),
+        "session_closed": {"takeover_operation_id"},
     }
     error = {"character": "Vesper", "error": {"code": "invalid_arguments"}}
     if not isinstance(op, str) or op not in allowed or set(request)-allowed[op]-{"operation", "owner_session"}:
@@ -396,7 +396,7 @@ def dispatch_operation(inspector: Inspector, request: dict[str, Any], *,
         receipt = manager.action_result(**args)
         return {"interaction_updates": _bounded(collect_interaction_updates(
             inspector.client, deadline=deadline)), **receipt}
-    return manager.session_closed(owner_session=owner)
+    return manager.session_closed(owner_session=owner, **args)
 
 
 def gateway_dispatch(request: dict[str, Any]) -> dict[str, Any]:

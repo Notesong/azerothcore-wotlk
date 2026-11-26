@@ -590,6 +590,8 @@ class McpControlManager:
                         or request.get('resume_previous') is not resume_previous):
                     raise ControlError('operation_id_conflict')
                 record, _ = self._new(operation_id, 'take_over', request)
+                if record.get('preparation_cancel') and record.get('phase') != 'completed':
+                    raise ControlError('takeover_cancellation_pending')
                 if state['state'] == 'active' and state.get('operation_id') == operation_id and record.get('phase') != 'completed':
                     if not self._token_matches(state, record.get('lease_token')):
                         raise ControlError('lease_receipt_unavailable')
@@ -635,23 +637,32 @@ class McpControlManager:
     def _activate(self, record: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
         operation_id = record['operation_id']
         # Never hold the interlock while waiting for runners to observe stop.
+        stop_failure = None
         try:
             self.runtime.stop_gracefully(state['prior_controllers'])
             stopped = self.runtime.proves_stopped()
-        except Exception:
+        except Exception as exc:
             stopped = False
+            code = getattr(exc, 'code', None)
+            stop_failure = (code if isinstance(exc, ControlError) and code in {
+                'runtime_identity_unavailable', 'runtime_stop_deadline_reached', 'windows_runtime_required',
+                'unexpected_runner_python', 'unexpected_runner_configuration', 'unproven_runner_path',
+                'control_file_missing'} else 'runtime_stop_unconfirmed')
         cooking_stopped = stopped and self._stop_native_cooking(record)
         with self.lock_factory():
             latest = self._record(operation_id)
             if latest and latest.get('phase') == 'completed':
                 return {**latest['response'], 'replayed': True}
+            if latest and latest.get('preparation_cancel'):
+                raise ControlError('takeover_cancellation_pending')
             current = self._state()
             if current.get('operation_id') != operation_id or current['state'] != 'preparing':
                 raise ControlError('takeover_superseded')
             if not stopped:
                 record['phase'] = 'pending'
                 record['response'] = {'available': False, 'character': CHARACTER, 'status': 'preparing',
-                    'operation_id': operation_id, 'reason': 'controllers_not_confirmed_stopped'}
+                    'operation_id': operation_id, 'reason': 'controllers_not_confirmed_stopped',
+                    **({'failure_code': stop_failure} if stop_failure else {})}
                 self._save(record)
                 return dict(record['response'])
             if not cooking_stopped:
@@ -685,7 +696,8 @@ class McpControlManager:
                 disconnect=disconnect, operator=operator, expected_generation=expected_generation)
 
     def _release_transition(self, owner_hash: str, token: str | None, operation_id: str, *, resume_previous: bool,
-                            disconnect=False, operator=False, expected_generation: int | None = None) -> dict[str, Any]:
+                            disconnect=False, operator=False, expected_generation: int | None = None,
+                            cooking_record: dict[str, Any] | None = None) -> dict[str, Any]:
         operation_id = _operation(operation_id)
         if type(resume_previous) is not bool:
             raise ControlError('invalid_resume_previous')
@@ -719,12 +731,18 @@ class McpControlManager:
                     'operation_id': operation_id, 'already_released': True})
             state['state'] = 'releasing'
             _write(self.control_path, state)
+        stop_failure = None
         try:
             self.runtime.stop_gracefully(state['prior_controllers'])
             stopped = self.runtime.proves_stopped()
-        except Exception:
+        except Exception as exc:
             stopped = False
-        cooking_stopped = stopped and self._stop_native_cooking(record)
+            code = getattr(exc, 'code', None)
+            stop_failure = (code if isinstance(exc, ControlError) and code in {
+                'runtime_identity_unavailable', 'runtime_stop_deadline_reached', 'windows_runtime_required',
+                'unexpected_runner_python', 'unexpected_runner_configuration', 'unproven_runner_path',
+                'control_file_missing'} else 'runtime_stop_unconfirmed')
+        cooking_stopped = stopped and self._stop_native_cooking(cooking_record if cooking_record is not None else record)
         with self.lock_factory():
             latest = self._record(operation_id)
             if latest and latest.get('phase') == 'completed':
@@ -735,7 +753,8 @@ class McpControlManager:
             if not stopped:
                 record.update(phase='pending', response={'available': False, 'character': CHARACTER,
                     'status': 'releasing', 'operation_id': operation_id,
-                    'reason': 'controllers_not_confirmed_stopped'})
+                    'reason': 'controllers_not_confirmed_stopped',
+                    **({'failure_code': stop_failure} if stop_failure else {})})
                 self._save(record)
                 return dict(record['response'])
             if not cooking_stopped:
@@ -760,19 +779,86 @@ class McpControlManager:
                 return dict(response)
             return self._finish(record, response)
 
-    def session_closed(self, owner_session: str, operation_id: str | None = None) -> dict[str, Any]:
+    def session_closed(self, owner_session: str, operation_id: str | None = None, *,
+                       takeover_operation_id: str | None = None) -> dict[str, Any]:
+        """Cancel only this SDK's ungranted preparation; active capabilities survive."""
+        initiator = _owner(owner_session)
+        target = _operation(takeover_operation_id) if takeover_operation_id is not None else None
+        correlation = {'takeover_operation_id': target} if target is not None else {}
+        # Preserve strict stdio disconnect behavior and its generation guard.
         with self.lock_factory():
-            state = self._state()
-            if state.get('authorization_mode', 'sdk_session') == 'lease_token':
-                return {'available': True, 'character': CHARACTER, 'status': 'lease_retained',
-                    'control_mode': 'lease_token'}
-            if state.get('owner_session_hash') != _owner(owner_session) or state['state'] == 'released':
-                return {'available': True, 'character': CHARACTER, 'status': 'not_owned'}
-            operation_id = operation_id or str(uuid.uuid5(uuid.NAMESPACE_URL,
-                'presence-mcp-disconnect:' + _owner(owner_session) + ':' + str(state['generation'])))
-        return self._release(_owner(owner_session), None, operation_id,
-            resume_previous=state.get('resume_previous', True), disconnect=True,
-            expected_generation=state['generation'])
+            initial = self._state()
+            strict = initial.get('authorization_mode', 'sdk_session') != 'lease_token'
+            if strict:
+                if target is not None or initial.get('owner_session_hash') != initiator or initial['state'] == 'released':
+                    return {'available': True, 'character': CHARACTER, 'status': 'not_owned', **correlation}
+                release_id = operation_id or str(uuid.uuid5(uuid.NAMESPACE_URL,
+                    'presence-mcp-disconnect:' + initiator + ':' + str(initial['generation'])))
+        if strict:
+            return self._release(initiator, None, release_id,
+                resume_previous=initial.get('resume_previous', True), disconnect=True,
+                expected_generation=initial['generation'])
+        with self.lifecycle_lock_factory():
+            with self.lock_factory():
+                state = self._state()
+                capability = state.get('authorization_mode', 'sdk_session') == 'lease_token'
+                if not capability:
+                    return {'available': True, 'character': CHARACTER, 'status': 'not_owned', **correlation}
+                else:
+                    retained = {'available': True, 'character': CHARACTER, 'status': 'lease_retained',
+                        'control_mode': 'lease_token', **correlation}
+                    # Recheck after the lifecycle lock: a close racing activation
+                    # must not hand back an active visit, even to its initiator.
+                    if state['state'] == 'active' or target is not None and target != state.get('operation_id'):
+                        return retained
+                    original = self._record(state.get('operation_id'))
+                    request = original.get('request', {}) if isinstance(original, dict) else {}
+                    token = original.get('lease_token') if isinstance(original, dict) else None
+                    if (not original or original.get('kind') != 'take_over'
+                            or original.get('initiator_session_hash') != initiator):
+                        return retained
+                    if (request.get('authorization_mode') != 'lease_token'
+                            or request.get('owner_session_hash') != state['owner_session_hash']
+                            or request.get('generation') != state['generation']
+                            or type(request.get('resume_previous')) is not bool
+                            or request['resume_previous'] is not state.get('resume_previous')
+                            or not self._token_matches(state, token)):
+                        raise ControlError('lease_receipt_unavailable')
+                    release_id = str(uuid.uuid5(uuid.NAMESPACE_URL, 'presence-mcp-cancel-preparation:'
+                        + state['owner_session_hash'] + ':' + str(state['generation']) + ':' + original['operation_id']))
+                    marker = {'operation_id': release_id, 'generation': state['generation'],
+                        'initiator_session_hash': initiator}
+                    previous = original.get('preparation_cancel')
+                    if previous is None:
+                        if state['state'] != 'preparing' or original.get('phase') == 'completed':
+                            return retained
+                        original['preparation_cancel'] = marker
+                        self._save(original)  # Prevent activation after a cleanup-worker interruption.
+                    elif previous != marker or state['state'] not in {'preparing', 'releasing', 'released'}:
+                        raise ControlError('invalid_preparation_cancellation')
+            # No visit was granted: undo the pause. resume_previous:false only
+            # governs a successful visit's handback, not failed preparation.
+            cleanup = self._release_transition(state['owner_session_hash'], token, release_id,
+                resume_previous=True, operator=True,
+                expected_generation=state['generation'], cooking_record=original)
+            with self.lock_factory():
+                current = self._state()
+                latest = self._record(original['operation_id'])
+                if (current.get('generation') != state['generation']
+                        or current.get('operation_id') != original['operation_id']
+                        or not latest or latest.get('preparation_cancel') != marker):
+                    raise ControlError('preparation_cancellation_superseded')
+                response = {'available': False, 'character': CHARACTER, 'status': 'cancelled',
+                    'operation_id': original['operation_id'], 'generation': state['generation'],
+                    'reason': 'takeover_preparation_cancelled', 'cleanup_operation_id': release_id,
+                    'cleanup_status': cleanup.get('status'), 'restoration_confirmed': cleanup.get('available') is True}
+                if cleanup.get('reason'):
+                    response['cleanup_reason'] = cleanup['reason']
+                self._finish(latest, response)
+            return _safe_result({**cleanup, 'status': ('preparation_cancelled'
+                if cleanup.get('status') == 'released' else 'preparation_cancellation_pending'),
+                'takeover_operation_id': original['operation_id'], 'generation': state['generation'],
+                'cleanup_operation_id': release_id, 'cleanup_status': cleanup.get('status')})
 
     def control(self, action: str, owner_session: str | None = None, operation_id: str | None = None, control_token: str | None = None,
                 resume_previous: bool = True) -> dict[str, Any]:
@@ -959,6 +1045,8 @@ class PresenceRuntimeAdapter:
         self.credentials = credentials or self._credentials
         self.fingerprint = fingerprint or self._fingerprint
         self.sleep, self.stop_timeout = sleep, stop_timeout
+        self._stop_deadline = None
+        self._inventory_deadline = None
 
     def _paths(self, lane):
         prefix = 'runtime-game-player' + ('-social' if lane == 'social' else '')
@@ -975,13 +1063,20 @@ class PresenceRuntimeAdapter:
             raise ControlError('windows_runtime_required')
         script = "$ErrorActionPreference='Stop'; $p=@(Get-CimInstance Win32_Process -Filter \"Name='python.exe' OR Name='pythonw.exe' OR Name='py.exe'\" | Select-Object ProcessId,ParentProcessId,CommandLine,ExecutablePath); ConvertTo-Json -InputObject @($p) -Compress"
         env = {key: value for key, value in os.environ.items() if key.casefold() != 'psmodulepath'}
+        timeout = 5.0
+        if self._inventory_deadline is not None:
+            timeout = min(timeout, self._inventory_deadline - time.monotonic())
+            if timeout <= 0:
+                raise ControlError('runtime_stop_deadline_reached')
         result = subprocess.run(['powershell.exe', '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script],
-            capture_output=True, text=True, check=True, timeout=5, env=env, creationflags=subprocess.CREATE_NO_WINDOW)
+            capture_output=True, text=True, check=True, timeout=timeout, env=env, creationflags=subprocess.CREATE_NO_WINDOW)
         rows = json.loads(result.stdout)
         if not isinstance(rows, list):
             raise ControlError('runtime_identity_unavailable')
         found = []
         for row in rows:
+            if not isinstance(row, dict):
+                raise ControlError('runtime_identity_unavailable')
             text = row.get('CommandLine')
             executable = row.get('ExecutablePath')
             if not isinstance(text, str) or not text or not isinstance(executable, str) or not executable:
@@ -1116,22 +1211,60 @@ class PresenceRuntimeAdapter:
         return result
 
     def stop_gracefully(self, prior):
-        for lane in ('full', 'social'):
-            if not prior[lane]['managed']:
-                continue
-            path = self._paths(lane)['control']
-            current = _read(path)
-            if current is None:
-                raise ControlError('control_file_missing')
-            _write(path, {**current, 'stop': True})
-        deadline = time.monotonic() + self.stop_timeout
-        while self.inventory():
+        deadline = self._stop_deadline = time.monotonic() + self.stop_timeout
+        try:
+            for lane in ('full', 'social'):
+                if not prior[lane]['managed']:
+                    continue
+                path = self._paths(lane)['control']
+                current = _read(path)
+                if current is None:
+                    raise ControlError('control_file_missing')
+                _write(path, {**current, 'stop': True})
+            while time.monotonic() < deadline:
+                if not self._stop_inventory(deadline):
+                    return
+                self.sleep(min(.1, max(0., deadline - time.monotonic())))
+        except BaseException:
+            self._stop_deadline = None
+            raise
+
+    def _stop_inventory(self, deadline):
+        while True:
             if time.monotonic() >= deadline:
-                return
-            self.sleep(.1)
+                raise ControlError('runtime_stop_deadline_reached')
+            try:
+                self._inventory_deadline = deadline
+                rows = self.inventory()
+                if not isinstance(rows, list):
+                    raise ControlError('runtime_identity_unavailable')
+                if time.monotonic() >= deadline:
+                    raise ControlError('runtime_stop_deadline_reached')
+                return rows
+            except ControlError as exc:
+                if exc.code != 'runtime_identity_unavailable' or time.monotonic() >= deadline:
+                    raise
+            except (OSError, UnicodeError, json.JSONDecodeError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                if time.monotonic() >= deadline:
+                    raise
+            finally:
+                self._inventory_deadline = None
+            self.sleep(min(.1, max(0., deadline - time.monotonic())))
 
     def proves_stopped(self):
-        return not self.inventory()
+        deadline = self._stop_deadline
+        try:
+            if deadline is None:
+                rows = self.inventory()
+                if not isinstance(rows, list):
+                    raise ControlError('runtime_identity_unavailable')
+                return not rows
+            if time.monotonic() >= deadline:
+                return False
+            return not self._stop_inventory(deadline)
+        finally:
+            # The deadline belongs only to this stop/proof pair, never the lease.
+            self._stop_deadline = None
 
     def _credentials(self, config):
         backend = str(self.root / 'backend')
