@@ -1178,3 +1178,18 @@ that earlier test state; they are not the current running state.
   retained with useful permitted choices; settings and running realm preserved.
 - [ ] Verify sustained post-combat regrouping on the next outing. Aurenne was already
   hearthing during the earlier RFC context check; this behavior remains unverified.
+
+## Public-transport boarding handoff — installed November 25
+
+- [x] Trace the Purple Princess handoff mismatch: the old small contact check accepted
+  a position unsupported by the full native Follow footprint, while Follow14 remained active.
+- [x] Require eight carrier-local support samples at the player's actual collision radius
+  before new passenger registration; retain the supported boarding walk until then.
+- [x] Preserve existing passenger retention, rail/wall/floor checks, loading/callback guards
+  and worldport continuity. No shared Follow, action/schema, model or settings change.
+- [x] Pass 227 native checks (213 extracted and 14 actual transport-mesh cases) and
+  76 native-only operator checks.
+- [x] Install the reviewed native update with clean restart and exact controller/config preservation.
+- [ ] Verify new boarding continues onto supported deck, followed by departure, deck movement
+  and clean disembarking. Installation alone does not complete this live check.
+  Earlier ride/worldport observations and the broader boat/elevator checklist remain unchanged.

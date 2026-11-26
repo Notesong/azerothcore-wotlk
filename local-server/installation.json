@@ -3,7 +3,7 @@
   "Root": "C:\\Games\\AzerothCore",
   "CoreRepository": "https://github.com/mod-playerbots/azerothcore-wotlk.git",
   "CoreBranch": "feat/vesper-bag-report-2026-11-14",
-  "CoreCommit": "87ac2e90408d3d8f021b092c868f1a3df360dc6f",
+  "CoreCommit": "838c26d5957f2d464f910d1106afe93edad84550",
   "PlayerbotsCommit": "ecc4a537a3b43056e412fae63fb4a4271849b472",
   "AutoBalanceCommit": "1d707cb61a0962ab01e4123681e2d3b66cc558a2",
   "Configuration": "RelWithDebInfo x64",
@@ -1569,5 +1569,34 @@
     "OtherModel8081Preserved": true,
     "RealmRestartRequired": false,
     "RecoveryRecord": "qwen-owner-recovery-2026-11-25/installation-receipt.json"
+  },
+  "LastNativeBoardingHandoffUTC": "2026-11-26T02:41:53.054993+00:00",
+  "NativeBoardingHandoff": {
+    "Scope": "owned_new_transport_registration_full_footprint_v1",
+    "SourceCommit": "838c26d5957f2d464f910d1106afe93edad84550",
+    "NativeSourceFreezeSHA256": "f8c8f742b585c4b4b47a04b26d93a8022f593e4acdde7a6430ea365e10baaab7",
+    "WorldserverSHA256": "64e41ffb0bfb237ddf4ef258afc5ec95b5118b75b8125369cf811b18177d9311",
+    "WorldserverPdbSHA256": "2b983e699cfeef558d499f54dc333d06c9ca0d1eb4a1488ce6ecbd706dbc162b",
+    "NewRegistrationRequiresEightCarrierLocalSupportPoints": true,
+    "RegisteredPassengerRetentionAndWorldportUnchanged": true,
+    "SharedFollowAndCollisionChecksUnchanged": true,
+    "BoardingWorldSplinePreservedUntilSupportedCarrierHandoff": true,
+    "NativeOfflineChecks": 227,
+    "OperatorOfflineChecks": 76,
+    "PresenceSourceUnchanged": "263431ea66eeb623748c9ff6dc9e54660971181a",
+    "GatewaySourceUnchanged": "9bd4b3e2d7dec8027783776b3e49b387c3d5cbef",
+    "ModelsMoonAndIndependentLaunchersPreserved": true,
+    "LiveStartupVerified": true,
+    "ControllerRestoreVerified": true,
+    "LiveBoardingPlaytestPending": true,
+    "EvidenceDirectory": "transport-deck-follow-2026-11-25/evidence",
+    "NativeReleaseReceipt": "transport-deck-follow-2026-11-25/native-release-receipt.json",
+    "SettingsAndConfigsRestoreVerified": true,
+    "PostinstallProof": "transport-deck-follow-2026-11-25/postinstall-verification.json",
+    "OtherModelPortsPreserved": [
+      8081,
+      8082
+    ],
+    "CompletedUTC": "2026-11-26T02:47:06.995670+00:00"
   }
 }

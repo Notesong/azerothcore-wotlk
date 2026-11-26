@@ -2156,3 +2156,26 @@ hearthing, so sustained post-combat recovery was not playtested. A later city fa
 motivated the reduced_navigation tier. After installation, a fresh live Body request
 retained the current map, Aurenne and exact permitted movement choices. Sustained
 post-combat regrouping remains a next-outing playtest.
+
+## Public-transport boarding handoff — installed November 25
+
+The captured Purple Princess boarding position passed the older small contact check but
+failed the full footprint used by native deck Follow. Passenger registration could therefore
+switch from the supported boarding walk to deck follow too early. The recorded Follow14
+remained active; Luna's waiting message did not issue a Stop.
+
+For a new passenger, the bridge now also checks eight carrier-local points at the player's
+actual collision radius before registering contact. This keeps the existing boarding walk
+until the surrounding deck supports the same footprint required by Follow. Missing support
+does not grant boarding, snap the character onto the deck or bypass a rail.
+
+Already-registered passenger retention is unchanged, including ambiguous stair/edge handling.
+Existing floor, wall, phase, callback, loading and worldport guards remain in place. The shared
+Follow routine and cross-map continuity are unchanged. This adds no action or model call and
+changes no Presence/Gateway source, model, saved follow preference or server setting.
+
+The update passed 227 native checks (213 extracted checks and 14 actual transport-mesh
+cases), plus 76 native-only operator checks. Source: 838c26d5957f2d464f910d1106afe93edad84550.
+Build and installation records do not prove a boat trip. A fresh boarding, departure,
+deck-follow and disembarking playtest remains pending; earlier ride/worldport evidence
+and remaining elevator checks retain their existing status.
