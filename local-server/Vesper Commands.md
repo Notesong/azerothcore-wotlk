@@ -141,7 +141,7 @@ slash command. Ordinary party chat such as the following can request that intent
 
 He chooses whether to commit. While that intention is active, the existing single executor can:
 
-- Keep following the currently observed lead using the saved one-yard-beside spacing preference.
+- Keep following the currently observed lead using the saved one-yard spacing and native formation preference.
 - Assist a fresh, deliberate party engagement through normal attack and melee continuation.
   Incoming damage, a combat flag or target inspection alone does not establish an engagement.
 - Collect nearby loot while the group is paused and his bags have room. Automatic pickup candidates
@@ -229,6 +229,35 @@ Together with the two level-12 lessons, the five total 1 gold at base prices; hi
 64 silver 5 copper. Actual trainer prices and current funds still need a fresh offer. No lesson
 was purchased by this audit; Righteous Defense is a taunt and is not part of the DD baseline.
 
+
+## Follow formation: beside or directly behind
+
+Use these exact party commands while you are Vesper's party leader:
+
+```text
+/p Vesper formation behind
+/p Vesper formation beside
+/p Vesper formation status
+```
+
+`behind` sets a fixed 180-degree offset from your facing; `beside` restores the original
+90-degree offset. Your follow distance stays unchanged (currently one yard). The native
+server saves the formation against Vesper's character GUID, so later Qwen, Social or MCP
+follow actions use it too. Without a saved setting, the original beside formation remains.
+The default state file is `server/presence-bridge-follow-formations.json`; retain it with server backups.
+Aurenne reports that he catches up when she stops, but leaves a larger gap while running;
+close running spacing and narrow-passage reliability remain playtests.
+
+Changing formation adjusts an existing safe Follow toward the same player at the same
+range. It does not start a follow, interrupt another activity or retarget him to the sender.
+Busy work and map-transfer recovery defer the change. The status reply and
+`self.follow_formation` distinguish the saved preference from the actual Follow angle;
+a saved preference alone does not prove his position.
+
+This is a facing-relative offset, not breadcrumb trailing. Sharp turns may still make
+him swing around. For narrow doorways or gangplanks, choose behind, line up with the
+opening and walk straight through. Ordinary requests such as “follow me” still go through
+his planner; the three exact formation commands change only this native preference.
 
 ## Party contact and following
 
@@ -546,7 +575,7 @@ model-context inspection. Capture or storage failures are reported explicitly.
 | --- | --- |
 | `/invite Vesper` | Sends a normal party invitation. His planner chooses whether to accept. |
 | `/p Hello, Vesper!` | Sends party chat he can receive. |
-| `/p Vesper, follow beside me.` | Asks his planner to follow you; his saved spacing is one yard beside you. |
+| `/p Vesper, follow me.` | Asks his planner to follow you using the saved spacing and formation. |
 | `/p Vesper, wait here a moment.` | Asks his planner to stay put. |
 | `/p Vesper, turn in Thirst Unending with Arcanist Helion.` | Asks him to approach the observed questgiver and advance the quest's normal dialog and reward steps. |
 | `/p Vesper, check whether anything in your bags starts a quest.` | Asks him to inspect carried quest starters and decide whether their offers fit the adventure. |
@@ -582,7 +611,7 @@ can be recognized as an old-style approach and resolved with the same clearance.
 The receipt keeps `requested_destination` separate from the authoritative resolved `destination`.
 Accepted is pending. Arrival requires the native point movement to finish and stop; talking to an NPC
 must not let an old point movement coast into its center afterward. Body and Social progress tracking
-use the actual accepted endpoint. Combat chase, Moon escape and the close one-yard beside follow are
+use the actual accepted endpoint. Combat chase, Moon escape and the close follow using his saved formation are
 separate mechanics and retain their existing behavior.
 
 ## Visible crafting, eating and drinking

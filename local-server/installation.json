@@ -3,7 +3,7 @@
   "Root": "C:\\Games\\AzerothCore",
   "CoreRepository": "https://github.com/mod-playerbots/azerothcore-wotlk.git",
   "CoreBranch": "feat/vesper-bag-report-2026-11-14",
-  "CoreCommit": "cbb88bc92d821f155a2502e81dc8dd34cea9b7e3",
+  "CoreCommit": "a9e27a30d405b21901defe27d7f48c0dd997503b",
   "PlayerbotsCommit": "ecc4a537a3b43056e412fae63fb4a4271849b472",
   "AutoBalanceCommit": "1d707cb61a0962ab01e4123681e2d3b66cc558a2",
   "Configuration": "RelWithDebInfo x64",
@@ -1633,5 +1633,45 @@
     "DownwardRideVerified": false,
     "RepeatedRideReliabilityPending": true,
     "LiveRideProof": "elevator-carrier-2026-11-25/upward-ride-playtest.json"
+  },
+  "LastNativeFollowFormationUTC": "2026-11-26T04:00:26.195421+00:00",
+  "NativeFollowFormation": {
+    "Scope": "native_follow_formation_v1",
+    "Commands": [
+      "Vesper formation behind",
+      "Vesper formation beside",
+      "Vesper formation status"
+    ],
+    "DefaultMode": "beside",
+    "BehindAngleRadians": 3.141592653589793,
+    "BesideAngleRadians": 1.5707963267948966,
+    "ActorGUIDBoundPersistence": true,
+    "LeaderOnlyExplicitPartyCommand": true,
+    "DefaultStateFile": "server/presence-bridge-follow-formations.json",
+    "ExistingFollowTargetAndDistancePreserved": true,
+    "BusyAndWorldportChangesDeferred": true,
+    "BreadcrumbTrailing": false,
+    "BodySocialAndMCPContextExposePreferenceAndActualState": true,
+    "NoNewActionsOrModelSchemaChanges": true,
+    "GatewayUnchanged": true,
+    "ExistingModelsSettingsMoonAndIndependentLaunchersPreserved": true,
+    "SourceSnapshots": {
+      "presence": {
+        "commit": "35ea44c27f95ac6acd10bc7e6ff4a6c2956148aa",
+        "receipt_sha256": "7742306cae13262ee453397a350f0224e95330221137c4fe8e9549d06d325b0d",
+        "file_count": 7,
+        "pushed": false
+      }
+    },
+    "AppSourceManifestSHA256": "7963ac5ba676a2ee8dae6cc324b4c53fc5b0a38521af620e3224c49a25b5096d",
+    "OfflineChecksValidated": true,
+    "LiveFormationPlaytestPending": true,
+    "LiveBehindCommandSavedAndApplied": true,
+    "LiveNativeFollowTargetGUID": "103",
+    "PersistenceFileReopenedAndParsed": true,
+    "LiveBesideSwitchAndNarrowDoorPlaytestPending": true,
+    "StateFileMustBeIncludedInServerBackups": true,
+    "UserConfirmedCatchUpWhenStopped": true,
+    "UserReportedLargerRunningGap": true
   }
 }

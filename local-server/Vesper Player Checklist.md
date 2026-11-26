@@ -1212,3 +1212,18 @@ that earlier test state; they are not the current running state.
 
 - [x] Confirm after startup that Vesper is alive, no longer registered on a door, and
   native Follow14 targets Aurenne with the controller running. This is not a full ride test.
+
+## Follow formation — beside and directly behind
+
+- [x] Add exact leader-only party commands for behind, beside and formation status.
+- [x] Save the actor-GUID-bound preference atomically before applying it; missing settings
+  retain the original beside default, and a failed save leaves the old mode intact.
+- [x] Use the preference for future native Follow actions while preserving their target/range.
+- [x] Refresh only an actual safe Follow with a mismatched angle; defer busy work and worldports
+  without replacing Idle, Chase, Point movement or transfer bookmarks.
+- [x] Expose desired and actual formation in native, Body, Social and MCP observations.
+- [x] Verify a real party command saves behind for actor102; the reopened file agrees, and
+  current Follow14 toward Aurenne103 reports the matching 180-degree angle.
+- [x] Record Aurenne's first test: he catches up when she stops; he is farther away while running.
+- [ ] Verify switching back to beside, close running spacing and narrow-door alignment in game.
+- [ ] Assess breadcrumb trailing only if fixed rear-offset turns still cause trouble.
