@@ -1260,4 +1260,4 @@ that earlier test state; they are not the current running state.
   receipts, and prevent operation IDs from becoming token-recovery credentials.
 - [x] Pass 198 Python tests plus ten subtests and 189 Gateway checks; save both source checkpoints.
 - [x] Reload only the Gateway and verify public WoW status with the existing realm still running.
-- [ ] Verify Vesper's fresh takeover and handback in his current conversation.
+- [x] Verify Vesper's fresh takeover (generation156 active), subsequent release and restored Full/Qwen runtime in his current conversation; no realm restart.

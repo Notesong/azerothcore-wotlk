@@ -1741,6 +1741,12 @@
     ],
     "RealmRestarted": false,
     "ModelsAndSavedSettingsPreserved": true,
-    "LivePeerTakeoverAndHandbackPending": true
+    "LivePeerTakeoverAndHandbackPending": false,
+    "LivePeerTakeoverGeneration": 156,
+    "LivePeerActiveTakeoverVerified": true,
+    "LivePeerReleaseVerified": true,
+    "FullRuntimeRestoredVerified": true,
+    "SeparateSocialRuntimeRemainedStopped": true,
+    "LivePeerVerificationUTC": "2026-11-26T06:08:24.924084+00:00"
   }
 }

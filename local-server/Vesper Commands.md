@@ -2296,3 +2296,7 @@ guarded owner/operator recovery; knowing an operation ID does not disclose its s
 Generation155 was recovered without restarting the realm. The repair passed 198 Python tests
 plus ten subtests and 189 Gateway checks. Only the reviewed WoW Gateway module was replaced;
 existing launcher, model choices, realm services, Moon protection and other tool settings stayed intact.
+
+Vesper then acquired a fresh active takeover (generation156), released it, and the Full/Qwen
+controller resumed with a fresh heartbeat. The separate Social controller remained stopped,
+matching the saved profile. This verified takeover and handback without restarting the realm.
