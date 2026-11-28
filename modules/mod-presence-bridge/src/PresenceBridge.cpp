@@ -6470,7 +6470,7 @@ public:
             return nullptr; // Never use the GM self-mailbox route.
         WorldObject* object = ObjectAccessor::GetWorldObject(*player, guid);
         if (!object || !object->IsInWorld() || !player->CanSeeOrDetect(object)
-            || !(object->GetPhaseMask() & player->GetPhaseMask()) || !player->IsWithinLOSInMap(object))
+            || !(object->GetPhaseMask() & player->GetPhaseMask()))
             return nullptr;
         if (GameObject* go = object->ToGameObject())
         {
