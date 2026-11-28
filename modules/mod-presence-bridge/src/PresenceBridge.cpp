@@ -6,6 +6,7 @@
 #include "AccountMgr.h"
 #include "AllCreatureScript.h"
 #include "Bag.h"
+#include "BankPackets.h"
 #include "Base64.h"
 #include "CellImpl.h"
 #include "CharacterCache.h"
@@ -43,6 +44,7 @@
 #include "PresenceBagCommand.h"
 #include "PresenceFollowFormationPolicy.h"
 #include "PresenceCommercePolicy.h"
+#include "PresenceBankPolicy.h"
 #include "PresenceEmotePolicy.h"
 #include "PresenceEventJournal.h"
 #include "Random.h"
@@ -377,6 +379,7 @@ Json::object UnitState(Unit const* unit, uint32 auraLimit = 24)
     bool questgiver = unit->IsCreature() && unit->HasNpcFlag(UNIT_NPC_FLAG_QUESTGIVER);
     bool spiritHealer = unit->IsCreature() && unit->IsSpiritHealer();
     bool flightmaster = unit->IsCreature() && unit->HasNpcFlag(UNIT_NPC_FLAG_FLIGHTMASTER);
+    bool banker = unit->IsCreature() && unit->HasNpcFlag(UNIT_NPC_FLAG_BANKER);
     if (vendor)
         services.emplace_back("vendor");
     if (trainer)
@@ -389,6 +392,8 @@ Json::object UnitState(Unit const* unit, uint32 auraLimit = 24)
         services.emplace_back("spirit_healer");
     if (flightmaster)
         services.emplace_back("flightmaster");
+    if (banker)
+        services.emplace_back("banker");
     Json::array casts;
     for (uint32 slot = CURRENT_GENERIC_SPELL; slot < CURRENT_MAX_SPELL; ++slot)
         if (Spell* spell = unit->GetCurrentSpell(slot); spell && spell->getState() != SPELL_STATE_FINISHED)
@@ -411,6 +416,7 @@ Json::object UnitState(Unit const* unit, uint32 auraLimit = 24)
         {"is_player", unit->IsPlayer()}, {"npc_flags", uint32(unit->GetNpcFlags())},
         {"services", std::move(services)}, {"is_vendor", vendor}, {"is_trainer", trainer}, {"can_repair", repair},
         {"is_questgiver", questgiver}, {"is_spirit_healer", spiritHealer}, {"is_flightmaster", flightmaster},
+        {"is_banker", banker},
         {"moving", unit->isMoving()}, {"selected_target_guid", std::to_string(unit->GetTarget().GetRawValue())},
         {"attack_victim_guid", unit->GetVictim() ? std::to_string(unit->GetVictim()->GetGUID().GetRawValue()) : "0"},
         {"channel_spell_id", unit->GetUInt32Value(UNIT_CHANNEL_SPELL)},
@@ -2781,6 +2787,7 @@ public:
                         "attack", "cast", "interact", "loot", "loot_roll", "query_quest", "accept_quest",
                         "complete_quest",
                         "request_reward", "reward_quest",
+                        "bank_list", "bank_deposit", "bank_withdraw",
                         "party_accept", "party_decline", "vendor_list", "vendor_buy", "vendor_sell", "vendor_repair",
                         "trainer_list", "train_spell", "equip_item", "unequip_item", "inspect_item", "use_item",
                         "craft_recipe", "open_item", "vehicle_board", "vehicle_action", "vehicle_exit",
@@ -2795,6 +2802,11 @@ public:
                     {"loot_roll", Json::object{{"required", Json::array{"type", "roll_id", "choice"}},
                         {"choices", Json::array{"need", "greed", "pass"}},
                         {"scope", "own_pending_group_roll"}, {"receipt", "vote_recorded_not_item_awarded"}}},
+                    {"bank", Json::object{{"scope", "native_bank_v1"},
+                        {"list_required", Json::array{"type", "target_guid"}},
+                        {"transfer_required", Json::array{"type", "target_guid", "item_guid"}},
+                        {"transfer_optional", Json::array{"count"}}, {"transfer_policy", "whole_stack_only"},
+                        {"ordinary_banker_required", true}, {"receipt", "verified_storage_delta"}}},
                     {"taxi", Json::object{{"list_required", Json::array{"type", "target_guid"}},
                         {"start_required", Json::array{"type", "target_guid", "taxi_menu_id", "destination_node_id"}},
                         {"scope", "ordinary_known_faction_network"}, {"paid_start_receipt", "original_request_uuid"},
@@ -3990,6 +4002,7 @@ public:
                 ProcessResurrectionResponse(*actor, player);
                 RefreshResurrectionOffer(player);
                 RefreshQuestLifecycleBaseline(player);
+                RefreshBankFrame(player);
                 ProcessBagReportCommands(*actor, player);
                 ProcessFollowFormationCommands(*actor, player);
                 ProcessTaxi(*actor, player);
@@ -5202,6 +5215,7 @@ public:
             frame.revision = ++_questFrameSequence;
             _vendorMenus.erase(session);
             _trainerMenus.erase(session);
+            _bankFrames.erase(session);
             _questMenus[session] = frame;
             if (menu)
                 _questDialogs.erase(session);
@@ -5421,6 +5435,7 @@ public:
                 }
             }
             std::lock_guard<std::mutex> lock(_eventMutex);
+            _bankFrames.erase(session);
             auto& target = trainer ? _trainerMenus : _vendorMenus;
             if (!_ownedSessions.contains(session))
                 return;
@@ -5457,6 +5472,307 @@ public:
     {
         Creature* npc = player->GetNPCIfCanInteractWith(guid, flags);
         return npc && player->CanSeeOrDetect(npc) && player->IsWithinLOSInMap(npc) ? npc : nullptr;
+    }
+
+    BankFrame BankFrameFor(WorldSession* session)
+    {
+        std::lock_guard<std::mutex> lock(_eventMutex);
+        auto found = _bankFrames.find(session);
+        return found == _bankFrames.end() ? BankFrame{} : found->second;
+    }
+
+    Creature* BankNpc(Player* player, ObjectGuid guid)
+    {
+        Creature* npc = CommerceNpc(player, guid, UNIT_NPC_FLAG_BANKER);
+        return npc && npc->IsAlive() && !player->IsHostileTo(npc) ? npc : nullptr;
+    }
+
+    BankAccessFacts BankFacts(Player* player)
+    {
+        BankAccessFacts facts;
+        if (!player || !player->GetSession())
+            return facts;
+        WorldSession* session = player->GetSession();
+        auto actor = _actors.find(player->GetName());
+        facts.owned = actor != _actors.end() && actor->second->phase == "ready"
+            && actor->second->session.get() == session && session->GetPlayer() == player && session->IsHeadless();
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            auto owner = _ownedCharacters.find(session);
+            facts.owned = facts.owned && owner != _ownedCharacters.end() && owner->second == player->GetGUID();
+        }
+        facts.alive = player->IsAlive();
+        facts.combat = player->IsInCombat();
+        facts.ready = player->IsInWorld() && player->m_mover == player && !player->IsBeingTeleported()
+            && !player->IsInFlight() && !player->GetVehicle() && !session->IsLoggingOut();
+        facts.busy = player->GetTradeData() || player->IsNonMeleeSpellCast(false) || !player->SpellQueue.empty();
+        if (facts.owned)
+        {
+            facts.ready = facts.ready && actor->second->protectionMode != "evading"
+                && actor->second->protectionMode != "stopped_no_safe_path" && !ProtectionUncertain(player);
+            facts.busy = facts.busy || !actor->second->lootId.empty();
+        }
+        return facts;
+    }
+
+    void CaptureBankFrame(WorldSession* session, WorldPacket const& packet)
+    {
+        if (packet.GetOpcode() != SMSG_SHOW_BANK || packet.size() != 8 || !session->IsHeadless())
+            return;
+        Player* player = session->GetPlayer();
+        if (!player || !player->IsInWorld() || player->GetSession() != session)
+            return;
+        WorldPacket copy(packet);
+        ObjectGuid banker;
+        copy >> banker;
+        if (!banker || !banker.IsCreature())
+            return;
+        std::lock_guard<std::mutex> lock(_eventMutex);
+        auto owner = _ownedCharacters.find(session);
+        if (!_ownedSessions.contains(session) || owner == _ownedCharacters.end() || owner->second != player->GetGUID())
+            return;
+        _bankFrames[session] = {reinterpret_cast<std::uintptr_t>(session), player->GetGUID().GetRawValue(),
+            banker.GetRawValue(), player->GetMapId(), player->GetInstanceId(), ++_bankFrameSequence};
+        _vendorMenus.erase(session);
+        _trainerMenus.erase(session);
+        _questMenus.erase(session);
+        _questDialogs.erase(session);
+    }
+
+    BankFrame RefreshBankFrame(Player* player)
+    {
+        WorldSession* session = player->GetSession();
+        BankFrame frame = BankFrameFor(session);
+        if (!frame.banker)
+            return frame;
+        BankAccessFacts facts = BankFacts(player);
+        uint64 revision = frame.revision;
+        if (!RetainBankFrame(frame, reinterpret_cast<std::uintptr_t>(session), player->GetGUID().GetRawValue(),
+            player->GetMapId(), player->GetInstanceId(), facts.owned, facts.alive, facts.combat,
+            facts.ready, BankNpc(player, ObjectGuid(frame.banker)) != nullptr))
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            auto current = _bankFrames.find(session);
+            if (current != _bankFrames.end() && current->second.revision == revision)
+                _bankFrames.erase(current);
+            return {};
+        }
+        return frame;
+    }
+
+    BankRegion BankItemRegion(Player* player, Item* item)
+    {
+        static_assert(INVENTORY_SLOT_BAG_0 == 255 && INVENTORY_SLOT_ITEM_START == 23
+            && INVENTORY_SLOT_ITEM_END == 39 && BANK_SLOT_ITEM_START == 39 && BANK_SLOT_ITEM_END == 67
+            && BANK_SLOT_BAG_START == 67 && BANK_SLOT_BAG_END == 74);
+        if (!item || item->GetOwnerGUID() != player->GetGUID())
+            return BankRegion::Other;
+        Bag* bag = item->GetBagSlot() == INVENTORY_SLOT_BAG_0 ? nullptr : player->GetBagByPos(item->GetBagSlot());
+        return BankContentRegion(item->GetBagSlot(), item->GetSlot(),
+            bag ? std::min(bag->GetBagSize(), uint32(MAX_BAG_SIZE)) : 0,
+            std::min(player->GetBankBagSlotCount(), uint8(BANK_SLOT_BAG_END - BANK_SLOT_BAG_START)));
+    }
+
+    std::vector<Item*> BankRegionItems(Player* player, BankRegion region)
+    {
+        std::vector<Item*> items;
+        auto add = [&](Item* item)
+        {
+            if (BankItemRegion(player, item) == region)
+                items.push_back(item);
+        };
+        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < BANK_SLOT_ITEM_END; ++slot)
+            add(player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
+        for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < BANK_SLOT_BAG_END; ++bag)
+            if (bag < INVENTORY_SLOT_BAG_END || bag >= BANK_SLOT_BAG_START)
+                if (Bag* container = player->GetBagByPos(bag))
+                    for (uint32 slot = 0; slot < std::min(container->GetBagSize(), uint32(MAX_BAG_SIZE)); ++slot)
+                        add(container->GetItemByPos(uint8(slot)));
+        return items;
+    }
+
+    std::vector<BankStack> BankStacks(Player* player, BankRegion region)
+    {
+        std::vector<BankStack> rows;
+        for (Item* item : BankRegionItems(player, region))
+            rows.push_back({item->GetGUID().GetRawValue(), item->GetEntry(), item->GetCount(),
+                item->GetBagSlot(), item->GetSlot()});
+        return rows;
+    }
+
+    Json::object BankSnapshot(Player* player)
+    {
+        BankFrame frame = RefreshBankFrame(player);
+        BankAccessFacts facts = BankFacts(player);
+        facts.frame = frame.banker != 0;
+        Creature* npc = frame.banker ? BankNpc(player, ObjectGuid(frame.banker)) : nullptr;
+        facts.banker = npc != nullptr;
+        std::string reason(BankUnavailableReason(facts));
+        bool available = reason.empty();
+        Json::array items;
+        uint32 total = 0, slots = 0, free = 0;
+        if (available)
+        {
+            for (Item* item : BankRegionItems(player, BankRegion::Bank))
+            {
+                ++total;
+                if (items.size() < 384)
+                {
+                    Json::object row = ItemFacts(player, item->GetTemplate(), item);
+                    row["storage"] = "bank";
+                    row["can_equip_now"] = false;
+                    row.erase("candidate_equipment_slot");
+                    row["equip_blocked_reason"] = "withdraw_from_bank_first";
+                    row["withdraw_action"] = Json::object{{"type", "bank_withdraw"},
+                        {"target_guid", std::to_string(frame.banker)},
+                        {"item_guid", std::to_string(item->GetGUID().GetRawValue())}, {"count", item->GetCount()}};
+                    items.emplace_back(std::move(row));
+                }
+            }
+            for (uint8 slot = BANK_SLOT_ITEM_START; slot < BANK_SLOT_ITEM_END; ++slot)
+            {
+                ++slots;
+                if (!player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+                    ++free;
+            }
+            for (uint8 bag = BANK_SLOT_BAG_START; bag < BANK_SLOT_BAG_END; ++bag)
+                if (bag - BANK_SLOT_BAG_START < player->GetBankBagSlotCount())
+                    if (Bag* container = player->GetBagByPos(bag))
+                        for (uint32 slot = 0; slot < std::min(container->GetBagSize(), uint32(MAX_BAG_SIZE)); ++slot)
+                        {
+                            ++slots;
+                            if (!container->GetItemByPos(uint8(slot)))
+                                ++free;
+                        }
+        }
+        return {{"scope", "native_bank_v1"}, {"available", available}, {"reason", reason},
+            {"banker_guid", frame.banker ? Json::value(std::to_string(frame.banker)) : Json::value(nullptr)},
+            {"banker_name", npc ? npc->GetName() : ""}, {"revision", frame.revision},
+            {"transfer_policy", "whole_stack_only"}, {"items", std::move(items)},
+            {"coverage", Json::object{{"total", total}, {"included", std::min(total, uint32(384))},
+                {"complete", available && total <= 384}, {"limit", 384}}},
+            {"capacity", available ? Json::value(Json::object{{"base_slots", BANK_SLOT_ITEM_END - BANK_SLOT_ITEM_START},
+                {"unlocked_bag_slots", player->GetBankBagSlotCount()},
+                {"bank_bag_slots_total", BANK_SLOT_BAG_END - BANK_SLOT_BAG_START},
+                {"bag_item_slots_total", slots - uint32(BANK_SLOT_ITEM_END - BANK_SLOT_ITEM_START)},
+                {"slots_total", slots}, {"free_slots", free}}) : Json::value(nullptr)}};
+    }
+
+    Json::object BankAction(Json::object const& request, Json::object const& action,
+        Actor& actor, Player* player, std::string const& type)
+    {
+        bool listing = type == "bank_list";
+        for (auto const& field : action)
+            if (field.key() != "type" && field.key() != "target_guid"
+                && (listing || (field.key() != "item_guid" && field.key() != "count")))
+                return Error(request, "invalid_bank_action", "Bank actions accept only their declared fields");
+        uint64 banker = 0;
+        if (!BankCanonicalGuid(Text(action, "target_guid"), banker))
+            return Error(request, "invalid_bank_action", "Use the observed canonical banker GUID");
+        ObjectGuid target(banker);
+        BankAccessFacts facts = BankFacts(player);
+        facts.frame = true;
+        facts.banker = BankNpc(player, target) != nullptr;
+        std::string unavailable(BankUnavailableReason(facts));
+        if (!unavailable.empty())
+            return Error(request, unavailable, "The ordinary banker is not currently available");
+        if (listing)
+        {
+            uint64 before = BankFrameFor(actor.session.get()).revision;
+            WorldPacket packet(CMSG_BANKER_ACTIVATE, 8);
+            packet << target;
+            actor.session->HandleBankerActivateOpcode(packet);
+            BankFrame frame = RefreshBankFrame(player);
+            if (frame.banker != banker || frame.revision == before)
+                return Error(request, "bank_open_unconfirmed", "The normal banker did not open a fresh bank frame");
+            InteractionGesture(actor, player, BankNpc(player, target), EMOTE_ONESHOT_TALK);
+            return Response(request, true, {{"status", "completed"}, {"request_id", Text(request, "id")},
+                {"scope", "native_bank_v1"}, {"action_type", type}, {"target_guid", std::to_string(banker)},
+                {"banker_guid", std::to_string(banker)}, {"bank", BankSnapshot(player)}});
+        }
+        BankFrame frame = RefreshBankFrame(player);
+        if (frame.banker != banker)
+            return Error(request, "bank_not_open", "Open this banker with bank_list before transferring items");
+        uint64 original = 0;
+        if (!BankCanonicalGuid(Text(action, "item_guid"), original))
+            return Error(request, "invalid_bank_action", "Use an exact current owned item GUID");
+        Item* item = player->GetItemByGuid(ObjectGuid(original));
+        BankRegion from = type == "bank_deposit" ? BankRegion::Inventory : BankRegion::Bank;
+        BankRegion to = type == "bank_deposit" ? BankRegion::Bank : BankRegion::Inventory;
+        if (!BankSourceSafe(item && item->GetOwnerGUID() == player->GetGUID(), BankItemRegion(player, item), from,
+            item && item->IsInTrade(), item && item->IsWrapped(), item && item->IsNotEmptyBag()))
+            return Error(request, "invalid_bank_item", "Transfer only owned, unoffered inventory/bank contents");
+        bool specified = action.if_contains("count") != nullptr;
+        if (specified && !(action.at("count").is_int64() || action.at("count").is_uint64()))
+            return Error(request, "invalid_bank_count", "Count must be a positive uint32 integer");
+        uint32 count = item->GetCount();
+        uint32 requested = specified ? Unsigned(action, "count") : count;
+        if (!requested || !BankWholeStackCount(specified, requested, count))
+            return Error(request, "bank_partial_stack_unsupported",
+                "Initial bank transfers require the entire current stack");
+        uint32 entry = item->GetEntry();
+        uint8 bag = item->GetBagSlot(), slot = item->GetSlot();
+        ItemPosCountVec destination;
+        InventoryResult capacity = to == BankRegion::Bank
+            ? player->CanBankItem(NULL_BAG, NULL_SLOT, destination, item, false)
+            : player->CanStoreItem(NULL_BAG, NULL_SLOT, destination, item, false);
+        if (capacity != EQUIP_ERR_OK)
+        {
+            Json::object response = Error(request, "bank_capacity", "Normal storage rules rejected the destination");
+            response["result"] = Json::object{{"inventory_result", uint32(capacity)}, {"requested_count", count}};
+            return response;
+        }
+        auto sourceBefore = BankStacks(player, from);
+        auto destinationBefore = BankStacks(player, to);
+        bool exception = false;
+        try
+        {
+            if (type == "bank_deposit")
+            {
+                WorldPackets::Bank::AutoBankItem packet{WorldPacket(CMSG_AUTOBANK_ITEM, 2)};
+                packet.Bag = bag;
+                packet.Slot = slot;
+                actor.session->HandleAutoBankItemOpcode(packet);
+            }
+            else
+            {
+                WorldPackets::Bank::AutoStoreBankItem packet{WorldPacket(CMSG_AUTOSTORE_BANK_ITEM, 2)};
+                packet.Bag = bag;
+                packet.Slot = slot;
+                actor.session->HandleAutoStoreBankItemOpcode(packet);
+            }
+        }
+        catch (...)
+        {
+            exception = true; // No retry: the normal handler may already have moved/merged the item.
+        }
+        // A merge can destroy the old Item*. Resolve only new observed stacks from here onward.
+        auto proof = VerifyBankTransfer(sourceBefore, destinationBefore, BankStacks(player, from),
+            BankStacks(player, to), original, entry, count);
+        bool completed = !exception && proof.outcome == BankTransferOutcome::Completed;
+        bool unchanged = !exception && proof.outcome == BankTransferOutcome::Unchanged;
+        Json::array stored;
+        if (completed)
+            for (auto const& addition : proof.stored)
+                stored.emplace_back(Json::object{{"item_guid", std::to_string(addition.item.guid)},
+                    {"entry", addition.item.entry}, {"count", addition.item.count}, {"added_count", addition.added},
+                    {"bag", addition.item.bag}, {"slot", addition.item.slot}});
+        Json::object receipt{{"status", completed ? "completed" : unchanged ? "failed" : "unknown"},
+            {"request_id", Text(request, "id")}, {"scope", "native_bank_v1"},
+            {"action_type", type}, {"operation", type},
+            {"target_guid", std::to_string(banker)}, {"banker_guid", std::to_string(banker)},
+            {"item_guid", std::to_string(original)}, {"original_item_guid", std::to_string(original)},
+            {"item_entry", entry}, {"requested_count", count},
+            {"moved_count", completed ? Json::value(count) : Json::value(nullptr)},
+            {"transfer_verified", completed}, {"dispatched", true}, {"pending", false},
+            {"outcome_uncertain", !completed && !unchanged},
+            {"error_code", completed ? "" : unchanged ? "bank_transfer_unchanged" : "bank_transfer_unconfirmed"},
+            {"reason", completed ? "normal_bank_transfer_verified" : unchanged
+                ? "normal_handler_left_storage_unchanged" : "bank_transfer_result_unconfirmed"},
+            {"source_region", from == BankRegion::Bank ? "bank" : "inventory"},
+            {"destination_region", to == BankRegion::Bank ? "bank" : "inventory"},
+            {"stored_items", std::move(stored)}, {"bank", BankSnapshot(player)}};
+        return Response(request, !unchanged, std::move(receipt));
     }
 
     Json::value CommerceSnapshot(Player* player, bool trainer)
@@ -5968,6 +6284,7 @@ public:
             return;
         CaptureInnBindPacket(session, packet);
         CaptureResurrectionOffer(session, packet);
+        CaptureBankFrame(session, packet);
         if (CurrentTaxiPacket && CurrentTaxiPacket->session == session)
         {
             if (packet.GetOpcode() == SMSG_NEW_TAXI_PATH)
@@ -7177,6 +7494,7 @@ private:
         _lastBagReport.erase(session);
         _followFormationCommands.erase(session);
         _markerChanges.erase(session);
+        _bankFrames.erase(session);
         _vendorMenus.erase(session);
         _trainerMenus.erase(session);
         _questMenus.erase(session);
@@ -8887,6 +9205,7 @@ private:
         result["item_destroy"] = ItemDestroySnapshot(player);
         result["quest_lifecycle"] = QuestLifecycleSnapshot(player);
         result["taxi"] = TaxiSnapshot(player);
+        result["bank"] = BankSnapshot(player);
         uint32 rollTotal = 0;
         Json::array rolls = LootRollSnapshot(player, rollTotal);
         result["loot_rolls_coverage"] = Json::object{{"total", rollTotal}, {"included", rolls.size()},
@@ -12197,9 +12516,15 @@ private:
         if (type == "interact" || type == "gossip_select" || type == "query_quest" || type == "accept_quest"
             || type == "complete_quest" || type == "request_reward" || type == "reward_quest"
             || type == "vendor_list" || type == "vendor_buy" || type == "vendor_sell" || type == "vendor_repair"
-            || type == "vendor_buyback" || type == "trainer_list" || type == "train_spell")
+            || type == "vendor_buyback" || type == "trainer_list" || type == "train_spell"
+            || type == "bank_list" || type == "bank_deposit" || type == "bank_withdraw")
             StopOwnedPointForInteraction(actor, player,
                 ObjectAccessor::GetWorldObject(*player, ObjectGuid(GuidNumber(action, "target_guid"))));
+        if (type == "bank_list" || type == "bank_deposit" || type == "bank_withdraw")
+        {
+            ClearCosmeticEmote(actor, player);
+            return BankAction(request, action, actor, player, type);
+        }
         if (auto commerce = CommerceAction(request, action, actor, player, type))
         {
             ClearCosmeticEmote(actor, player);
@@ -13079,6 +13404,8 @@ private:
     std::map<WorldSession*, uint32> _rewardReceipts;
     std::map<ObjectGuid, QuestLifecycleFrame> _questLifecycle;
     uint64 _questLifecycleSequence = 0;
+    std::map<WorldSession*, BankFrame> _bankFrames;
+    uint64 _bankFrameSequence = 0;
     std::map<WorldSession*, CommerceMenu> _vendorMenus;
     std::map<WorldSession*, CommerceMenu> _trainerMenus;
     std::map<WorldSession*, QuestFrame> _questMenus;
