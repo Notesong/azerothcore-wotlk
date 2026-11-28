@@ -64,6 +64,12 @@ inline bool LootRollNeedEligible(bool needBeforeGreed, bool lfgGroup, bool sourc
     return advertised && advertisedAllowed;
 }
 
+inline char const* LootRollNeedItemPolicyError(bool rare, bool armor, bool cloth, bool bindsOnPickup, bool cloak)
+{
+    // Cloaks may use the cloth subclass but are shared gear, not cloth-specific armor.
+    return rare && armor && cloth && bindsOnPickup && !cloak ? "rare_bop_cloth_need_disallowed" : nullptr;
+}
+
 inline bool LootRollIdentityMatches(std::string_view supplied, std::string_view observed,
     std::uint64_t observedGroup, std::uint64_t currentGroup, std::uint64_t observedItem,
     std::uint64_t currentItem, std::uint32_t observedSlot, std::uint32_t currentSlot,
@@ -75,7 +81,7 @@ inline bool LootRollIdentityMatches(std::string_view supplied, std::string_view 
 }
 
 inline char const* LootRollVoteError(LootRollChoice choice, bool identityMatches, bool member,
-    bool pending, bool expired, std::uint8_t mask, bool canNeed)
+    bool pending, bool expired, std::uint8_t mask, bool canNeed, char const* needDisallowedReason = nullptr)
 {
     if (choice == LootRollChoice::Invalid)
         return "invalid_roll_choice";
@@ -87,6 +93,8 @@ inline char const* LootRollVoteError(LootRollChoice choice, bool identityMatches
         return "roll_already_voted";
     if (expired)
         return "roll_expired";
+    if (choice == LootRollChoice::Need && needDisallowedReason)
+        return needDisallowedReason;
     auto value = static_cast<std::uint8_t>(choice);
     if (!(mask & (1u << value)) || (choice == LootRollChoice::Need && !canNeed))
         return "roll_choice_unavailable";

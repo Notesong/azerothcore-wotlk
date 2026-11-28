@@ -2839,6 +2839,8 @@ public:
                     {"loot_roll", Json::object{{"required", Json::array{"type", "roll_id", "choice"}},
                         {"choices", Json::array{"need", "greed", "pass"}},
                         {"scope", "own_pending_group_roll"}, {"receipt", "vote_recorded_not_item_awarded"}}},
+                    {"loot_roll_need_policy", Json::object{{"scope", "rare_bop_cloth_armor_v1"},
+                        {"applies_to", "presence_actor"}, {"cloak_exempt", true}, {"other_choices_unchanged", true}}},
                     {"autorun", Json::object{{"scope", "native_autorun_v1"},
                         {"optional", Json::array{"duration_sec", "heading_radians"}},
                         {"duration_default_sec", AutoRunDefaultSeconds},
@@ -6609,14 +6611,21 @@ public:
         return remaining;
     }
 
+    static char const* LootRollNeedBlockReason(ItemTemplate const* item)
+    {
+        return item ? LootRollNeedItemPolicyError(item->Quality == ITEM_QUALITY_RARE,
+            item->Class == ITEM_CLASS_ARMOR, item->SubClass == ITEM_SUBCLASS_ARMOR_CLOTH,
+            item->Bonding == BIND_WHEN_PICKED_UP, item->InventoryType == INVTYPE_CLOAK) : nullptr;
+    }
+
     static uint8 LootRollMask(Player* player, Group* group, Roll const* roll, LootRollFrame const& frame)
     {
         uint8 mask = roll->rollVoteMask & ROLL_ALL_TYPE_NO_DISENCHANT;
         if (frame.advertised)
             mask &= frame.mask;
+        ItemTemplate const* item = sObjectMgr->GetItemTemplate(roll->itemid);
         if (group->GetLootMethod() == NEED_BEFORE_GREED)
         {
-            ItemTemplate const* item = sObjectMgr->GetItemTemplate(roll->itemid);
             WorldObject* source = LootRollSource(player, roll);
             bool canNeed = item && LootRollNeedEligible(true, group->isLFGGroup(true), source != nullptr,
                 source && player->CanRollForItemInLFG(item, source) == EQUIP_ERR_OK,
@@ -6624,6 +6633,8 @@ public:
             if (!canNeed)
                 mask &= ~ROLL_FLAG_TYPE_NEED;
         }
+        if (LootRollNeedBlockReason(item))
+            mask &= ~ROLL_FLAG_TYPE_NEED;
         if (player->HasPlayerFlag(PLAYER_FLAGS_NO_PLAY_TIME))
             mask &= ROLL_FLAG_TYPE_PASS;
         return mask;
@@ -6709,6 +6720,8 @@ public:
                 {"loot_method", uint32(group->GetLootMethod())},
                 {"votes", Json::object{{"need", roll->totalNeed}, {"greed", roll->totalGreed},
                     {"pass", roll->totalPass}, {"eligible", roll->totalPlayersRolling}}}};
+            if (char const* reason = LootRollNeedBlockReason(item))
+                row["need_disallowed_reason"] = reason;
             if (item)
             {
                 Json::object facts = ItemFacts(player, item);
@@ -12520,9 +12533,13 @@ private:
             remaining = LootRollRemaining(player, current, frame);
             mask = LootRollMask(player, group, current, frame);
         }
+        char const* needDisallowedReason = identity
+            ? LootRollNeedBlockReason(sObjectMgr->GetItemTemplate(current->itemid)) : nullptr;
         if (char const* error = LootRollVoteError(choice, identity, member, pending, remaining && !*remaining,
-            mask, (mask & ROLL_FLAG_TYPE_NEED) != 0))
-            return Error(request, error, "Choose an available option on your current, unvoted group roll");
+            mask, (mask & ROLL_FLAG_TYPE_NEED) != 0, needDisallowedReason))
+            return Error(request, error, error == needDisallowedReason
+                ? "Need is unavailable for rare bind-on-pickup cloth armor; choose Greed or Pass"
+                : "Choose an available option on your current, unvoted group roll");
         if (!frame.submittedRequest.empty())
             return Error(request, "roll_vote_unconfirmed",
                 "Read the original vote request; do not submit another vote");
