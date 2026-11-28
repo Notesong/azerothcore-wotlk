@@ -230,6 +230,38 @@ Together with the two level-12 lessons, the five total 1 gold at base prices; hi
 was purchased by this audit; Righteous Defense is a taunt and is not part of the DD baseline.
 
 
+## Direct autorun and stop
+
+As party leader, stand near Vesper and face the direction you want him to run. These exact commands
+run in the native bridge, so they do not wait for Qwen or the Social model:
+
+```text
+/p Vesper autorun
+/p Vesper autorun 60
+/p Vesper stop
+```
+
+The default is 30 seconds; an explicit duration may be 0.1 through 120 seconds. The party command
+captures **your character's facing** once, rather than tracking your later position or the follow offset.
+It keeps forward input held when a door or wall blocks him and retries locally until it clears or the
+interval ends. Normal collision and nearby floor support still apply. It is grounded movement on foot,
+with no jump, swim, flight or teleport shortcut.
+
+Starting and stopping supersede old follow/point/adventure movement. Afterward, ask him to follow or
+adventure with you again if needed. Chat, emotes, item inspection and loot-roll votes can continue
+while autorun owns steering; other gameplay actions first need `stop`.
+
+Pausing Qwen, ending a model turn or handing MCP control back does not itself stop this native input.
+Use the stop command or let its duration expire. A server restart stops it. An expired/completed input
+interval is not proof that he crossed a door or boarded a carrier; current position and transport
+membership are the authoritative facts.
+
+MCP/Body/Social use `autorun(duration_sec?, heading_radians?)`, with the same duration bounds.
+Omitting API heading uses Vesper's current facing; an explicit heading is a world angle in radians
+from 0 inclusive to 2π exclusive. The native `autorun` snapshot reports running/blocked state, remaining
+seconds, original request and manual movement revision. Resolve uncertain requests with the original
+operation ID; do not send a replacement merely because the response was delayed.
+
 ## Follow formation: beside or directly behind
 
 Use these exact party commands while you are Vesper's party leader:

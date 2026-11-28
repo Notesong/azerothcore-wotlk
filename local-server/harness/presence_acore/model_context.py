@@ -231,6 +231,8 @@ def _projection(presence_root: Path) -> Callable[..., dict[str, Any]]:
         "tools.game_player_native_quest_items": "game_player_native_quest_items.py",
         "tools.game_player_native_item_use": "game_player_native_item_use.py",
         "tools.game_player_native_cooking": "game_player_native_cooking.py",
+        "tools.game_player_native_bank": "game_player_native_bank.py",
+        "tools.game_player_native_autorun": "game_player_native_autorun.py",
         "tools.game_player_native_loot_rolls": "game_player_native_loot_rolls.py",
         "tools.game_player_native_taxi": "game_player_native_taxi.py",
         "tools.game_player_native_quest_notices": "game_player_native_quest_notices.py",

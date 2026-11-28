@@ -25,6 +25,8 @@ def _spec(name, required=None, optional=None):
 
 _spec('say', {'text': _TEXT}, {'channel': {'enum': ['say', 'party']}})
 _spec('move_to', {key: {'type': 'number'} for key in ('x', 'y', 'z')}, {'map_id': _UINT, 'target_guid': _GUID})
+_spec('autorun', optional={'duration_sec': {'type': 'number', 'minimum': .1, 'maximum': 120},
+    'heading_radians': {'type': 'number', 'minimum': 0, 'exclusiveMaximum': 2 * math.pi}})
 _spec('stop')
 _spec('follow', {'target_guid': _GUID}, {'distance': {'type': 'number', 'minimum': 1, 'maximum': 20}})
 _spec('target', {'target_guid': {'type': 'string', 'pattern': '^(0|[1-9][0-9]{0,19})$'}})
@@ -106,7 +108,9 @@ def _valid(value: Any, field: str, spec: dict[str, Any]) -> bool:
         return type(value) is int and spec.get('minimum', 0) <= value <= spec.get('maximum', 4294967295)
     if kind == 'number':
         try:
-            return type(value) in (int, float) and math.isfinite(value) and spec.get('minimum', -math.inf) <= value <= spec.get('maximum', math.inf)
+            return (type(value) in (int, float) and math.isfinite(value)
+                and spec.get('minimum', -math.inf) <= value <= spec.get('maximum', math.inf)
+                and ('exclusiveMaximum' not in spec or value < spec['exclusiveMaximum']))
         except OverflowError:
             return False
     return False

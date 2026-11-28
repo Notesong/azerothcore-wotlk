@@ -1301,3 +1301,17 @@ that earlier test state; they are not the current running state.
   original outcome fences, and ordinary gameplay charging for NPC menus, quest queries and taxi lists.
 - [ ] Verify a useful inspect/equip chain. Apply this allowance only to Social API visits;
   direct MCP keeps its existing scope and is not subject to this visit budget.
+
+
+## Direct autorun — November 27, installed; elevator playtest pending
+
+- [x] Native fixed-heading forward/stop intent, with real static/dynamic collision and nearby-floor checks.
+  Closed doors keep the input active for local retries; no repeated model request is needed.
+- [x] Exact party start/stop commands, default 30 seconds and optional 0.1..120 seconds; party start uses
+  the leader's facing once. Body/Social/MCP use the same mechanics and observable state.
+- [x] Cancel stale Adventure/shared/Social movement on native manual movement revision changes, including
+  Full restarts. Preserve chat visibility, inspection credits, urgent rolls and transaction rejection fences.
+- [ ] Verify a closed Undercity elevator door opens, Vesper walks through, boards normally, then stops
+  promptly on request. Verify coming off the platform and movement across carrier frame changes.
+
+Native input outlives model turns and runner pause/handback until stop or expiry. Expiry does not prove arrival.

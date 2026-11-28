@@ -23,6 +23,7 @@ import time
 from typing import Any
 import uuid
 
+from .client import BridgeError
 from .mcp_actions import normalize_action
 
 
@@ -207,6 +208,19 @@ class McpControlManager:
     def _taxi_terminal(cls, record: dict[str, Any]) -> bool:
         response = record.get('response')
         result = response.get('result') if isinstance(response, dict) else None
+        # Client has already validated the native envelope before raising this
+        # exact predispatch rejection. Keep its original UUID proof durable so a
+        # rejected, unpaid start cannot become an unresolved-flight fence.
+        if (record.get('kind') == 'action'
+                and record.get('request', {}).get('action', {}).get('type') == 'taxi_start'
+                and isinstance(response, dict) and response.get('character') == CHARACTER
+                and response.get('operation_id') == record.get('operation_id')
+                and response.get('request_id') == record.get('operation_id')
+                and response.get('action_type') == 'taxi_start'
+                and response.get('status') == 'failed' and response.get('outcome_uncertain') is False
+                and response.get('error') == 'autorun_execution_reserved'
+                and response.get('resolution') == 'original_request_rejected'):
+            return True
         return (cls._taxi_identity(record, result)
             and result.get('terminal') is True and result.get('pending') is False
             and (result.get('status') == 'completed' and result.get('arrived') is True
@@ -1012,6 +1026,9 @@ class McpControlManager:
                 response = {'available': False, 'character': CHARACTER, 'operation_id': operation_id,
                     'request_id': operation_id, 'action_type': wire['type'],
                     'status': 'unknown' if uncertain else 'failed', 'error': code, 'outcome_uncertain': uncertain}
+                if (wire['type'] == 'taxi_start' and code == 'autorun_execution_reserved'
+                        and isinstance(error, BridgeError) and error.request_id == operation_id):
+                    response['resolution'] = 'original_request_rejected'
                 if bank_transfer:
                     known = code in bank.BANK_REJECTIONS and fence.clear(operation_id)
                     response.update(status='failed' if known else 'unknown', outcome_uncertain=not known)
@@ -1059,8 +1076,28 @@ class McpControlManager:
                     if not known:
                         resolved['error'] = error if rejected else 'bank_transfer_unconfirmed'
                     return _safe_result(self._finish(record, resolved))
-                # Taxi rejections carry their exact terminal identity in result
-                # even when the normal game envelope is unsuccessful.
+                # The early autorun guard runs before craft dispatch, so this
+                # one rejection has no fabricated recipe/output receipt. Only
+                # the exact original false envelope with an empty result proves
+                # rejection; contradictory or unknown replies stay unresolved.
+                error = envelope.get('error')
+                if (action_type == 'craft_recipe' and envelope['ok'] is False
+                        and envelope.get('result') == {} and isinstance(error, dict)
+                        and error.get('code') == 'autorun_execution_reserved'
+                        and error.get('status', 'failed') == 'failed'
+                        and error.get('request_id', operation_id) == operation_id
+                        and error.get('action_type', action_type) == action_type
+                        and all(key not in error or error[key] is False
+                            for key in ('pending', 'fenced', 'outcome_uncertain'))
+                        and all(key not in envelope or envelope[key] is False
+                            for key in ('pending', 'fenced', 'outcome_uncertain'))):
+                    return _safe_result(self._finish(record, {
+                        'available': True, 'character': CHARACTER, 'operation_id': operation_id,
+                        'request_id': operation_id, 'action_type': action_type, 'status': 'failed',
+                        'outcome_uncertain': False, 'error': {'code': 'autorun_execution_reserved'},
+                        'result': {}, 'resolution': 'original_request_rejected'}))
+                # Taxi/resurrection rejections carry their exact terminal identity
+                # in result even when the normal game envelope is unsuccessful.
                 bound_result = action_type in {'taxi_start', 'resurrection_respond', 'craft_recipe'}
                 result = envelope.get('result') if envelope['ok'] or bound_result else envelope.get('error')
                 if not isinstance(result, dict) or result.get('request_id', operation_id) != operation_id:
