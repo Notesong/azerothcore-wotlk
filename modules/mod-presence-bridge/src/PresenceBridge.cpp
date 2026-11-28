@@ -45,6 +45,7 @@
 #include "PresenceFollowFormationPolicy.h"
 #include "PresenceCommercePolicy.h"
 #include "PresenceBankPolicy.h"
+#include "PresenceAutoRunPolicy.h"
 #include "PresenceEmotePolicy.h"
 #include "PresenceEventJournal.h"
 #include "Random.h"
@@ -2252,9 +2253,45 @@ Transport* OwnedTransportSupport(Player* player)
     return support;
 }
 
+struct AutoRunMotion
+{
+    bool active = false;
+    uint64 manualEpoch = 0;
+    std::string source = "none";
+    std::string requestId;
+    std::string lastRequestId;
+    std::string actionSignature;
+    std::string lastActionSignature;
+    std::string phase = "stopped";
+    std::string blockedReason;
+    double heading = 0.0;
+    double localHeading = 0.0;
+    double duration = 0.0;
+    ObjectGuid frame;
+    uint32 map = 0;
+    uint32 instance = 0;
+    uint32 phaseMask = 0;
+    uint32 splineId = 0;
+    uint32 completedSteps = 0;
+    Json::object lastResult;
+    std::chrono::steady_clock::time_point deadline;
+    std::chrono::steady_clock::time_point nextCheck;
+};
+
+struct AutoRunCommand
+{
+    ObjectGuid issuer;
+    ObjectGuid group;
+    ObjectGuid character;
+    AutoRunInput input;
+    uint64 eventId = 0;
+    std::chrono::steady_clock::time_point received;
+};
+
 struct Actor
 {
     std::unique_ptr<WorldSession> session;
+    AutoRunMotion autorun;
     std::string pendingId;
     std::string phase;
     std::string motionId;
@@ -2783,7 +2820,7 @@ public:
             if (op == "capabilities")
                 return Response(request, true, {{"protocol", 1}, {"operations", Json::array{
                     "observe", "events", "action", "action_result", "capabilities", "attach", "detach"}},
-                    {"actions", Json::array{"say", "emote", "move_to", "stop", "follow", "target",
+                    {"actions", Json::array{"say", "emote", "move_to", "autorun", "stop", "follow", "target",
                         "attack", "cast", "interact", "loot", "loot_roll", "query_quest", "accept_quest",
                         "complete_quest",
                         "request_reward", "reward_quest",
@@ -2802,6 +2839,11 @@ public:
                     {"loot_roll", Json::object{{"required", Json::array{"type", "roll_id", "choice"}},
                         {"choices", Json::array{"need", "greed", "pass"}},
                         {"scope", "own_pending_group_roll"}, {"receipt", "vote_recorded_not_item_awarded"}}},
+                    {"autorun", Json::object{{"scope", "native_autorun_v1"},
+                        {"optional", Json::array{"duration_sec", "heading_radians"}},
+                        {"duration_default_sec", AutoRunDefaultSeconds},
+                        {"duration_max_sec", AutoRunMaximumSeconds}, {"local_execution", true},
+                        {"blocked_door_retries", true}, {"stop_action", "stop"}}},
                     {"bank", Json::object{{"scope", "native_bank_v1"},
                         {"list_required", Json::array{"type", "target_guid"}},
                         {"transfer_required", Json::array{"type", "target_guid", "item_guid"}},
@@ -2837,6 +2879,13 @@ public:
             if (op == "action_result")
             {
                 std::string original = Text(request, "request_id");
+                if (auto receipt = KnownAutoRunReceipt(name, original))
+                {
+                    Json::object envelope{{"v", 1}, {"id", original}, {"op", "action"},
+                        {"character", Text(*receipt, "character", name)}};
+                    return Response(request, true, {{"request_id", original},
+                        {"response", Response(envelope, true, *receipt)}});
+                }
                 auto found = _requests.find(original);
                 if (found == _requests.end())
                 {
@@ -2919,6 +2968,7 @@ public:
                 {
                     if (actor->second->phase == "creating" || actor->second->phase == "loading")
                         return Error(request, "busy", "Wait for the pending creation/login before detaching");
+                    EndAutoRun(*actor->second, actor->second->session->GetPlayer(), "interrupted", "detached");
                     FinalizeCookingSession(*actor->second, actor->second->session->GetPlayer(), "detached");
                     CancelOpeningLoot(*actor->second, "detached");
                     if (Player* player = actor->second->session->GetPlayer())
@@ -3966,6 +4016,7 @@ public:
             Player* player = actor->session->GetPlayer();
             if (!player)
             {
+                EndAutoRun(*actor, nullptr, "interrupted", "actor_session_ended");
                 FinalizeCookingSession(*actor, nullptr, "actor_session_ended");
                 continue;
             }
@@ -3993,8 +4044,32 @@ public:
             }
             if (actor->phase == "ready")
             {
-                if (!ReconcileOwnedTransport(name, *actor, player) || !registered())
+                bool carrierReady = ReconcileOwnedTransport(name, *actor, player);
+                if (!registered())
                     continue;
+                player = actor->session->GetPlayer();
+                if (!player)
+                {
+                    EndAutoRun(*actor, nullptr, "interrupted", "actor_session_ended");
+                    continue;
+                }
+                ProcessAutoRunCommands(*actor, player, carrierReady);
+                if (!registered())
+                    continue;
+                player = actor->session->GetPlayer();
+                if (!player || actor->phase != "ready")
+                    continue;
+                if (!carrierReady)
+                {
+                    if (actor->autorun.active)
+                    {
+                        actor->autorun.phase = "blocked";
+                        actor->autorun.blockedReason = "transport_frame_not_ready";
+                        if (std::chrono::steady_clock::now() >= actor->autorun.deadline)
+                            EndAutoRun(*actor, player, "expired", "duration_elapsed", true);
+                    }
+                    continue;
+                }
                 if (!ProcessQuestAreaTriggers(*actor, player))
                     continue;
                 if (!ProcessPortalAreaTriggers(*actor, player))
@@ -4021,6 +4096,12 @@ public:
                 ProcessSharedQuest(*actor, player);
                 ProcessQuestAbandonCommands(*actor, player);
                 UpdateProtection(*actor, player);
+                ProcessAutoRun(*actor, player);
+                if (!registered())
+                    continue;
+                player = actor->session->GetPlayer();
+                if (!player || !player->IsInWorld())
+                    continue;
                 ProcessOpeningLoot(*actor, player);
                 ProcessItemUse(*actor, player);
                 ProcessFeast(*actor, player);
@@ -4051,6 +4132,7 @@ public:
     {
         for (auto const& [name, actor] : _actors)
         {
+            EndAutoRun(*actor, actor->session->GetPlayer(), "interrupted", "server_shutdown");
             FinalizeCookingSession(*actor, actor->session->GetPlayer(), "server_shutdown");
             CancelOpeningLoot(*actor, "server_shutdown");
             if (Player* player = actor->session->GetPlayer())
@@ -5474,6 +5556,525 @@ public:
         return npc && player->CanSeeOrDetect(npc) && player->IsWithinLOSInMap(npc) ? npc : nullptr;
     }
 
+    std::optional<Json::object> KnownAutoRunReceipt(std::string const& name, std::string const& original) const
+    {
+        for (auto const& [actorName, actor] : _actors)
+        {
+            if (!name.empty() && actorName != name)
+                continue;
+            auto const& run = actor->autorun;
+            if (run.active && original == run.requestId)
+            {
+                auto result = AutoRunReceipt(*actor, "accepted", run.phase == "blocked"
+                    ? "waiting_for_clearance" : "running");
+                result["autorun"] = AutoRunSnapshot(*actor);
+                result["character"] = actorName;
+                return result;
+            }
+            if (!run.lastRequestId.empty() && original == run.lastRequestId)
+            {
+                auto result = run.lastResult;
+                result["autorun"] = AutoRunSnapshot(*actor);
+                result["character"] = actorName;
+                return result;
+            }
+        }
+        return std::nullopt;
+    }
+
+    Json::object AutoRunSnapshot(Actor const& actor) const
+    {
+        auto const& run = actor.autorun;
+        double remaining = run.active ? std::max(0.0, std::chrono::duration<double>(
+            run.deadline - std::chrono::steady_clock::now()).count()) : 0.0;
+        return {{"scope", "native_autorun_v1"}, {"active", run.active}, {"manual_epoch", run.manualEpoch},
+            {"source", run.source}, {"request_id", run.requestId}, {"phase", run.phase},
+            {"blocked_reason", run.blockedReason}, {"heading_radians", run.heading},
+            {"remaining_sec", remaining}, {"duration_sec", run.duration},
+            {"last_request_id", run.lastRequestId},
+            {"last_result", run.lastResult.empty() ? Json::value(nullptr) : Json::value(run.lastResult)}};
+    }
+
+    Json::object AutoRunReceipt(Actor const& actor, std::string const& status, std::string const& reason) const
+    {
+        auto const& run = actor.autorun;
+        return {{"scope", "native_autorun_v1"}, {"action_type", "autorun"}, {"request_id", run.requestId},
+            {"status", status}, {"reason", reason}, {"pending", run.active}, {"active", run.active},
+            {"persistent", run.active}, {"phase", run.phase}, {"manual_epoch", run.manualEpoch},
+            {"source", run.source}, {"duration_sec", run.duration}, {"heading_radians", run.heading},
+            {"blocked_reason", run.blockedReason}, {"completed_local_steps", run.completedSteps}};
+    }
+
+    void StopAutoRunSpline(Actor& actor, Player* player)
+    {
+        if (player && actor.session->GetPlayer() == player && actor.autorun.splineId && player->movespline
+            && player->movespline->GetId() == actor.autorun.splineId)
+        {
+            ObjectGuid frame;
+            if (AutoRunFrame(player, frame))
+                player->StopMovingOnCurrentPos();
+            else
+                player->DisableSpline();
+        }
+        actor.autorun.splineId = 0;
+    }
+
+    void EndAutoRun(Actor& actor, Player* player, std::string const& phase,
+        std::string const& reason, bool completed = false)
+    {
+        auto& run = actor.autorun;
+        if (!run.active)
+            return;
+        if (actor.session->GetPlayer() != player)
+            player = nullptr;
+        StopAutoRunSpline(actor, player);
+        std::string lastBlocked = run.blockedReason;
+        run.active = false;
+        run.phase = phase;
+        run.blockedReason.clear();
+        ++run.manualEpoch;
+        run.lastRequestId = run.requestId;
+        run.lastActionSignature = run.actionSignature;
+        run.lastResult = AutoRunReceipt(actor, completed ? "completed" : "failed", reason);
+        run.lastResult["last_blocked_reason"] = lastBlocked;
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            _autorunActiveSessions.erase(actor.session.get());
+        }
+        if (player && player->IsInWorld())
+            run.lastResult["actual_position"] = PositionOf(player);
+        auto receipt = run.lastResult;
+        receipt["autorun"] = AutoRunSnapshot(actor);
+        // An interrupted input interval is a typed outcome, not a transport error.
+        Finish(run.requestId, true, std::move(receipt));
+        RecordEvent(actor.session.get(), {{"type", "autorun_result"}, {"source", "server"},
+            {"request_id", run.requestId}, {"manual_epoch", run.manualEpoch}, {"phase", phase},
+            {"reason", reason}, {"active", false}});
+    }
+
+    bool AutoRunFrame(Player* player, ObjectGuid& frame)
+    {
+        auto state = UnitTransportState(player);
+        std::string kind = Text(state, "state");
+        if (kind == "not_on_transport")
+        {
+            frame.Clear();
+            return true;
+        }
+        if (kind != "onboard" || !player->GetTransport())
+            return false;
+        frame = player->GetTransport()->GetGUID();
+        return true;
+    }
+
+    std::string AutoRunUnavailable(Actor const& actor, Player* player)
+    {
+        if (!player || actor.phase != "ready" || actor.session->GetPlayer() != player
+            || player->GetSession() != actor.session.get() || !actor.session->IsHeadless())
+            return "not_owned";
+        if (!player->IsAlive())
+            return "dead";
+        if (!player->IsInWorld() || player->IsBeingTeleported() || player->IsDuringRemoveFromWorld())
+            return "character_not_ready";
+        if (player->m_mover != player || player->GetVehicle() || player->IsInFlight()
+            || player->IsFlying() || player->HasUnitFlag(UNIT_FLAG_TAXI_FLIGHT)
+            || player->HasUnitMovementFlag(MOVEMENTFLAG_FALLING | MOVEMENTFLAG_FALLING_FAR | MOVEMENTFLAG_SWIMMING))
+            return "not_on_foot";
+        if (actor.protectionMode == "evading" || actor.protectionMode == "stopped_no_safe_path"
+            || ProtectionUncertain(player))
+            return "protection_escape";
+        return {};
+    }
+
+    bool AutoRunRayClear(Player* player, G3D::Vector3 const& from, G3D::Vector3 const& to)
+    {
+        if (!Acore::IsValidMapCoord(from.x, from.y, from.z) || !Acore::IsValidMapCoord(to.x, to.y, to.z))
+            return false;
+        if ((to - from).squaredLength() < 0.000001f)
+            return true;
+        auto const& collision = player->GetMap()->GetMapCollisionData();
+        float x = to.x, y = to.y, z = to.z;
+        if (collision.GetStaticTree().GetObjectHitPos(from.x, from.y, from.z,
+            to.x, to.y, to.z, x, y, z, 0.0f))
+            return false;
+        return !collision.GetDynamicTree().GetObjectHitPos(player->GetPhaseMask(),
+            from.x, from.y, from.z, to.x, to.y, to.z, x, y, z, 0.0f);
+    }
+
+    bool AutoRunCorridorClear(Player* player, AutoRunPoint const& from, AutoRunPoint const& to, double heading)
+    {
+        float hover = player->GetHoverHeight();
+        float radius = player->GetCollisionRadius();
+        float height = player->GetCollisionHeight();
+        if (!std::isfinite(radius) || !std::isfinite(height) || radius <= 0.0f || height <= 0.1f
+            || radius > 2.0f || height > 6.0f)
+            return false;
+        float raisedFeet = float(std::max(from.z, to.z)) - hover;
+        float sideX = float(-std::sin(heading)) * radius;
+        float sideY = float(std::cos(heading)) * radius;
+        float frontX = float(std::cos(heading)) * radius;
+        float frontY = float(std::sin(heading)) * radius;
+        for (float side : {-1.0f, 0.0f, 1.0f})
+        {
+            // Raise before stepping up (or lower after a step down), checking headroom.
+            for (auto const& point : {from, to})
+            {
+                G3D::Vector3 bottom(float(point.x) + sideX * side, float(point.y) + sideY * side,
+                    float(point.z) - hover + height - 0.05f);
+                G3D::Vector3 top(bottom.x, bottom.y, raisedFeet + height - 0.05f);
+                if (!AutoRunRayClear(player, bottom, top))
+                    return false;
+            }
+            for (float offset = 0.05f; offset < height; offset += 0.25f)
+            {
+                float rayZ = raisedFeet + std::min(offset, height - 0.05f);
+                G3D::Vector3 start(float(from.x) + sideX * side, float(from.y) + sideY * side, rayZ);
+                G3D::Vector3 end(float(to.x) + sideX * side + frontX,
+                    float(to.y) + sideY * side + frontY, rayZ);
+                if (!AutoRunRayClear(player, start, end))
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    AutoRunStepPlan AutoRunNextStep(Player* player, double heading, double distance)
+    {
+        AutoRunPoint start{player->GetPositionX(), player->GetPositionY(), player->GetPositionZ()};
+        auto floorAt = [player](double x, double y, double previousZ) -> std::optional<double>
+        {
+            float hover = player->GetHoverHeight();
+            float feet = float(previousZ) - hover;
+            // A nearby sampled floor, never a carrier origin or a distant floor below a shaft.
+            float floor = player->GetMap()->GetHeight(player->GetPhaseMask(), float(x), float(y),
+                feet + 0.6f, true, 1.2f);
+            if (!std::isfinite(floor) || floor <= INVALID_HEIGHT || std::abs(floor - feet) > 0.5f)
+                return std::nullopt;
+            return double(floor + hover);
+        };
+        return PlanAutoRunStep(start, heading, distance, floorAt,
+            [this, player, heading](AutoRunPoint const& from, AutoRunPoint const& to)
+            { return AutoRunCorridorClear(player, from, to, heading); });
+    }
+
+    void ProcessAutoRun(Actor& actor, Player* player)
+    {
+        auto& run = actor.autorun;
+        if (!run.active)
+            return;
+        auto now = std::chrono::steady_clock::now();
+        std::string unavailable = AutoRunUnavailable(actor, player);
+        if (!unavailable.empty())
+        {
+            EndAutoRun(actor, player, "interrupted", unavailable);
+            return;
+        }
+        if (player->GetMapId() != run.map || player->GetInstanceId() != run.instance
+            || player->GetPhaseMask() != run.phaseMask)
+        {
+            EndAutoRun(actor, player, "interrupted", "map_or_phase_changed");
+            return;
+        }
+        if (now >= run.deadline)
+        {
+            EndAutoRun(actor, player, "expired", "duration_elapsed", true);
+            return;
+        }
+        ObjectGuid frame;
+        bool frameReady = AutoRunFrame(player, frame);
+        bool changed = frameReady && frame != run.frame;
+        if (changed)
+        {
+            // ReconcileOwnedTransport already retired the old coordinate-frame spline.
+            run.splineId = 0;
+            run.frame = frame;
+            run.localHeading = frame ? AutoRunCanonicalHeading(run.heading
+                - player->GetTransport()->GetOrientation()) : run.heading;
+            run.nextCheck = now;
+        }
+        if (frameReady && frame)
+            run.heading = AutoRunCanonicalHeading(run.localHeading + player->GetTransport()->GetOrientation());
+        auto blocked = [&](std::string const& reason)
+        {
+            StopAutoRunSpline(actor, player);
+            run.phase = "blocked";
+            run.blockedReason = reason;
+            run.nextCheck = now + std::chrono::milliseconds(100);
+        };
+        if (!frameReady)
+            blocked("transport_frame_not_ready");
+        else if (player->HasUnitState(UNIT_STATE_NOT_MOVE))
+            blocked("movement_disabled");
+        else if (run.splineId && player->movespline->GetId() != run.splineId)
+        {
+            EndAutoRun(actor, player, "interrupted", "movement_superseded");
+            return;
+        }
+        else if (run.splineId && !player->movespline->Finalized())
+            return;
+        else if (now >= run.nextCheck)
+        {
+            if (run.splineId)
+            {
+                ++run.completedSteps;
+                run.splineId = 0;
+            }
+            float speed = player->GetSpeed(MOVE_RUN);
+            if (!std::isfinite(speed) || speed <= 0.0f)
+                blocked("movement_speed_unavailable");
+            else
+            {
+                double distance = std::min(0.75, double(speed) * 0.1);
+                auto path = AutoRunNextStep(player, run.heading, distance);
+                if (path.points.size() < 2)
+                    blocked(path.blockedReason.empty() ? "movement_unavailable" : std::string(path.blockedReason));
+                else
+                {
+                    Movement::PointsArray points;
+                    for (auto const& point : path.points)
+                    {
+                        G3D::Vector3 position(float(point.x), float(point.y), float(point.z));
+                        if (frame)
+                            player->GetTransport()->CalculatePassengerOffset(position.x, position.y, position.z);
+                        points.push_back(position);
+                    }
+                    Movement::MoveSplineInit init(player);
+                    if (frame)
+                        init.DisableTransportPathTransformations();
+                    init.MovebyPath(points);
+                    init.SetWalk(false);
+                    init.SetVelocity(speed);
+                    init.SetFacing(float(frame ? run.localHeading : run.heading));
+                    if (init.Launch() <= 0)
+                        blocked("movement_launch_unavailable");
+                    else
+                    {
+                        if (actor.session->GetPlayer() != player)
+                        {
+                            EndAutoRun(actor, nullptr, "interrupted", "character_changed");
+                            return;
+                        }
+                        run.splineId = player->movespline->GetId();
+                        run.phase = "running";
+                        run.blockedReason.clear();
+                        run.nextCheck = now;
+                    }
+                }
+            }
+        }
+        // Keep action_result current without emitting a journal event every short step.
+        if (auto cached = _requests.find(run.requestId); cached != _requests.end())
+        {
+            auto result = AutoRunReceipt(actor, "accepted",
+                run.phase == "blocked" ? "waiting_for_clearance" : "running");
+            result["autorun"] = AutoRunSnapshot(actor);
+            cached->second.response["result"] = std::move(result);
+        }
+    }
+
+    Json::object StartAutoRun(Json::object const& request, Json::object const& action,
+        Actor& actor, Player* player, std::string const& source = "api")
+    {
+        for (auto const& field : action)
+            if (field.key() != "type" && field.key() != "duration_sec" && field.key() != "heading_radians")
+                return Error(request, "invalid_autorun", "Autorun accepts only duration_sec and heading_radians");
+        double duration = Number(action, "duration_sec", AutoRunDefaultSeconds);
+        double heading = Number(action, "heading_radians", AutoRunCanonicalHeading(player->GetOrientation()));
+        if (!AutoRunValidDuration(duration) || !AutoRunValidHeading(heading))
+            return Error(request, "invalid_autorun", "Use duration 0.1..120 seconds and heading 0 <= radians < 2pi");
+        std::string unavailable = AutoRunUnavailable(actor, player);
+        if (!unavailable.empty())
+            return Error(request, unavailable.c_str(), "Normal on-foot forward movement is unavailable");
+        ObjectGuid frame;
+        if (!AutoRunFrame(player, frame))
+            return Error(request, "transport_frame_not_ready", "Current world/carrier membership is unconfirmed");
+        auto owner = _actors.find(player->GetName());
+        if (owner == _actors.end() || owner->second.get() != &actor)
+            return Error(request, "not_owned", "The character owner changed before forward input");
+        auto keepActor = owner->second;
+        uint32 initialMap = player->GetMapId(), initialInstance = player->GetInstanceId();
+        uint32 initialPhase = player->GetPhaseMask();
+        EndAutoRun(actor, player, "interrupted", "superseded_by_autorun");
+        StopCookingBatch(actor, player, "superseded_by_autorun");
+        CancelOpeningLoot(actor, "superseded_by_autorun");
+        if (keepActor->session->GetPlayer() != player)
+            return Error(request, "not_ready", "Character changed while finishing its previous activity");
+        if (!actor.motionId.empty())
+        {
+            Finish(actor.motionId, false, {{"status", "failed"}, {"request_id", actor.motionId},
+                {"action_type", "move_to"}, {"reason", "superseded_by_autorun"}, {"arrived", false}});
+            actor.motionId.clear();
+        }
+        player->AttackStop();
+        player->InterruptNonMeleeSpells(false);
+        if (keepActor->session->GetPlayer() != player)
+            return Error(request, "not_ready", "Character changed while stopping its cast");
+        player->GetMotionMaster()->Clear();
+        if (keepActor->session->GetPlayer() != player)
+            return Error(request, "not_ready", "Character changed while stopping its old motion");
+        player->StopMovingOnCurrentPos();
+        ClearCosmeticEmote(actor, player);
+        if (player->IsStandUpOnMovementState())
+            player->SetStandState(UNIT_STAND_STATE_STAND);
+        if (keepActor->session->GetPlayer() != player || !AutoRunUnavailable(actor, player).empty()
+            || player->GetMapId() != initialMap || player->GetInstanceId() != initialInstance
+            || player->GetPhaseMask() != initialPhase)
+            return Error(request, "not_ready", "Character changed while preparing forward movement");
+        ObjectGuid currentFrame;
+        if (!AutoRunFrame(player, currentFrame) || currentFrame != frame)
+            return Error(request, "transport_frame_not_ready", "Platform changed before forward movement started");
+        auto& run = actor.autorun;
+        ++run.manualEpoch;
+        run.active = true;
+        run.source = source;
+        run.requestId = Text(request, "id");
+        run.actionSignature = Json::serialize(action);
+        run.phase = "running";
+        run.blockedReason.clear();
+        run.heading = heading;
+        run.localHeading = frame
+            ? AutoRunCanonicalHeading(heading - player->GetTransport()->GetOrientation()) : heading;
+        run.frame = frame;
+        run.map = player->GetMapId();
+        run.instance = player->GetInstanceId();
+        run.phaseMask = player->GetPhaseMask();
+        run.duration = duration;
+        run.splineId = 0;
+        run.completedSteps = 0;
+        auto now = std::chrono::steady_clock::now();
+        run.deadline = now + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+            std::chrono::duration<double>(duration));
+        run.nextCheck = now;
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            _autorunActiveSessions.insert(actor.session.get());
+        }
+        // A zero-length ordinary facing spline changes orientation without relocating the player.
+        Movement::MoveSplineInit facing(player);
+        facing.MoveTo(player->GetPositionX(), player->GetPositionY(), player->GetPositionZ());
+        facing.SetFacing(float(heading));
+        facing.Launch();
+        ProcessAutoRun(actor, player);
+        auto result = AutoRunReceipt(actor, "accepted", "forward_input_started");
+        result["autorun"] = AutoRunSnapshot(actor);
+        return Response(request, true, std::move(result));
+    }
+
+    void CaptureAutoRunCommand(WorldSession* session, Json::object& event)
+    {
+        if (Text(event, "type") != "chat" || event.if_contains("decode_error"))
+            return;
+        uint32 chat = Unsigned(event, "chat_type", MAX_CHAT_MSG_TYPE);
+        if (chat != CHAT_MSG_PARTY && chat != CHAT_MSG_PARTY_LEADER)
+            return;
+        Player* player = session->GetPlayer();
+        if (!player)
+            return;
+        auto input = ParseAutoRunCommand(Text(event, "text"), player->GetName());
+        if (!input.addressed)
+            return;
+        ObjectGuid issuer(GuidNumber(event, "sender_guid"));
+        Group* group = player->GetGroup();
+        std::lock_guard<std::mutex> lock(_eventMutex);
+        auto queued = _autorunCommands.find(session);
+        bool pendingStart = queued != _autorunCommands.end() && !queued->second.empty()
+            && !queued->second.front().input.stop;
+        if (!_ownedSessions.contains(session)
+            || (input.stop && !_autorunActiveSessions.contains(session) && !pendingStart))
+            return; // Outside a held or queued forward intent, ordinary "stop" remains model input.
+        event["handled_by"] = "native_autorun_v1";
+        event["native_command"] = input.stop ? "stop" : "autorun";
+        if (!issuer || issuer == player->GetGUID() || !group || !group->IsLeader(issuer))
+        {
+            event["native_command_status"] = "rejected";
+            event["native_command_reason"] = "not_party_leader";
+            return;
+        }
+        auto& commands = _autorunCommands[session];
+        if (!commands.empty() && (!input.stop || commands.back().input.stop || commands.size() >= 2))
+        {
+            event["native_command_status"] = commands.back().input.stop && input.stop ? "queued" : "queue_full";
+            return;
+        }
+        // A stop can follow one queued start in the same world tick; it is never lost behind that start.
+        uint64 serial = ++_autorunCommandSequence;
+        commands.push_back({issuer, group->GetGUID(), player->GetGUID(), input,
+            serial, std::chrono::steady_clock::now()});
+        event["native_command_status"] = "queued";
+        event["autorun_command_id"] = std::to_string(serial);
+    }
+
+    void ProcessAutoRunCommands(Actor& actor, Player* player, bool movementReady)
+    {
+        std::deque<AutoRunCommand> commands;
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            auto found = _autorunCommands.find(actor.session.get());
+            if (found != _autorunCommands.end())
+            {
+                commands = std::move(found->second);
+                _autorunCommands.erase(found);
+            }
+        }
+        for (auto const& command : commands)
+        {
+            Group* group = player->GetGroup();
+            Player* issuer = nullptr;
+            for (auto const& reference : player->GetMap()->GetPlayers())
+                if (Player* current = reference.GetSource(); current && current->GetGUID() == command.issuer)
+                    issuer = current;
+            bool fresh = std::chrono::steady_clock::now() - command.received <= std::chrono::seconds(5);
+            bool leader = command.character == player->GetGUID() && group && group->GetGUID() == command.group
+                && group->IsLeader(command.issuer);
+            bool directionReady = issuer && issuer->GetGroup() == group && issuer->IsInWorld()
+                && player->IsInMap(issuer) && player->InSamePhase(issuer)
+                && player->IsWithinDistInMap(issuer, 90) && player->CanSeeOrDetect(issuer);
+            bool authorized = leader && fresh && (command.input.stop || directionReady);
+            std::string line;
+            std::string status = "rejected";
+            std::string requestId;
+            if (!authorized)
+                line = "That autorun request is no longer valid; please send it again nearby.";
+            else if (!command.input.valid)
+                line = "Use: " + player->GetName() + " autorun [seconds 0.1..120], or " + player->GetName() + " stop.";
+            else if (command.input.stop)
+            {
+                requestId = actor.autorun.requestId;
+                EndAutoRun(actor, player, "stopped", "stopped_by_party_command", true);
+                line = "Autorun stopped.";
+                status = "completed";
+            }
+            else if (!movementReady)
+                line = "I cannot confirm the current platform frame yet; please retry autorun in a moment.";
+            else
+            {
+                std::string id = "autorun-party-" + _journalEpoch + '-' + std::to_string(command.eventId);
+                requestId = id;
+                Json::object request{{"v", 1}, {"id", id}, {"op", "action"}, {"character", player->GetName()}};
+                Json::object action{{"type", "autorun"}, {"duration_sec", command.input.seconds},
+                    {"heading_radians", AutoRunCanonicalHeading(issuer->GetOrientation())}};
+                auto response = StartAutoRun(request, action, actor, player, "party_command");
+                Remember(id, "", response, "autorun");
+                JournalAction(Text(request, "character"), id, "autorun", response);
+                if (actor.session->GetPlayer() != player)
+                    return;
+                status = response.at("ok").as_bool() ? "accepted" : "rejected";
+                line = response.at("ok").as_bool()
+                    ? "Autorun set. I'll keep your current direction until you say stop or the time is up."
+                    : "I cannot start autorun: " + Text(response.at("error").as_object(), "code") + ".";
+            }
+            RecordEvent(actor.session.get(), {{"type", "autorun_command_result"}, {"source", "server"},
+                {"status", status}, {"request_id", requestId}, {"autorun", AutoRunSnapshot(actor)}});
+            if (leader && player->GetGroup() == group)
+            {
+                Language language = player->GetTeamId() == TEAM_ALLIANCE ? LANG_COMMON : LANG_ORCISH;
+                WorldPacket reply(CMSG_MESSAGECHAT, line.size() + 9);
+                reply << uint32(CHAT_MSG_PARTY) << uint32(language) << line;
+                actor.session->HandleMessagechatOpcode(reply);
+            }
+        }
+    }
+
     BankFrame BankFrameFor(WorldSession* session)
     {
         std::lock_guard<std::mutex> lock(_eventMutex);
@@ -6346,6 +6947,7 @@ public:
             case SMSG_MESSAGECHAT:
             case SMSG_GM_MESSAGECHAT:
                 event = ChatEvent(packet);
+                CaptureAutoRunCommand(session, event);
                 CaptureQuestAbandonCommand(session, event);
                 CaptureBagReportCommand(session, event);
                 CaptureFollowFormationCommand(session, event);
@@ -7494,6 +8096,8 @@ private:
         _bagReports.erase(session);
         _lastBagReport.erase(session);
         _followFormationCommands.erase(session);
+        _autorunCommands.erase(session);
+        _autorunActiveSessions.erase(session);
         _markerChanges.erase(session);
         _bankFrames.erase(session);
         _vendorMenus.erase(session);
@@ -9072,6 +9676,7 @@ private:
         {
             if (previous->second->phase == "created" || previous->second->phase == "failed")
             {
+                EndAutoRun(*previous->second, previous->second->session->GetPlayer(), "interrupted", "actor_replaced");
                 FinalizeCookingSession(*previous->second, previous->second->session->GetPlayer(), "actor_replaced");
                 RemoveCreationResult(previous->second->session.get());
                 _actors.erase(previous);
@@ -9207,6 +9812,8 @@ private:
         result["quest_lifecycle"] = QuestLifecycleSnapshot(player);
         result["taxi"] = TaxiSnapshot(player);
         result["bank"] = BankSnapshot(player);
+        if (auto actor = _actors.find(player->GetName()); actor != _actors.end())
+            result["autorun"] = AutoRunSnapshot(*actor->second);
         uint32 rollTotal = 0;
         Json::array rolls = LootRollSnapshot(player, rollTotal);
         result["loot_rolls_coverage"] = Json::object{{"total", rollTotal}, {"included", rolls.size()},
@@ -12426,6 +13033,18 @@ private:
         auto const& action = actionValue->as_object();
         std::string type = Text(action, "type");
         std::string id = Text(request, "id");
+        auto const& run = actor.autorun;
+        if ((!run.requestId.empty() && id == run.requestId)
+            || (!run.lastRequestId.empty() && id == run.lastRequestId))
+        {
+            auto const& signature = id == run.requestId ? run.actionSignature : run.lastActionSignature;
+            if (type != "autorun" || Json::serialize(action) != signature)
+                return Error(request, "request_id_reused", "An autorun request ID cannot authorize a different action");
+            if (auto result = KnownAutoRunReceipt(name, id))
+                return Response(request, true, *result);
+        }
+        if (run.active && !AutoRunMechanicalAllowed(type))
+            return Error(request, "autorun_execution_reserved", "Stop the held forward input before other mechanics");
         std::optional<Json::object> cookingBatchStop;
         if (CookingBatchSupersededBy(type))
             cookingBatchStop = StopCookingBatch(actor, player, "superseded_by_" + type);
@@ -12460,6 +13079,7 @@ private:
         }
         if (type == "stop")
         {
+            EndAutoRun(actor, player, "stopped", "stopped_by_request", true);
             ClearCosmeticEmote(actor, player);
             player->AttackStop();
             player->InterruptNonMeleeSpells(false);
@@ -12599,6 +13219,8 @@ private:
             player->TextEmote(text);
             return Response(request, true, {{"status", "completed"}, {"request_id", id}});
         }
+        if (type == "autorun")
+            return StartAutoRun(request, action, actor, player);
         if (type == "move_to")
             return MoveToAction(request, action, actor, player);
         ObjectGuid guid = player->GetTarget();
@@ -13405,6 +14027,9 @@ private:
     std::map<WorldSession*, uint32> _rewardReceipts;
     std::map<ObjectGuid, QuestLifecycleFrame> _questLifecycle;
     uint64 _questLifecycleSequence = 0;
+    std::map<WorldSession*, std::deque<AutoRunCommand>> _autorunCommands;
+    std::set<WorldSession*> _autorunActiveSessions;
+    uint64 _autorunCommandSequence = 0;
     std::map<WorldSession*, BankFrame> _bankFrames;
     uint64 _bankFrameSequence = 0;
     std::map<WorldSession*, CommerceMenu> _vendorMenus;
