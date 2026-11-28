@@ -1315,3 +1315,12 @@ that earlier test state; they are not the current running state.
   promptly on request. Verify coming off the platform and movement across carrier frame changes.
 
 Native input outlives model turns and runner pause/handback until stop or expiry. Expiry does not prove arrival.
+
+## Rare BoP cloth loot — November 27
+
+- [x] Remove Need for rare (blue), bind-on-pickup cloth armor, with cloaks exempt as shared gear.
+- [x] Enforce the same rule immediately before the native vote; preserve Greed/Pass, roll identity,
+  uncertain-outcome handling and urgent-roll attention. Other players and native bots keep their rules.
+- [x] Expose the native reason in full and compact Body/Social/MCP roll context.
+- [ ] Verify the displayed choices on the next qualifying dungeon drop. Offline policy and context
+  checks pass; no live rare drop or vote was generated for testing.

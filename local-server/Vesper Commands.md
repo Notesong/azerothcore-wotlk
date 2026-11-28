@@ -1397,6 +1397,13 @@ an item name, item ID, slot or a remembered earlier roll cannot replace it.
 Normal group-loot and Need Before Greed eligibility still apply. Disenchant voting
 is not part of this first update.
 
+Since November 27, Vesper cannot choose **Need on rare (blue), bind-on-pickup cloth armor**.
+The native Presence bridge removes Need from the advertised options and rejects a direct Need
+request before voting. Cloaks are exempt because they are shared gear. Greed and Pass retain their
+normal eligibility; other rarities, binding types and armor types keep their existing rules.
+This applies to Vesper's Body, active Social and MCP control, not other players or native bots.
+The live roll and compact model context expose `need_disallowed_reason` when this rule applies.
+
 Voting uses the normal game handler and does not stop movement, casting or combat.
 An expired, replaced, already-voted or otherwise ineligible round is rejected.
 Uncertain replies retain the original request identity rather than casting another vote.

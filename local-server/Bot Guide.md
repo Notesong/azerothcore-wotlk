@@ -199,9 +199,16 @@ a Moon marker does not give them Vesper's guarantee of restraint.
 | --- | --- |
 | `/w BotName stats` | Report money, free bag space, repair/durability information and XP progress. |
 | `/w BotName inv` | Query inventory items. |
+| `/w BotName s gray` | Sell gray junk to a vendor within interaction range. |
+| `/w BotName s vendor` | Sell items classified as vendor/AH fodder; this can include unwanted greens. |
 | `/w BotName autogear match` | Generate current-spec upgrades scaled to your average worn item level. |
 | `/w BotName repair` | Seek a repair NPC and repair using the bot's money. |
 | `/w BotName maintenance` | Run the server's broad provisioning/maintenance routine. See below. |
+
+**Bag cleanup requires a nearby vendor.** Bring the bots right beside one before using `s gray`
+or `s vendor`; these commands do not navigate to a distant vendor. Trade out greens or other items
+you want to keep before `s vendor`. Both non-forced modes retain current quest requirements and
+needed spell-reagent reserves. Whisper each bot you want to clean up.
 
 **Gear matching is optional generated setup.** The current autogear quality cap is
 blue, and existing items may remain if replacements are not considered upgrades.
