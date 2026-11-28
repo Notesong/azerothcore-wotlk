@@ -28,6 +28,7 @@
 #include "Item.h"
 #include "ItemPackets.h"
 #include "LootMgr.h"
+#include "Mail.h"
 #include "MapMgr.h"
 #include "MotionMaster.h"
 #include "MoveSplineInit.h"
@@ -45,6 +46,7 @@
 #include "PresenceFollowFormationPolicy.h"
 #include "PresenceCommercePolicy.h"
 #include "PresenceBankPolicy.h"
+#include "PresenceMailPolicy.h"
 #include "PresenceAutoRunPolicy.h"
 #include "PresenceEmotePolicy.h"
 #include "PresenceEventJournal.h"
@@ -1911,6 +1913,33 @@ struct LootRollVoteScope
     LootRollVoteContext* previous;
 };
 
+struct MailPacketContext
+{
+    WorldSession* session = nullptr;
+    ObjectGuid owner;
+    uint32 mail = 0;
+    uint32 item = 0;
+    bool listing = false;
+    bool listed = false;
+    bool acknowledged = false;
+    uint32 result = 0xFFFFFFFF;
+    uint32 count = 0;
+};
+
+thread_local MailPacketContext* CurrentMailPacket = nullptr;
+
+struct MailPacketScope
+{
+    explicit MailPacketScope(MailPacketContext& context) : previous(CurrentMailPacket)
+    {
+        CurrentMailPacket = &context;
+    }
+
+    ~MailPacketScope() { CurrentMailPacket = previous; }
+
+    MailPacketContext* previous;
+};
+
 struct TaxiMenu
 {
     std::string id;
@@ -2292,6 +2321,8 @@ struct Actor
 {
     std::unique_ptr<WorldSession> session;
     AutoRunMotion autorun;
+    Json::object mailReceipt;
+    Json::object mailRequest;
     std::string pendingId;
     std::string phase;
     std::string motionId;
@@ -2824,7 +2855,7 @@ public:
                         "attack", "cast", "interact", "loot", "loot_roll", "query_quest", "accept_quest",
                         "complete_quest",
                         "request_reward", "reward_quest",
-                        "bank_list", "bank_deposit", "bank_withdraw",
+                        "bank_list", "bank_deposit", "bank_withdraw", "mail_list", "mail_take_item",
                         "party_accept", "party_decline", "vendor_list", "vendor_buy", "vendor_sell", "vendor_repair",
                         "trainer_list", "train_spell", "equip_item", "unequip_item", "inspect_item", "use_item",
                         "craft_recipe", "open_item", "vehicle_board", "vehicle_action", "vehicle_exit",
@@ -2846,6 +2877,11 @@ public:
                         {"duration_default_sec", AutoRunDefaultSeconds},
                         {"duration_max_sec", AutoRunMaximumSeconds}, {"local_execution", true},
                         {"blocked_door_retries", true}, {"stop_action", "stop"}}},
+                    {"mail", Json::object{{"scope", "native_mail_receive_v1"}, {"receive_only", true},
+                        {"list_required", Json::array{"type", "target_guid"}},
+                        {"take_required", Json::array{"type", "target_guid", "mail_id", "item_guid"}},
+                        {"cod_supported", false}, {"money_supported", false},
+                        {"receipt", "native_mail_take_item_v1"}, {"whole_attachment_only", true}}},
                     {"bank", Json::object{{"scope", "native_bank_v1"},
                         {"list_required", Json::array{"type", "target_guid"}},
                         {"transfer_required", Json::array{"type", "target_guid", "item_guid"}},
@@ -2881,6 +2917,13 @@ public:
             if (op == "action_result")
             {
                 std::string original = Text(request, "request_id");
+                if (auto receipt = KnownMailReceipt(name, original))
+                {
+                    Json::object envelope{{"v", 1}, {"id", original}, {"op", "action"},
+                        {"character", Text(*receipt, "character", name)}};
+                    return Response(request, true, {{"request_id", original},
+                        {"response", Response(envelope, true, *receipt)}});
+                }
                 if (auto receipt = KnownAutoRunReceipt(name, original))
                 {
                     Json::object envelope{{"v", 1}, {"id", original}, {"op", "action"},
@@ -2959,6 +3002,14 @@ public:
                     if (!matching)
                         return Error(request, "id_conflict", "Original resurrection UUID has another action identity");
                     return Response(request, Text(*receipt, "status") != "failed", *receipt);
+                }
+            if (op == "action")
+                if (auto receipt = KnownMailReceipt(name, id))
+                {
+                    auto actor = _actors.find(name);
+                    if (actor == _actors.end() || actor->second->mailRequest != request)
+                        return Error(request, "id_conflict", "Original mail claim UUID has another request identity");
+                    return Response(request, true, *receipt);
                 }
             Json::object response;
             if (op == "create" || op == "attach")
@@ -5300,6 +5351,7 @@ public:
             _vendorMenus.erase(session);
             _trainerMenus.erase(session);
             _bankFrames.erase(session);
+            _mailFrames.erase(session);
             _questMenus[session] = frame;
             if (menu)
                 _questDialogs.erase(session);
@@ -5520,6 +5572,7 @@ public:
             }
             std::lock_guard<std::mutex> lock(_eventMutex);
             _bankFrames.erase(session);
+            _mailFrames.erase(session);
             auto& target = trainer ? _trainerMenus : _vendorMenus;
             if (!_ownedSessions.contains(session))
                 return;
@@ -6134,6 +6187,7 @@ public:
         auto owner = _ownedCharacters.find(session);
         if (!_ownedSessions.contains(session) || owner == _ownedCharacters.end() || owner->second != player->GetGUID())
             return;
+        _mailFrames.erase(session);
         _bankFrames[session] = {reinterpret_cast<std::uintptr_t>(session), player->GetGUID().GetRawValue(),
             banker.GetRawValue(), player->GetMapId(), player->GetInstanceId(), ++_bankFrameSequence};
         _vendorMenus.erase(session);
@@ -6377,6 +6431,471 @@ public:
             {"stored_items", std::move(stored)}, {"bank", BankSnapshot(player)}};
         // A verified failed transfer is still a valid typed protocol result.
         return Response(request, true, std::move(receipt));
+    }
+
+    MailFrame MailFrameFor(WorldSession* session)
+    {
+        std::lock_guard<std::mutex> lock(_eventMutex);
+        auto found = _mailFrames.find(session);
+        return found == _mailFrames.end() ? MailFrame{} : found->second;
+    }
+
+    std::string MailAccessReason(Player* player)
+    {
+        auto facts = BankFacts(player);
+        if (!facts.owned)
+            return "not_attached";
+        if (!facts.alive)
+            return "dead";
+        if (facts.combat)
+            return "in_combat";
+        if (!facts.ready)
+            return "character_not_ready";
+        if (facts.busy)
+            return "busy";
+        auto found = _actors.find(player->GetName());
+        if (found != _actors.end() && found->second->autorun.active)
+            return "autorun_execution_reserved";
+        std::lock_guard<std::mutex> lock(_eventMutex);
+        WorldSession* session = player->GetSession();
+        if (_itemUses.contains(session) || _cookingCrafts.contains(session) || _cookingBooks.contains(session)
+            || _openingLoot.contains(session) || _feastPending.contains(session))
+            return "busy";
+        return {};
+    }
+
+    WorldObject* Mailbox(Player* player, ObjectGuid guid)
+    {
+        if (!player || !guid || guid == player->GetGUID() || (!guid.IsGameObject() && !guid.IsAnyTypeCreature()))
+            return nullptr; // Never use the GM self-mailbox route.
+        WorldObject* object = ObjectAccessor::GetWorldObject(*player, guid);
+        if (!object || !object->IsInWorld() || !player->CanSeeOrDetect(object)
+            || !(object->GetPhaseMask() & player->GetPhaseMask()) || !player->IsWithinLOSInMap(object))
+            return nullptr;
+        if (GameObject* go = object->ToGameObject())
+        {
+            if (go->GetGoType() != GAMEOBJECT_TYPE_MAILBOX || !go->isSpawned()
+                || go->HasGameObjectFlag(GO_FLAG_NOT_SELECTABLE))
+                return nullptr;
+        }
+        else if (!object->IsCreature() || !object->ToCreature()->HasNpcFlag(UNIT_NPC_FLAG_MAILBOX))
+            return nullptr;
+        return player->GetSession()->CanOpenMailBox(guid) ? object : nullptr;
+    }
+
+    MailFrame RefreshMailFrame(Player* player)
+    {
+        MailFrame frame = MailFrameFor(player->GetSession());
+        if (!frame.mailbox)
+            return frame;
+        bool ready = MailAccessReason(player).empty();
+        if (!MailFrameCurrent(frame, reinterpret_cast<std::uintptr_t>(player->GetSession()),
+            player->GetGUID().GetRawValue(), player->GetMapId(), player->GetInstanceId(), player->GetPhaseMask(),
+            ready, Mailbox(player, ObjectGuid(frame.mailbox)) != nullptr))
+        {
+            std::lock_guard<std::mutex> lock(_eventMutex);
+            auto found = _mailFrames.find(player->GetSession());
+            if (found != _mailFrames.end() && found->second.revision == frame.revision)
+                _mailFrames.erase(found);
+            return {};
+        }
+        return frame;
+    }
+
+    void AddMailFacts(Player* player, WorldObject* object, Json::object& row)
+    {
+        bool physical = object->IsGameObject()
+            ? object->ToGameObject()->GetGoType() == GAMEOBJECT_TYPE_MAILBOX
+            : object->IsCreature() && object->ToCreature()->HasNpcFlag(UNIT_NPC_FLAG_MAILBOX);
+        if (!physical)
+            return;
+        row["mailbox_service"] = true;
+        row["can_list_mail"] = MailAccessReason(player).empty() && Mailbox(player, object->GetGUID());
+        if (row.at("can_list_mail").as_bool())
+            row["mail_list_action"] = Json::object{{"type", "mail_list"},
+                {"target_guid", std::to_string(object->GetGUID().GetRawValue())}};
+    }
+
+    static std::vector<BankStack> MailStacks(Player* player, Mail const* mail)
+    {
+        std::vector<BankStack> rows;
+        if (!mail || mail->items.size() > MAX_MAIL_ITEMS)
+            return rows;
+        // Own Mail.receiver plus the actor's mailed-item map is authoritative. Online auction items
+        // may retain the sender's in-memory owner GUID until the normal take handler extracts them.
+        for (auto const& attached : mail->items)
+        {
+            Item* item = player->GetMItem(attached.item_guid);
+            if (!item || item->GetEntry() != attached.item_template)
+                return {}; // Incomplete source facts cannot prove any transfer.
+            // Mail attachment order changes when one item is erased. It is not inventory geometry.
+            rows.push_back({item->GetGUID().GetRawValue(), item->GetEntry(), item->GetCount(), 0, 0});
+        }
+        return rows;
+    }
+
+    static uint32 MailInventoryCount(std::vector<BankStack> const& rows, uint32 entry)
+    {
+        uint64 count = 0;
+        for (auto const& row : rows)
+            if (row.entry == entry)
+                count += row.count;
+        return uint32(std::min(count, uint64(0xFFFFFFFF)));
+    }
+
+    std::optional<Json::object> MailSnapshot(Player* player, Json::object const* world = nullptr)
+    {
+        MailFrame frame = RefreshMailFrame(player);
+        Json::array actions;
+        bool nearby = false;
+        if (world)
+            for (char const* key : {"nearby_units", "nearby_objects"})
+                if (auto rows = world->if_contains(key); rows && rows->is_array())
+                    for (auto const& value : rows->as_array())
+                        if (value.is_object())
+                        {
+                            auto const& row = value.as_object();
+                            if (auto service = row.if_contains("mailbox_service"); service && service->is_bool()
+                                && service->as_bool())
+                            {
+                                nearby = true;
+                                if (auto action = row.if_contains("mail_list_action"); action && action->is_object())
+                                    actions.emplace_back(action->as_object());
+                            }
+                        }
+        auto actor = _actors.find(player->GetName());
+        bool last = actor != _actors.end() && !actor->second->mailReceipt.empty();
+        bool unresolved = last && Text(actor->second->mailReceipt, "status") == "unknown";
+        if (!nearby && !frame.mailbox && !last)
+            return std::nullopt;
+        std::string reason = MailAccessReason(player);
+        if (reason.empty() && !frame.mailbox)
+            reason = "mail_not_open";
+        bool available = reason.empty();
+        WorldObject* mailbox = frame.mailbox ? Mailbox(player, ObjectGuid(frame.mailbox)) : nullptr;
+        Json::array messages;
+        uint32 total = 0;
+        auto now = GameTime::GetGameTime().count();
+        if (available)
+            for (Mail const* mail : player->GetMails())
+            {
+                if (!mail || mail->receiver != player->GetGUID().GetCounter() || mail->state == MAIL_STATE_DELETED
+                    || mail->deliver_time > now || mail->expire_time < now)
+                    continue;
+                ++total;
+                if (messages.size() >= 50)
+                    continue;
+                std::string subject = mail->subject, body = mail->body;
+                char const* bodySource = "stored_body";
+                if (mail->mailTemplateId)
+                    if (auto info = sMailTemplateStore.LookupEntry(mail->mailTemplateId))
+                    {
+                        auto locale = player->GetSession()->GetSessionDbcLocale();
+                        char const* text = info->content[locale];
+                        if (!text || !*text)
+                            text = info->content[LOCALE_enUS];
+                        if (text)
+                            body = text;
+                        bodySource = "mail_template.content";
+                    }
+                size_t subjectBytes = subject.size(), bodyBytes = body.size();
+                utf8truncate(subject, 256);
+                utf8truncate(body, 8000);
+                std::string senderName;
+                if (mail->messageType == MAIL_NORMAL)
+                    sCharacterCache->GetCharacterNameByGuid(ObjectGuid(HighGuid::Player, mail->sender), senderName);
+                else if (mail->messageType == MAIL_CREATURE)
+                    if (auto sender = sObjectMgr->GetCreatureTemplate(mail->sender))
+                        senderName = sender->Name;
+                Json::array attachments;
+                std::string label = subject;
+                char const* labelSource = subject.empty() ? "generated_mail_id" : "stored_subject";
+                for (auto const& attached : mail->items)
+                {
+                    if (attachments.size() >= MAX_MAIL_ITEMS)
+                        break;
+                    Item* item = player->GetMItem(attached.item_guid);
+                    ItemTemplate const* info = sObjectMgr->GetItemTemplate(attached.item_template);
+                    uint64 guid = item ? item->GetGUID().GetRawValue() : 0;
+                    bool owned = item && item->GetEntry() == attached.item_template && item->GetCount() > 0;
+                    std::string blocked(MailAttachmentUnavailable(true, false, mail->deliver_time,
+                        mail->expire_time, now, mail->COD, owned));
+                    if (blocked.empty() && unresolved)
+                        blocked = "mail_take_unresolved";
+                    ItemPosCountVec destination;
+                    if (blocked.empty() && player->CanStoreItem(NULL_BAG, NULL_SLOT, destination, item, false)
+                        != EQUIP_ERR_OK)
+                        blocked = "mail_capacity";
+                    Json::object row{{"item_guid", guid ? Json::value(std::to_string(guid)) : Json::value(nullptr)},
+                        {"item_id", attached.item_template}, {"name", info ? info->Name1 : ""},
+                        {"count", item ? item->GetCount() : 0}, {"starts_quest_id", info ? info->StartQuest : 0},
+                        {"can_take", blocked.empty()}, {"reason", blocked}};
+                    if (blocked.empty())
+                        row["take_action"] = Json::object{{"type", "mail_take_item"},
+                            {"target_guid", std::to_string(frame.mailbox)}, {"mail_id", mail->messageID},
+                            {"item_guid", std::to_string(guid)}};
+                    attachments.emplace_back(std::move(row));
+                    if (label.empty() && info)
+                    {
+                        label = info->Name1;
+                        labelSource = "attachment_name";
+                    }
+                }
+                if (label.empty())
+                    label = "Mail " + std::to_string(mail->messageID);
+                messages.emplace_back(Json::object{{"mail_id", mail->messageID}, {"subject", subject},
+                    {"sender_type", mail->messageType}, {"sender_id", mail->sender}, {"sender_name", senderName},
+                    {"subject_truncated", subject.size() != subjectBytes}, {"body_truncated", body.size() != bodyBytes},
+                    {"display_label", label}, {"label_source", labelSource},
+                    {"body", body}, {"body_source", bodySource}, {"mail_template_id", mail->mailTemplateId},
+                    {"money_copper", mail->money}, {"cod_copper", mail->COD},
+                    {"deliver_time", int64(mail->deliver_time)}, {"expire_time", int64(mail->expire_time)},
+                    {"read", bool(mail->checked & MAIL_CHECK_MASK_READ)}, {"attachments", std::move(attachments)}});
+            }
+        Json::object result{{"scope", "native_mail_receive_v1"}, {"available", available}, {"reason", reason},
+            {"mailbox_guid", frame.mailbox ? Json::value(std::to_string(frame.mailbox)) : Json::value(nullptr)},
+            {"mailbox_name", mailbox ? mailbox->GetName() : ""}, {"revision", frame.revision},
+            {"receive_only", true}, {"cod_supported", false}, {"money_supported", false},
+            {"actions", std::move(actions)}, {"messages", std::move(messages)},
+            {"coverage", Json::object{{"total", total}, {"included", std::min(total, uint32(50))},
+                {"complete", available && total <= 50}, {"limit", 50}}}, {"pending_take", nullptr},
+            {"last_receipt", last ? Json::value(actor->second->mailReceipt) : Json::value(nullptr)}};
+        if (last && Text(actor->second->mailReceipt, "status") == "unknown")
+        {
+            Json::object pending;
+            for (char const* key : {"request_id", "mailbox_guid", "mail_id", "original_item_guid", "item_id",
+                "requested_count"})
+                pending[key] = actor->second->mailReceipt.at(key);
+            result["pending_take"] = std::move(pending);
+        }
+        return result;
+    }
+
+    void CaptureMailPacket(WorldSession* session, WorldPacket const& packet)
+    {
+        auto* context = CurrentMailPacket;
+        Player* player = session->GetPlayer();
+        if (!context || context->session != session || !player || player->GetGUID() != context->owner)
+            return;
+        if (context->listing && packet.GetOpcode() == SMSG_MAIL_LIST_RESULT && packet.size() >= 5)
+            context->listed = true;
+        else if (!context->listing && packet.GetOpcode() == SMSG_SEND_MAIL_RESULT && packet.size() >= 12)
+        {
+            WorldPacket copy(packet);
+            uint32 mail, action, result;
+            copy >> mail >> action >> result;
+            if (mail != context->mail || action != MAIL_ITEM_TAKEN)
+                return;
+            context->result = result;
+            if (result == MAIL_OK)
+            {
+                if (copy.rpos() + 8 > copy.size())
+                    return;
+                uint32 item, count;
+                copy >> item >> count;
+                if (item != context->item)
+                    return;
+                context->count = count;
+            }
+            context->acknowledged = true;
+        }
+    }
+
+    Player* MailPlayer(std::shared_ptr<Actor> const& held, std::string const& name, ObjectGuid owner,
+        uint32 map, uint32 instance, uint32 phase)
+    {
+        auto found = _actors.find(name);
+        if (found == _actors.end() || found->second != held || held->phase != "ready" || !held->session)
+            return nullptr;
+        Player* player = held->session->GetPlayer();
+        if (!player || !player->IsInWorld() || player->GetSession() != held->session.get()
+            || !held->session->IsHeadless() || player->GetGUID() != owner || player->GetMapId() != map
+            || player->GetInstanceId() != instance || player->GetPhaseMask() != phase)
+            return nullptr;
+        std::lock_guard<std::mutex> lock(_eventMutex);
+        auto registered = _ownedCharacters.find(held->session.get());
+        if (!_ownedSessions.contains(held->session.get()) || registered == _ownedCharacters.end()
+            || registered->second != owner)
+            return nullptr;
+        return player;
+    }
+
+    Json::object MailAction(Json::object const& request, Json::object const& action, Actor& actor, Player* player)
+    {
+        std::string type = Text(action, "type");
+        bool listing = type == "mail_list";
+        if (action.size() != (listing ? 2 : 4))
+            return Error(request, "invalid_mail_action", "Use only the declared receive-only mail fields");
+        for (auto const& field : action)
+            if (field.key() != "type" && field.key() != "target_guid"
+                && (listing || (field.key() != "mail_id" && field.key() != "item_guid")))
+                return Error(request, "invalid_mail_action", "Unexpected mail action field");
+        uint64 raw = 0, original = 0;
+        uint32 mailId = 0;
+        auto target = action.if_contains("target_guid");
+        if (!target || !target->is_string() || !BankCanonicalGuid(Text(action, "target_guid"), raw))
+            return Error(request, "invalid_mail_action", "Use the observed physical mailbox GUID");
+        if (!listing)
+        {
+            auto value = action.if_contains("mail_id");
+            auto item = action.if_contains("item_guid");
+            if (!value || !(value->is_int64() || value->is_uint64())
+                || (value->is_int64() && value->as_int64() <= 0)
+                || value->to_number<uint64>() > 0xFFFFFFFF || value->to_number<uint64>() == 0
+                || !item || !item->is_string() || !BankCanonicalGuid(Text(action, "item_guid"), original)
+                || !ObjectGuid(original).IsItem())
+                return Error(request, "invalid_mail_action", "Use a positive uint32 mail ID and full item GUID");
+            mailId = value->to_number<uint32>();
+        }
+        std::string name = player->GetName();
+        auto found = _actors.find(name);
+        if (found == _actors.end() || found->second.get() != &actor)
+            return Error(request, "not_attached", "The current character is not owned");
+        auto held = found->second;
+        ObjectGuid owner = player->GetGUID();
+        uint32 map = player->GetMapId(), instance = player->GetInstanceId(), phase = player->GetPhaseMask();
+        std::string unavailable = MailAccessReason(player);
+        WorldObject* mailbox = Mailbox(player, ObjectGuid(raw));
+        if (!unavailable.empty())
+            return Error(request, unavailable.c_str(), "The ordinary mailbox is not available");
+        if (!mailbox)
+            return Error(request, "mailbox_unavailable", "Use a currently visible nearby physical mailbox");
+        StopOwnedPointForInteraction(actor, player, mailbox);
+        player = MailPlayer(held, name, owner, map, instance, phase);
+        if (!player || !MailAccessReason(player).empty() || !Mailbox(player, ObjectGuid(raw)))
+            return Error(request, "not_ready", "Mailbox state changed before dispatch");
+        if (listing)
+        {
+            MailPacketContext context;
+            context.session = held->session.get();
+            context.owner = owner;
+            context.listing = true;
+            MailPacketScope scope(context);
+            WorldPacket packet(CMSG_GET_MAIL_LIST, 8);
+            packet << ObjectGuid(raw);
+            held->session->HandleGetMailList(packet);
+            player = MailPlayer(held, name, owner, map, instance, phase);
+            if (!context.listed || !player || !MailAccessReason(player).empty()
+                || !Mailbox(player, ObjectGuid(raw)))
+                return Error(request, "mail_list_unconfirmed", "The ordinary mail list was not confirmed");
+            {
+                std::lock_guard<std::mutex> lock(_eventMutex);
+                _mailFrames[held->session.get()] = {reinterpret_cast<std::uintptr_t>(held->session.get()),
+                    owner.GetRawValue(), raw, map, instance, phase, ++_mailFrameSequence};
+                _bankFrames.erase(held->session.get());
+                _vendorMenus.erase(held->session.get());
+                _trainerMenus.erase(held->session.get());
+                _questMenus.erase(held->session.get());
+                _questDialogs.erase(held->session.get());
+            }
+            InteractionGesture(*held, player, Mailbox(player, ObjectGuid(raw)), EMOTE_ONESHOT_TALK);
+            player = MailPlayer(held, name, owner, map, instance, phase);
+            if (!player)
+                return Error(request, "not_ready", "Mailbox state changed after listing");
+            auto snapshot = MailSnapshot(player);
+            if (!snapshot || !snapshot->at("available").as_bool()
+                || Text(*snapshot, "mailbox_guid") != std::to_string(raw))
+                return Error(request, "mail_list_unconfirmed", "The current mailbox view is no longer available");
+            return Response(request, true, {{"scope", "native_mail_receive_v1"}, {"status", "completed"},
+                {"request_id", Text(request, "id")}, {"action_type", type}, {"target_guid", std::to_string(raw)},
+                {"mail", std::move(*snapshot)}});
+        }
+        if (Text(held->mailReceipt, "status") == "unknown")
+            return Error(request, "mail_take_unresolved", "Resolve the original mail claim before another claim");
+        if (RefreshMailFrame(player).mailbox != raw)
+            return Error(request, "mail_not_open", "Use mail_list at this physical mailbox first");
+        Mail* mail = player->GetMail(mailId);
+        Item* item = player->GetMItem(ObjectGuid(original).GetCounter());
+        bool attached = mail && std::any_of(mail->items.begin(), mail->items.end(), [original, item](auto const& row)
+        {
+            return item && row.item_guid == ObjectGuid(original).GetCounter() && row.item_template == item->GetEntry();
+        });
+        attached = attached && item && item->GetGUID().GetRawValue() == original && item->GetCount() > 0;
+        std::string blocked(MailAttachmentUnavailable(mail && mail->receiver == owner.GetCounter(),
+            mail && mail->state == MAIL_STATE_DELETED, mail ? mail->deliver_time : 0,
+            mail ? mail->expire_time : 0, GameTime::GetGameTime().count(), mail ? mail->COD : 0, attached));
+        if (!blocked.empty())
+            return Error(request, blocked.c_str(), "Select your current delivered, unexpired, non-COD attachment");
+        uint32 entry = item->GetEntry(), count = item->GetCount();
+        ItemPosCountVec destination;
+        InventoryResult capacity = player->CanStoreItem(NULL_BAG, NULL_SLOT, destination, item, false);
+        if (capacity != EQUIP_ERR_OK)
+            return Error(request, "mail_capacity", "Normal inventory rules cannot store this attachment");
+        auto sourceBefore = MailStacks(player, mail);
+        auto inventoryBefore = BankStacks(player, BankRegion::Inventory);
+        uint32 money = player->GetMoney();
+        MailPacketContext context;
+        context.session = held->session.get();
+        context.owner = owner;
+        context.mail = mailId;
+        context.item = ObjectGuid(original).GetCounter();
+        MailPacketScope scope(context);
+        bool exception = false;
+        try
+        {
+            WorldPacket packet(CMSG_MAIL_TAKE_ITEM, 16);
+            packet << ObjectGuid(raw) << mailId << context.item;
+            held->session->HandleMailTakeItem(packet);
+        }
+        catch (...)
+        {
+            exception = true; // Effects may already have occurred. Never resend this original intent.
+        }
+        // Full stack merges can delete the old Item*. Resolve only current mail/inventory from this point.
+        player = MailPlayer(held, name, owner, map, instance, phase);
+        BankTransferProof proof;
+        bool removed = false, moneyUnchanged = false;
+        std::vector<BankStack> inventoryAfter;
+        if (player)
+        {
+            Mail* after = player->GetMail(mailId);
+            removed = after && std::none_of(after->items.begin(), after->items.end(), [original](auto const& row)
+            {
+                return row.item_guid == ObjectGuid(original).GetCounter();
+            }) && !player->GetMItem(ObjectGuid(original).GetCounter());
+            inventoryAfter = BankStacks(player, BankRegion::Inventory);
+            moneyUnchanged = player->GetMoney() == money;
+            proof = VerifyMailTake(sourceBefore, inventoryBefore, MailStacks(player, after), inventoryAfter,
+                original, entry, count, removed, context.acknowledged, context.result, context.count,
+                moneyUnchanged, exception);
+        }
+        bool completed = proof.outcome == BankTransferOutcome::Completed;
+        bool unchanged = proof.outcome == BankTransferOutcome::Unchanged;
+        Json::array stored;
+        if (completed)
+            for (auto const& addition : proof.stored)
+                stored.emplace_back(Json::object{{"item_guid", std::to_string(addition.item.guid)},
+                    {"entry", addition.item.entry}, {"count", addition.item.count}, {"added_count", addition.added},
+                    {"bag", addition.item.bag}, {"slot", addition.item.slot}});
+        Json::object receipt{{"scope", "native_mail_take_item_v1"}, {"request_id", Text(request, "id")},
+            {"action_type", type}, {"character", name}, {"target_guid", std::to_string(raw)},
+            {"mailbox_guid", std::to_string(raw)}, {"mail_id", mailId},
+            {"original_item_guid", std::to_string(original)}, {"item_id", entry}, {"requested_count", count},
+            {"status", completed ? "completed" : unchanged ? "failed" : "unknown"}, {"dispatched", true},
+            {"pending", false}, {"fenced", !completed && !unchanged}, {"outcome_uncertain", !completed && !unchanged},
+            {"transfer_verified", completed},
+            {"attachment_removed", player ? Json::value(removed) : Json::value(nullptr)},
+            {"acknowledged", context.acknowledged}, {"mail_result", context.acknowledged
+                ? Json::value(context.result) : Json::value(nullptr)}, {"money_unchanged", moneyUnchanged},
+            {"inventory_count_before", MailInventoryCount(inventoryBefore, entry)},
+            {"inventory_count_after", player ? Json::value(MailInventoryCount(inventoryAfter, entry))
+                : Json::value(nullptr)}, {"confirmed_count", completed ? Json::value(count)
+                : unchanged ? Json::value(0) : Json::value(nullptr)},
+            {"stored_items", std::move(stored)}, {"error_code", completed ? "" : unchanged
+                ? "mail_transfer_unchanged" : "mail_transfer_unconfirmed"}, {"timestamp", Timestamp()}};
+        held->mailRequest = request;
+        held->mailReceipt = receipt;
+        return Response(request, true, std::move(receipt));
+    }
+
+    std::optional<Json::object> KnownMailReceipt(std::string name, std::string const& request)
+    {
+        if (!normalizePlayerName(name))
+            return std::nullopt;
+        auto actor = _actors.find(name);
+        if (actor != _actors.end() && !request.empty() && Text(actor->second->mailReceipt, "request_id") == request)
+            return actor->second->mailReceipt;
+        return std::nullopt;
     }
 
     Json::value CommerceSnapshot(Player* player, bool trainer)
@@ -6900,6 +7419,7 @@ public:
         CaptureInnBindPacket(session, packet);
         CaptureResurrectionOffer(session, packet);
         CaptureBankFrame(session, packet);
+        CaptureMailPacket(session, packet);
         if (CurrentTaxiPacket && CurrentTaxiPacket->session == session)
         {
             if (packet.GetOpcode() == SMSG_NEW_TAXI_PATH)
@@ -8113,6 +8633,7 @@ private:
         _autorunActiveSessions.erase(session);
         _markerChanges.erase(session);
         _bankFrames.erase(session);
+        _mailFrames.erase(session);
         _vendorMenus.erase(session);
         _trainerMenus.erase(session);
         _questMenus.erase(session);
@@ -9906,6 +10427,7 @@ private:
             auto state = UnitState(unit);
             state["distance"] = player->GetDistance(unit);
             AddApproachFacts(player, unit, state);
+            AddMailFacts(player, unit, state);
             state["friendly"] = player->IsFriendlyTo(unit);
             state["hostile"] = player->IsHostileTo(unit);
             state["attackable"] = player->IsValidAttackTarget(unit);
@@ -9964,9 +10486,12 @@ private:
                 for (auto const& field : QuestRelations(player, object))
                     state[field.key()] = field.value();
             AddApproachFacts(player, object, state);
+            AddMailFacts(player, object, state);
             nearbyObjects.push_back(std::move(state));
         }
         result["nearby_objects"] = std::move(nearbyObjects);
+        if (auto mail = MailSnapshot(player, &result))
+            result["mail"] = std::move(*mail);
         AddNearbyTransportFacts(player, radius, result);
         Json::array quests;
         for (uint16 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
@@ -13158,6 +13683,11 @@ private:
             || type == "bank_list" || type == "bank_deposit" || type == "bank_withdraw")
             StopOwnedPointForInteraction(actor, player,
                 ObjectAccessor::GetWorldObject(*player, ObjectGuid(GuidNumber(action, "target_guid"))));
+        if (type == "mail_list" || type == "mail_take_item")
+        {
+            ClearCosmeticEmote(actor, player);
+            return MailAction(request, action, actor, player);
+        }
         if (type == "bank_list" || type == "bank_deposit" || type == "bank_withdraw")
         {
             ClearCosmeticEmote(actor, player);
@@ -14047,6 +14577,8 @@ private:
     std::map<WorldSession*, std::deque<AutoRunCommand>> _autorunCommands;
     std::set<WorldSession*> _autorunActiveSessions;
     uint64 _autorunCommandSequence = 0;
+    std::map<WorldSession*, MailFrame> _mailFrames;
+    uint64 _mailFrameSequence = 0;
     std::map<WorldSession*, BankFrame> _bankFrames;
     uint64 _bankFrameSequence = 0;
     std::map<WorldSession*, CommerceMenu> _vendorMenus;
