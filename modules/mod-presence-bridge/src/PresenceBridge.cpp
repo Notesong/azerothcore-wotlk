@@ -5675,7 +5675,7 @@ public:
         facts.banker = BankNpc(player, target) != nullptr;
         std::string unavailable(BankUnavailableReason(facts));
         if (!unavailable.empty())
-            return Error(request, unavailable, "The ordinary banker is not currently available");
+            return Error(request, unavailable.c_str(), "The ordinary banker is not currently available");
         if (listing)
         {
             uint64 before = BankFrameFor(actor.session.get()).revision;
