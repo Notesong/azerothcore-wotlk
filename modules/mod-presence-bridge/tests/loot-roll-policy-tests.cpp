@@ -59,6 +59,34 @@ int main()
     check(!LootRollNeedEligible(true, true, false, true, true, false));
     check(!LootRollNeedEligible(true, true, false, true, false, false));
 
+    // Only rare, cloth-specific armor bound on pickup is reserved; cloaks stay shared gear.
+    for (bool rare : {false, true})
+        for (bool armor : {false, true})
+            for (bool cloth : {false, true})
+                for (bool bindsOnPickup : {false, true})
+                    for (bool cloak : {false, true})
+                    {
+                        char const* error = LootRollNeedItemPolicyError(rare, armor, cloth, bindsOnPickup, cloak);
+                        bool blocked = rare && armor && cloth && bindsOnPickup && !cloak;
+                        check((error != nullptr) == blocked);
+                        if (error)
+                            check(std::string_view(error) == "rare_bop_cloth_need_disallowed");
+                    }
+    char const* clothReason = LootRollNeedItemPolicyError(true, true, true, true, false);
+    check(std::string_view(LootRollVoteError(LootRollChoice::Need, true, true, true, false,
+        7, true, clothReason)) == "rare_bop_cloth_need_disallowed");
+    check(!LootRollVoteError(LootRollChoice::Greed, true, true, true, false, 7, true, clothReason));
+    check(!LootRollVoteError(LootRollChoice::Pass, true, true, true, false, 7, true, clothReason));
+    // The item policy cannot change a stale/expired roll or restore an unavailable Greed/Pass choice.
+    check(std::string_view(LootRollVoteError(LootRollChoice::Need, false, true, true, false,
+        7, true, clothReason)) == "stale_loot_roll");
+    check(std::string_view(LootRollVoteError(LootRollChoice::Need, true, true, true, true,
+        7, true, clothReason)) == "roll_expired");
+    check(std::string_view(LootRollVoteError(LootRollChoice::Greed, true, true, true, false,
+        1, true, clothReason)) == "roll_choice_unavailable");
+    check(std::string_view(LootRollVoteError(LootRollChoice::Pass, true, true, true, false,
+        0, true, clothReason)) == "roll_choice_unavailable");
+
     check(LootRollAcknowledgement(0, 0) == LootRollChoice::Need);
     check(LootRollAcknowledgement(128, 0) == LootRollChoice::Pass);
     check(LootRollAcknowledgement(128, 2) == LootRollChoice::Greed);
