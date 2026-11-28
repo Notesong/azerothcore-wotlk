@@ -5772,7 +5772,8 @@ public:
             {"source_region", from == BankRegion::Bank ? "bank" : "inventory"},
             {"destination_region", to == BankRegion::Bank ? "bank" : "inventory"},
             {"stored_items", std::move(stored)}, {"bank", BankSnapshot(player)}};
-        return Response(request, !unchanged, std::move(receipt));
+        // A verified failed transfer is still a valid typed protocol result.
+        return Response(request, true, std::move(receipt));
     }
 
     Json::value CommerceSnapshot(Player* player, bool trainer)
