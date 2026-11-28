@@ -130,7 +130,7 @@ class McpControlManager:
     def __init__(self, runtime=None, client=None, *, control_path: Path | None = None,
                  receipt_root: Path | None = None, lock_factory=None, lifecycle_lock_factory=None,
                  authorization_mode: str = 'sdk_session', stop_crafting_on_transition: bool = False,
-                 bank_fence_path: Path | None = None) -> None:
+                 bank_fence_path: Path | None = None, mail_fence_path: Path | None = None) -> None:
         if not isinstance(authorization_mode, str) or authorization_mode not in _AUTHORIZATION_MODES:
             raise ControlError('invalid_authorization_mode')
         if type(stop_crafting_on_transition) is not bool:
@@ -140,6 +140,7 @@ class McpControlManager:
         self.runtime = runtime if runtime is not None else PresenceRuntimeAdapter()
         self.client = client
         self.bank_fence_path = bank_fence_path
+        self.mail_fence_path = mail_fence_path
         self.control_path = Path(control_path) if control_path else PRESENCE_ROOT / 'backend/data/runtime-game-player-mcp-control.json'
         self.receipt_root = Path(receipt_root) if receipt_root else PRIVATE_ROOT
         if lock_factory is None:
@@ -463,6 +464,24 @@ class McpControlManager:
             hook['phase'] = 'unknown'
             self._save(record)
         return False
+
+    def _mail_support(self):
+        # The same owned-character claim fence is shared by Body and MCP.
+        backend = str(PRESENCE_ROOT / 'backend')
+        if backend not in sys.path:
+            sys.path.insert(0, backend)
+        from tools import game_player_native_mail as mail
+        return mail, mail.MailTakeFence(CHARACTER, self.mail_fence_path)
+
+    def _mail_known(self, record, result) -> bool:
+        if not isinstance(result, dict) or result.get('character', CHARACTER) != CHARACTER:
+            return False
+        mail, fence = self._mail_support()
+        action = record.get('request', {}).get('action')
+        count, item_id = record.get('mail_expected_count'), record.get('mail_expected_item_id')
+        return ((mail.bound_mail_take(action, record['operation_id'], result, count, item_id)
+                or mail.bound_mail_unchanged(action, record['operation_id'], result, count, item_id))
+            and fence.clear(record['operation_id']))
 
     def _bank_support(self):
         # The trusted existing backend owns the same durable fence used by Body
@@ -962,6 +981,22 @@ class McpControlManager:
                     and pending_result.get('status') == 'accepted' and pending_result.get('phase') == 'in_flight')
                 if not safe:
                     raise ControlError('taxi_start_unresolved')
+            mail_claim = wire['type'] == 'mail_take_item'
+            mail = mail_fence = None
+            mail_binding = None
+            if mail_claim and self._record(operation_id) is None:
+                mail, mail_fence = self._mail_support()
+                if mail_fence.load() is not None:
+                    raise ControlError('mail_take_unconfirmed')
+                current = self.client.observe(CHARACTER)
+                if not isinstance(current, dict):
+                    raise ControlError('mail_state_unavailable')
+                current = {**current, '_fresh': True}
+                error = mail.mail_action_error(wire, current)
+                if error:
+                    raise ControlError(error)
+                mail_binding = next(row for row in mail.mail_bindings(current)
+                    if row[:4] == [wire['type'], wire['target_guid'], wire['mail_id'], wire['item_guid']])
             bank_transfer = wire['type'] in {'bank_deposit', 'bank_withdraw'}
             bank = fence = None
             dispatch = wire
@@ -988,6 +1023,8 @@ class McpControlManager:
             speech = {'v': 1, 'origin': 'mcp', 'provider': None, 'model': None} if wire['type'] == 'say' else None
             if speech is not None:
                 record['speech_provenance'] = speech
+            if mail_claim:
+                record.update(mail_expected_item_id=mail_binding[4], mail_expected_count=mail_binding[5])
             if bank_transfer:
                 record.update(bank_dispatch_action=dispatch, bank_expected_count=dispatch['count'])
             self._save(record)  # Persist before sending. A crash can never authorize a resend.
@@ -996,6 +1033,12 @@ class McpControlManager:
                 return self._finish(record, {'available': False, 'character': CHARACTER,
                     'operation_id': operation_id, 'request_id': operation_id, 'status': 'failed',
                     'action_type': wire['type'], 'error': 'bank_fence_unavailable', 'outcome_uncertain': False})
+            if mail_claim and not mail_fence.begin(operation_id, {'action_type': wire['type'],
+                    'mailbox_guid': wire['target_guid'], 'mail_id': wire['mail_id'], 'item_guid': wire['item_guid'],
+                    'item_id': mail_binding[4], 'count': mail_binding[5]}):
+                return self._finish(record, {'available': False, 'character': CHARACTER,
+                    'operation_id': operation_id, 'request_id': operation_id, 'status': 'failed',
+                    'action_type': wire['type'], 'error': 'mail_fence_unavailable', 'outcome_uncertain': False})
             try:
                 result = self.client.execute(CHARACTER, dispatch, request_id=operation_id,
                     observed_sequence=observed_sequence,
@@ -1013,6 +1056,11 @@ class McpControlManager:
                     'result': result, 'outcome_uncertain': result.get('status') not in {'accepted', 'completed', 'failed'}}
                 if wire['type'] in {'taxi_start', 'resurrection_respond'} and result.get('phase') == 'outcome_unknown':
                     response['outcome_uncertain'] = True
+                if mail_claim:
+                    if self._mail_known(record, result):
+                        response['outcome_uncertain'] = False
+                    else:
+                        response.update(status='unknown', outcome_uncertain=True, error='mail_take_unconfirmed')
                 if bank_transfer:
                     if self._bank_known(record, result):
                         response['outcome_uncertain'] = False
@@ -1029,6 +1077,10 @@ class McpControlManager:
                 if (wire['type'] == 'taxi_start' and code == 'autorun_execution_reserved'
                         and isinstance(error, BridgeError) and error.request_id == operation_id):
                     response['resolution'] = 'original_request_rejected'
+                if mail_claim:
+                    known = (isinstance(error, BridgeError) and error.request_id == operation_id
+                        and code in mail.MAIL_REJECTIONS and mail_fence.clear(operation_id))
+                    response.update(status='failed' if known else 'unknown', outcome_uncertain=not known)
                 if bank_transfer:
                     known = code in bank.BANK_REJECTIONS and fence.clear(operation_id)
                     response.update(status='failed' if known else 'unknown', outcome_uncertain=not known)
@@ -1061,6 +1113,29 @@ class McpControlManager:
                         or envelope.get('character') != CHARACTER or type(envelope.get('ok')) is not bool):
                     raise ControlError('mismatched_action_result')
                 action_type = record['request']['action']['type']
+                if action_type == 'mail_take_item':
+                    mail, fence = self._mail_support()
+                    result = envelope.get('result')
+                    known = envelope['ok'] is True and self._mail_known(record, result)
+                    error = envelope.get('error')
+                    rejected = (envelope['ok'] is False and result == {} and isinstance(error, dict)
+                        and error.get('code') in mail.MAIL_REJECTIONS
+                        and error.get('status', 'failed') == 'failed'
+                        and error.get('request_id', operation_id) == operation_id
+                        and error.get('action_type', action_type) == action_type
+                        and all(key not in error or error[key] is False
+                            for key in ('pending', 'fenced', 'outcome_uncertain'))
+                        and all(key not in envelope or envelope[key] is False
+                            for key in ('pending', 'fenced', 'outcome_uncertain'))
+                        and fence.clear(operation_id))
+                    resolved = {'available': True, 'character': CHARACTER, 'operation_id': operation_id,
+                        'request_id': operation_id, 'action_type': action_type,
+                        'status': result['status'] if known else 'failed' if rejected else 'unknown',
+                        'outcome_uncertain': not (known or rejected),
+                        'result': result if isinstance(result, dict) else {}, 'resolution': 'original_request_result'}
+                    if not known:
+                        resolved['error'] = error if rejected else 'mail_take_unconfirmed'
+                    return _safe_result(self._finish(record, resolved))
                 if action_type in {'bank_deposit', 'bank_withdraw'}:
                     bank, fence = self._bank_support()
                     result = envelope.get('result')

@@ -61,6 +61,8 @@ for _name in ('trade_begin', 'trade_accept', 'trade_unaccept', 'trade_cancel'):
 _spec('trade_offer_item', {**_TRADE, 'item_guid': _GUID, 'count': _POSITIVE, 'trade_slot': _TRADE_SLOT})
 _spec('trade_offer_money', {**_TRADE, 'amount_copper': {'type': 'integer', 'minimum': 0, 'maximum': 2147483646}})
 _spec('trade_clear_item', {**_TRADE, 'trade_slot': _TRADE_SLOT})
+_spec('mail_list', {'target_guid': _GUID})
+_spec('mail_take_item', {'target_guid': _GUID, 'mail_id': _POSITIVE, 'item_guid': _GUID})
 _spec('bank_list', {'target_guid': _GUID})
 for _name in ('bank_deposit', 'bank_withdraw'):
     _spec(_name, {'target_guid': _GUID, 'item_guid': _GUID}, {'count': _POSITIVE})

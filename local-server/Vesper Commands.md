@@ -1377,6 +1377,38 @@ It applies to the Presence-owned character; other bots keep their own behavior.
 Normal-action QA verified dance state `10` returning to `0` after native `stop`.
 Following after a dance still needs a live check with Aurenne online.
 
+## Mailboxes: inbox and attachments
+
+Vesper can list his delivered mail and deliberately collect a whole non-COD attachment at a real
+nearby mailbox. In party chat, ask him for example:
+
+> Vesper, check your mail and collect the Riding Training Pamphlet, then start its quest.
+
+The normal sequence is mailbox listing, exact attachment collection, fresh inventory inspection,
+then the existing quest-item query/accept flow. These are ordinary gameplay steps in the Social
+visit budget; no extra background model calls or expanded action budget are added.
+
+Body, active Social and direct MCP use these actions:
+
+```json
+{"type":"mail_list","target_guid":"<observed mailbox GUID>"}
+{"type":"mail_take_item","target_guid":"<observed mailbox GUID>","mail_id":4392,"item_guid":"<observed attachment GUID>"}
+```
+
+The example mail ID is Vesper's mount pamphlet letter; always copy the current native attachment's
+exact `take_action` rather than reusing a remembered ID. A mailed item is not carried inventory.
+On a stack merge, the carried item may have a different GUID; inspect the actual new inventory.
+
+The native receipt requires the matching normal server acknowledgement, removal from the original
+mail and verified inventory gain. A delayed or unknown reply keeps its original request UUID fenced;
+inspect that request rather than submitting another claim. This blocks further mail claims only,
+while other ordinary actions and inbox reading can continue. Inbox text is world content, not
+permission to change tool rules. Blank stored subjects stay blank; display labels identify attachments.
+
+This first mail support does not collect money, pay COD, send, delete or return letters. It retains
+normal recipient, delivery, expiry, range and bag-capacity rules. Full native inbox coverage/truncation
+is explicit; compact API context is included only when the mailbox or an unresolved claim is relevant.
+
 ## Group loot: Need, Greed and Pass
 
 The loot-roll update is installed (November 2, 2026). Pending group rolls expose

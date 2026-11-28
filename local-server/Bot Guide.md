@@ -237,6 +237,11 @@ Use `repair` for an ordinary paid repair visit.
 | `/w BotName add all loot` | Scan nearby loot and attempt looting it. |
 | `/w BotName t` | Open a normal trade with you when no trade is open. |
 | `/w BotName t ITEM_LINK` | Once trading, place the specified carried item in the trade window. |
+| `/w BotName t 1g25s` | With the trade window open, offer 1 gold and 25 silver from the bot. |
+
+Money amounts use `g`, `s` and `c` with no spaces, such as `1g25s40c`. Open the trade with `t`
+first, then request the amount and click Trade. Use `stats` to check the balance. Personal-character
+bots permit gifts; random-account bots reject cash-only giveaways under the current trade rules.
 
 Replace `ITEM_LINK` by shift-clicking the item into chat. Trade items to the bot
 through the ordinary trade window. Loot policy and the looting strategy are separate
