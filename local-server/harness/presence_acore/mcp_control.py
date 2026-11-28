@@ -128,7 +128,8 @@ def _safe_result(value: dict[str, Any]) -> dict[str, Any]:
 class McpControlManager:
     def __init__(self, runtime=None, client=None, *, control_path: Path | None = None,
                  receipt_root: Path | None = None, lock_factory=None, lifecycle_lock_factory=None,
-                 authorization_mode: str = 'sdk_session', stop_crafting_on_transition: bool = False) -> None:
+                 authorization_mode: str = 'sdk_session', stop_crafting_on_transition: bool = False,
+                 bank_fence_path: Path | None = None) -> None:
         if not isinstance(authorization_mode, str) or authorization_mode not in _AUTHORIZATION_MODES:
             raise ControlError('invalid_authorization_mode')
         if type(stop_crafting_on_transition) is not bool:
@@ -137,6 +138,7 @@ class McpControlManager:
         self.authorization_mode = authorization_mode
         self.runtime = runtime if runtime is not None else PresenceRuntimeAdapter()
         self.client = client
+        self.bank_fence_path = bank_fence_path
         self.control_path = Path(control_path) if control_path else PRESENCE_ROOT / 'backend/data/runtime-game-player-mcp-control.json'
         self.receipt_root = Path(receipt_root) if receipt_root else PRIVATE_ROOT
         if lock_factory is None:
@@ -447,6 +449,23 @@ class McpControlManager:
             hook['phase'] = 'unknown'
             self._save(record)
         return False
+
+    def _bank_support(self):
+        # The trusted existing backend owns the same durable fence used by Body
+        # and Social. Import lazily: constructing/status never touches banking.
+        backend = str(PRESENCE_ROOT / 'backend')
+        if backend not in sys.path:
+            sys.path.insert(0, backend)
+        from tools import game_player_native_bank as bank
+        return bank, bank.BankTransferFence(CHARACTER, self.bank_fence_path)
+
+    def _bank_known(self, record, result) -> bool:
+        bank, fence = self._bank_support()
+        action = record.get('bank_dispatch_action')
+        count = record.get('bank_expected_count')
+        return ((bank.bound_bank_transfer(action, record['operation_id'], result, count)
+                or bank.bound_bank_unchanged(action, record['operation_id'], result, count))
+            and fence.clear(record['operation_id']))
 
     def _pending_taxi(self) -> str | None:
         # The prepared receipt is durable before dispatch. Use it as the fence,
@@ -929,6 +948,23 @@ class McpControlManager:
                     and pending_result.get('status') == 'accepted' and pending_result.get('phase') == 'in_flight')
                 if not safe:
                     raise ControlError('taxi_start_unresolved')
+            bank_transfer = wire['type'] in {'bank_deposit', 'bank_withdraw'}
+            bank = fence = None
+            dispatch = wire
+            if bank_transfer and self._record(operation_id) is None:
+                bank, fence = self._bank_support()
+                if fence.load() is not None:
+                    raise ControlError('bank_transfer_unconfirmed')
+                current = self.client.observe(CHARACTER)
+                if not isinstance(current, dict):
+                    raise ControlError('bank_state_unavailable')
+                current = {**current, '_fresh': True}
+                error = bank.bank_action_error(wire, current)
+                if error:
+                    raise ControlError(error)
+                count = next(row[3] for row in bank.bank_bindings(current)
+                    if row[:3] == [wire['type'], wire['target_guid'], wire['item_guid']])
+                dispatch = {**wire, 'count': count}
             record, fresh = self._new(operation_id, 'action', request)
             if not fresh:
                 return _safe_result(record.get('response') or {'available': True, 'character': CHARACTER,
@@ -938,9 +974,16 @@ class McpControlManager:
             speech = {'v': 1, 'origin': 'mcp', 'provider': None, 'model': None} if wire['type'] == 'say' else None
             if speech is not None:
                 record['speech_provenance'] = speech
+            if bank_transfer:
+                record.update(bank_dispatch_action=dispatch, bank_expected_count=dispatch['count'])
             self._save(record)  # Persist before sending. A crash can never authorize a resend.
+            if bank_transfer and not fence.begin(operation_id, {'action_type': dispatch['type'],
+                    'banker_guid': dispatch['target_guid'], 'item_guid': dispatch['item_guid'], 'count': dispatch['count']}):
+                return self._finish(record, {'available': False, 'character': CHARACTER,
+                    'operation_id': operation_id, 'request_id': operation_id, 'status': 'failed',
+                    'action_type': wire['type'], 'error': 'bank_fence_unavailable', 'outcome_uncertain': False})
             try:
-                result = self.client.execute(CHARACTER, wire, request_id=operation_id,
+                result = self.client.execute(CHARACTER, dispatch, request_id=operation_id,
                     observed_sequence=observed_sequence,
                     **({'speech_provenance': speech} if speech is not None else {}))
                 if not isinstance(result, dict):
@@ -956,6 +999,11 @@ class McpControlManager:
                     'result': result, 'outcome_uncertain': result.get('status') not in {'accepted', 'completed', 'failed'}}
                 if wire['type'] in {'taxi_start', 'resurrection_respond'} and result.get('phase') == 'outcome_unknown':
                     response['outcome_uncertain'] = True
+                if bank_transfer:
+                    if self._bank_known(record, result):
+                        response['outcome_uncertain'] = False
+                    else:
+                        response.update(status='unknown', outcome_uncertain=True, error='bank_transfer_unconfirmed')
             except Exception as error:
                 code = getattr(error, 'code', 'bridge_error')
                 if not isinstance(code, str) or not re.fullmatch('[a-z0-9_]{1,64}', code):
@@ -964,6 +1012,9 @@ class McpControlManager:
                 response = {'available': False, 'character': CHARACTER, 'operation_id': operation_id,
                     'request_id': operation_id, 'action_type': wire['type'],
                     'status': 'unknown' if uncertain else 'failed', 'error': code, 'outcome_uncertain': uncertain}
+                if bank_transfer:
+                    known = code in bank.BANK_REJECTIONS and fence.clear(operation_id)
+                    response.update(status='failed' if known else 'unknown', outcome_uncertain=not known)
                 interventions = getattr(error, 'guard_interventions', None)
                 if isinstance(interventions, list):
                     response['guard_interventions'] = [item for item in interventions if isinstance(item, dict)
@@ -993,6 +1044,21 @@ class McpControlManager:
                         or envelope.get('character') != CHARACTER or type(envelope.get('ok')) is not bool):
                     raise ControlError('mismatched_action_result')
                 action_type = record['request']['action']['type']
+                if action_type in {'bank_deposit', 'bank_withdraw'}:
+                    bank, fence = self._bank_support()
+                    result = envelope.get('result')
+                    known = envelope['ok'] is True and self._bank_known(record, result)
+                    error = envelope.get('error') if isinstance(envelope.get('error'), dict) else {}
+                    rejected = (not envelope['ok'] and error.get('code') in bank.BANK_REJECTIONS
+                        and error.get('outcome_uncertain') is not True and fence.clear(operation_id))
+                    resolved = {'available': True, 'character': CHARACTER, 'operation_id': operation_id,
+                        'request_id': operation_id, 'action_type': action_type,
+                        'status': result['status'] if known else 'failed' if rejected else 'unknown',
+                        'outcome_uncertain': not (known or rejected),
+                        'result': result if isinstance(result, dict) else {}, 'resolution': 'original_request_result'}
+                    if not known:
+                        resolved['error'] = error if rejected else 'bank_transfer_unconfirmed'
+                    return _safe_result(self._finish(record, resolved))
                 # Taxi rejections carry their exact terminal identity in result
                 # even when the normal game envelope is unsuccessful.
                 bound_result = action_type in {'taxi_start', 'resurrection_respond', 'craft_recipe'}

@@ -787,9 +787,13 @@ above; new-point discovery and cross-map continuation remain unchecked.
   a changed offer. Receipt of the gifted gear does not prove autonomous equipment selection.
 - [ ] Add deliberate outgoing item/money offers and service-slot interactions with grounded choices and normal validation.
 
-## 18. Bank and mail — not built
+## 18. Bank and mail — bank installed; mail not built
 
-- [ ] Add observed bank access, storage contents/capacity and intentional deposit/withdrawal.
+- [x] Install normal personal-bank inspection and whole-stack deposit/withdraw actions in Body, Social and MCP.
+  Bank access requires an ordinary nearby banker; banked items remain separate from carried inventory.
+- [ ] Verify one intentional live deposit and withdrawal, including a stack merge and full-destination refusal.
+  Completed transfer receipts require observed source/destination deltas; unresolved outcomes retain the original UUID.
+- [ ] Add bank bag-slot purchases and partial-stack transfers if needed; not part of initial whole-stack support.
 - [ ] Add observed mail, attachments/money, costs and deliberate send/claim actions with recipient and receipt checks.
 
 ## 19. Conversation and real emotes — mechanics installed; needs playtest

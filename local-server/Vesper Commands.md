@@ -569,6 +569,31 @@ restarts do not overwrite a retained incident's context. Stable persona,
 credentials, image bytes and hidden reasoning remain omitted, as in the existing
 model-context inspection. Capture or storage failures are reported explicitly.
 
+## Personal banking — installed, November 27
+
+At a normal banker, Vesper can open his personal bank, inspect current contents and free space,
+and deliberately deposit or withdraw whole item stacks. Bank contents stay separate from his carried
+inventory. He must withdraw an item and refresh his inventory before using, equipping, selling or trading it.
+
+Example ordinary requests near the banker:
+
+- `/p Vesper, open your bank and tell me what is in it and how much room you have.`
+- `/p Vesper, deposit the whole stack of Linen Cloth in your bank.`
+- `/p Vesper, withdraw the Linen Cloth from your bank.`
+
+These are model requests, not fixed chat commands. Body, active Social and direct MCP use the same
+normal banking mechanics. The exact native/MCP actions are `bank_list(target_guid)`,
+`bank_deposit(target_guid,item_guid,count?)` and `bank_withdraw(target_guid,item_guid,count?)`.
+Omit `count` for the whole observed stack; a supplied count must equal the whole current stack.
+Partial-stack requests fail explicitly. A stack may merge into another GUID; use the fresh receipt
+and inventory before choosing another action. An accepted request is not a completed transfer.
+An uncertain transfer must be resolved by its original request ID, never repeated as a fresh transfer.
+
+Banking requires a nearby accessible banker, an alive character out of combat, and ordinary item and
+storage eligibility. Closed/out-of-range banks do not expose stale contents. This version does not buy
+bank bag slots or provide money storage, mail, guild banks or automatic deposit policy. The MCP schema
+update requires refreshing Local Context Gateway in ChatGPT's app settings.
+
 ## Ordinary chat and requests
 
 | Type in WoW | Meaning |
