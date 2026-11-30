@@ -398,6 +398,8 @@ def stamp(number):
                             ("tools.game_player_native_quest_items", 1),
                             ("tools.game_player_native_trade_extra", 0),
                             ("tools.game_player_native_trade", 1),
+                            ("tools.game_player_native_sell_greys_extra", 0),
+                            ("tools.game_player_native_sell_greys", 1),
                             ("tools.presence_acore.item_metrics_extra", 0),
                             ("tools.presence_acore.item_metrics", 1)):
             with self.subTest(name=name, level=level):
@@ -410,7 +412,8 @@ def stamp(number):
                 self.assertEqual(delegated[-1], (name, level))
 
     def test_fixed_buff_and_quest_helpers_are_lazy_cached_and_private(self):
-        for helper in ("game_player_native_buffs", "game_player_native_quest_items"):
+        for helper in ("game_player_native_buffs", "game_player_native_quest_items",
+                       "game_player_native_sell_greys"):
             with self.subTest(helper=helper):
                 path = self.tools / (helper + ".py")
                 path.write_text("from math import sqrt\ndef stamp(value): return sqrt(value)\n", encoding="utf-8")
@@ -450,7 +453,7 @@ def stamp(number):
             self.skipTest('Current Presence pure projections are not installed')
         for name in names:
             (self.tools / name).write_bytes((source / name).read_bytes())
-        for suffix in ('item_use', 'cooking', 'loot_rolls', 'taxi', 'quest_notices', 'resurrection'):
+        for suffix in ('item_use', 'cooking', 'loot_rolls', 'taxi', 'quest_notices', 'resurrection', 'bank', 'mail', 'autorun', 'sell_greys'):
             helper = source / ('game_player_native_' + suffix + '.py')
             if helper.is_file():
                 (self.tools / helper.name).write_bytes(helper.read_bytes())
@@ -517,7 +520,7 @@ def stamp(number):
         for target in (self.context, self.helper):
             target.write_bytes((source_directory / target.name).read_bytes())
         for suffix in ('attention', 'focus', 'buffs', 'quest_items', 'combat', 'pickup_surroundings', 'item_use',
-                       'cooking', 'loot_rolls', 'taxi', 'quest_notices', 'resurrection', 'trade'):
+                       'cooking', 'loot_rolls', 'taxi', 'quest_notices', 'resurrection', 'trade', 'bank', 'mail', 'autorun', 'sell_greys'):
             dependency = source_directory / ('game_player_native_' + suffix + '.py')
             if dependency.is_file():
                 (self.tools / dependency.name).write_bytes(dependency.read_bytes())
@@ -569,3 +572,26 @@ def stamp(number):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_pure_inventory_feedback_preview_without_importing_full_or_tools(tmp_path):
+    folder = tmp_path / 'backend' / 'tools'
+    folder.mkdir(parents=True)
+    (folder / 'game_player_native_context.py').write_text(
+        "from tools.presence_acore.inventory_facts import inventory_status\n"
+        "def compact_native_observation(value, mode):\n"
+        "    return {'inventory_status': inventory_status(value)}\n", encoding='utf-8')
+    normal_import = builtins.__import__
+    def guarded(name, *args, **kwargs):
+        if name == 'tools' or name.startswith('tools.'):
+            raise AssertionError('Read-only preview imported the live tools package')
+        return normal_import(name, *args, **kwargs)
+    with patch('builtins.__import__', side_effect=guarded):
+        projection = _projection(tmp_path)
+        snapshot = {'_fresh': True, 'sequence': 50, 'self': {'guid': '1060'},
+            'bag_capacity': {'total_slots': 16, 'used_slots': 16, 'free_slots': 0, 'general_free_slots': 0}}
+        assert projection(snapshot, 'local_gameplay')['inventory_status']['space_state'] == 'full'
+        snapshot['bag_capacity'].update(used_slots=15, free_slots=1, general_free_slots=1)
+        assert projection(snapshot, 'social_gameplay')['inventory_status']['capacity']['general_free_slots'] == 1
+        snapshot['_fresh'] = False
+        assert projection(snapshot, 'gameplay')['inventory_status']['space_state'] == 'unknown'

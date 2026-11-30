@@ -135,6 +135,41 @@ def test_known_observation_reuses_world_and_only_reads_retained_journal_tail():
     assert client.snapshot["unknown_world_field"] == "entire observation retained"
 
 
+def test_inventory_reuses_same_snapshot_and_cleanup_requires_current_capacity():
+    client = Client()
+    client.snapshot.update(self={"guid": "1060"}, bag_capacity={"total_slots": 16,
+        "used_slots": 16, "free_slots": 0, "general_free_slots": 0})
+    before = deepcopy(client.snapshot)
+    value = collect_interaction_updates(client, observation=client.snapshot, baseline=EPOCH + ":100")
+    assert value["inventory"]["space_state"] == "full"
+    assert value["inventory"]["actor_guid"] == "1060"
+    assert value["inventory"]["snapshot_sequence"] == value["trade"]["snapshot_sequence"] == 50
+    assert [call[0] for call in client.calls] == ["events"]
+    assert client.snapshot == before
+    client.snapshot["bag_capacity"].update(used_slots=15, free_slots=1, general_free_slots=1)
+    value = collect_interaction_updates(client, baseline=EPOCH + ":100")
+    assert value["inventory"]["space_state"] == "available"
+    assert [call[0] for call in client.calls] == ["events", "events", "observe"]
+
+
+def test_failed_observation_has_unknown_inventory_without_extra_reads():
+    client = Client()
+    client.failing = {"observe"}
+    value = collect_interaction_updates(client, baseline=EPOCH + ":100")
+    assert value["inventory"]["space_state"] == "unknown"
+    assert value["inventory"]["capacity"] is None
+    assert [call[0] for call in client.calls] == ["events", "observe"]
+
+
+def test_explicit_stale_capacity_is_not_relabelled_fresh():
+    client = Client()
+    client.snapshot.update(_fresh=False, bag_capacity={"total_slots": 16,
+        "used_slots": 16, "free_slots": 0, "general_free_slots": 0})
+    value = collect_interaction_updates(client, observation=client.snapshot, baseline=EPOCH + ":100")
+    assert value["inventory"]["space_state"] == "unknown"
+    assert value["inventory"]["observation_fresh"] is False
+
+
 def test_shared_deadline_skips_reads_and_preserves_already_collected_trade_state():
     client = Client()
     with patch("presence_acore.interaction_updates.time.monotonic", return_value=12.0):

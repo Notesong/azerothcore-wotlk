@@ -71,6 +71,7 @@ for _name in ('vendor_list', 'trainer_list'):
 _spec('vendor_buy', {'target_guid': _GUID, 'item_id': _POSITIVE,
     'vendor_slot': {**_POSITIVE, 'maximum': 255}, 'count': {**_POSITIVE, 'maximum': 255}})
 _spec('vendor_sell', {'target_guid': _GUID, 'item_guid': _GUID, 'count': _POSITIVE})
+_spec('sell_greys', {'target_guid': _GUID})
 _spec('vendor_repair', {'target_guid': _GUID}, {'item_guid': _GUID})
 _spec('vendor_buyback', {'target_guid': _GUID, 'item_guid': _GUID,
     'buyback_slot': {'type': 'integer', 'minimum': 74, 'maximum': 85}})

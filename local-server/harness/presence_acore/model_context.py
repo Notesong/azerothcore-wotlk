@@ -9,7 +9,7 @@ import re
 from types import ModuleType
 from typing import Any, Callable
 
-from . import item_metrics
+from . import item_metrics, inventory_facts
 
 
 MAX_CAPTURE_BYTES = 262_144
@@ -230,6 +230,7 @@ def _projection(presence_root: Path) -> Callable[..., dict[str, Any]]:
         "tools.game_player_native_buffs": "game_player_native_buffs.py",
         "tools.game_player_native_quest_items": "game_player_native_quest_items.py",
         "tools.game_player_native_item_use": "game_player_native_item_use.py",
+        "tools.game_player_native_sell_greys": "game_player_native_sell_greys.py",
         "tools.game_player_native_cooking": "game_player_native_cooking.py",
         "tools.game_player_native_bank": "game_player_native_bank.py",
         "tools.game_player_native_mail": "game_player_native_mail.py",
@@ -248,6 +249,9 @@ def _projection(presence_root: Path) -> Callable[..., dict[str, Any]]:
         if name == "tools.presence_acore.item_metrics" and level == 0:
             # The same pure DPS helper is shared by Presence and this standalone harness.
             return item_metrics
+        if name == "tools.presence_acore.inventory_facts" and level == 0:
+            # The same fixed pure helper as Full; never import the tools package.
+            return inventory_facts
         if name not in helper_paths or level != 0:
             return normal_import(name, globals, locals, fromlist, level)
         if name not in helper_modules:

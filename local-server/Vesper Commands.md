@@ -640,6 +640,7 @@ update requires refreshing Local Context Gateway in ChatGPT's app settings.
 | `/p Vesper, compare that new sword with your current weapon.` | Asks him to inspect carried gear and decide what to equip. |
 | `/p Vesper, check your carried gear and equip useful upgrades and bags.` | Asks him to review available equipment during safe downtime. |
 | `/p Vesper, sell the junk you don't need and repair your gear.` | Asks him to inspect a nearby vendor and choose sales or repairs. |
+| `/p Vesper, sell your greys.` | Asks him to use one bulk grey-item sale at a nearby vendor. |
 
 These sentences are examples of ordinary requests, not additional
 fixed commands. Party invitation decisions and ordinary requests need his model
@@ -882,10 +883,23 @@ request once, without resending the purchase; fresh inventory, money and learned
 spells help resolve what happened. Actual partial results remain visible.
 
 These action names are internal planner controls, not slash commands to type:
-`vendor_list`, `vendor_buy`, `vendor_sell`, `vendor_buyback`, `vendor_repair`,
+`vendor_list`, `vendor_buy`, `vendor_sell`, `sell_greys`, `vendor_buyback`, `vendor_repair`,
 `trainer_list`, `train_spell`, `inspect_item`, `equip_item`, `unequip_item`,
 and `gossip_select`. Ordinary requests above go through his models and need the
 controller unpaused.
+
+### Selling grey items in one batch
+
+`sell_greys(target_guid)` is available to Body, Social and direct MCP control. Stand near an observed
+vendor and ask “Vesper, sell your greys.” This is an ordinary model request, not a new slash command.
+The action opens the normal vendor interaction when needed and sells eligible carried quality-0
+stacks, including unequipped grey weapons and armor. It keeps equipped items, bags, quest requirements
+and starters, traded/wrapped items and anything the vendor cannot buy. It does not sell higher qualities.
+
+One batch uses one Social gameplay step, with no model call for each item. Its receipt reports actual
+sales, payment, skipped/refused items and bag capacity before/after. Completion means the batch ended;
+some items can remain and the bags can still be full. Resolve uncertain results using the original
+request ID instead of repeating the batch. Normal vendor buyback rules apply.
 
 ## Buffs, auras and blessings
 
