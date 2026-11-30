@@ -12,6 +12,30 @@ int main()
         assert(condition);
         ++checks;
     };
+    QuestNetUseFacts net{23654, 12, 0, 29866, 1369, 1, "spell_q9452_cast_net",
+        true, true, true, false, false};
+    check(ReviewedQuestNetUse(net));
+    for (auto member : {&QuestNetUseFacts::item, &QuestNetUseFacts::itemClass,
+        &QuestNetUseFacts::inventoryType, &QuestNetUseFacts::spell, &QuestNetUseFacts::focus,
+        &QuestNetUseFacts::scriptCount})
+    {
+        auto changed = net;
+        ++(changed.*member);
+        check(!ReviewedQuestNetUse(changed));
+    }
+    for (auto member : {&QuestNetUseFacts::implicitTargetsOnly, &QuestNetUseFacts::dummyNearbyObject,
+        &QuestNetUseFacts::activateNearbyObject, &QuestNetUseFacts::extraEffects,
+        &QuestNetUseFacts::passiveOrChanneledOrProc})
+    {
+        auto changed = net;
+        changed.*member = !(changed.*member);
+        check(!ReviewedQuestNetUse(changed));
+    }
+    auto otherScript = net;
+    otherScript.script = "other_quest_script";
+    check(!ReviewedQuestNetUse(otherScript));
+    otherScript.script = "";
+    check(!ReviewedQuestNetUse(otherScript));
     // A nearby unit's packet, another item stack, another spell and a prior
     // cast of this same spell cannot complete the owned item request.
     for (bool hasOwner : {false, true})

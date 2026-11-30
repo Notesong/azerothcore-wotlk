@@ -10,6 +10,33 @@
 
 namespace Presence
 {
+struct QuestNetUseFacts
+{
+    std::uint32_t item;
+    std::uint32_t itemClass;
+    std::uint32_t inventoryType;
+    std::uint32_t spell;
+    std::uint32_t focus;
+    std::uint32_t scriptCount;
+    std::string_view script;
+    bool implicitTargetsOnly;
+    bool dummyNearbyObject;
+    bool activateNearbyObject;
+    bool extraEffects;
+    bool passiveOrChanneledOrProc;
+};
+
+constexpr bool ReviewedQuestNetUse(QuestNetUseFacts const& facts)
+{
+    // This normal quest-item cast uses the stock implicit nearby-object script.
+    // It grants fish or spawns a hostile; a cast receipt proves neither outcome.
+    return facts.item == 23654 && facts.itemClass == 12 && !facts.inventoryType
+        && facts.spell == 29866 && facts.focus == 1369 && facts.scriptCount == 1
+        && facts.script == "spell_q9452_cast_net" && facts.implicitTargetsOnly
+        && facts.dummyNearbyObject && facts.activateNearbyObject && !facts.extraEffects
+        && !facts.passiveOrChanneledOrProc;
+}
+
 struct SelfDrinkEffectFacts
 {
     bool applyAura;

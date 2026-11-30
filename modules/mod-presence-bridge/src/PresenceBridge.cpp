@@ -45,6 +45,7 @@
 #include "PresenceBagCommand.h"
 #include "PresenceFollowFormationPolicy.h"
 #include "PresenceCommercePolicy.h"
+#include "PresenceSellGreysPolicy.h"
 #include "PresenceBankPolicy.h"
 #include "PresenceMailPolicy.h"
 #include "PresenceAutoRunPolicy.h"
@@ -111,6 +112,9 @@
 namespace Presence
 {
 namespace Json = boost::json;
+
+static_assert(SellGreysMaxStacks >= INVENTORY_SLOT_ITEM_END - INVENTORY_SLOT_ITEM_START
+    + (INVENTORY_SLOT_BAG_END - INVENTORY_SLOT_BAG_START) * MAX_BAG_SIZE);
 
 static_assert(uint32(OrdinaryTextEmote::Bow) == TEXT_EMOTE_BOW);
 static_assert(uint32(OrdinaryTextEmote::Cheer) == TEXT_EMOTE_CHEER);
@@ -695,6 +699,8 @@ Json::object GameObjectInteractionState(Player* player, GameObject* object)
             reasons.push_back("target_not_selectable");
         if (object->GetGoType() == GAMEOBJECT_TYPE_CHEST)
             reasons.push_back("use_loot");
+        if (object->GetGoType() == GAMEOBJECT_TYPE_SPELL_FOCUS)
+            reasons.push_back("spell_focus_requires_item_use");
         // This is the exact handler precheck, including native mover/vehicle/mount allowances.
         if (player->m_mover != player && !(player->IsOnVehicle(player->m_mover) || player->IsMounted())
             && !object->GetGOInfo()->IsUsableMounted())
@@ -1247,6 +1253,7 @@ struct ConsumableUse
     bool power = false;
     bool aura = false;
     bool homeBind = false;
+    bool questNet = false;
     uint32 learnRecipeSpell = 0;
     std::vector<std::string> utilityEffects;
     std::string unsupported = "unsupported_item_family";
@@ -1342,7 +1349,9 @@ ConsumableUse SelfConsumableUse(Item const* item)
     uint32 cookingRecipe = CookingLearnedRecipe(info);
     bool hearthstone = info->ItemId == 6948 && info->Class == ITEM_CLASS_MISC
         && info->SubClass == ITEM_SUBCLASS_JUNK && info->InventoryType == INVTYPE_NON_EQUIP;
-    if (!hearthstone && !cookingRecipe && (info->Class != ITEM_CLASS_CONSUMABLE
+    bool questNet = info->ItemId == 23654 && info->Class == ITEM_CLASS_QUEST
+        && info->InventoryType == INVTYPE_NON_EQUIP;
+    if (!hearthstone && !cookingRecipe && !questNet && (info->Class != ITEM_CLASS_CONSUMABLE
         || (info->SubClass != ITEM_SUBCLASS_POTION && info->SubClass != ITEM_SUBCLASS_FOOD
             && info->SubClass != ITEM_SUBCLASS_ELIXIR && info->SubClass != ITEM_SUBCLASS_FLASK)
         || info->InventoryType != INVTYPE_NON_EQUIP))
@@ -1370,6 +1379,42 @@ ConsumableUse SelfConsumableUse(Item const* item)
         }
     SpellInfo const* spell = sSpellMgr->GetSpellInfo(spellId);
     result.unsupported = "reviewed_self_consumable_spell_required";
+    if (questNet)
+    {
+        result.unsupported = "reviewed_quest_item_spell_required";
+        if (!spell)
+            return result;
+        auto scripts = sObjectMgr->GetSpellScriptsBounds(spellId);
+        std::string_view scriptName;
+        if (scripts.first != scripts.second)
+            scriptName = sObjectMgr->GetScriptName(scripts.first->second);
+        auto const& dummy = spell->Effects[EFFECT_0];
+        auto const& activate = spell->Effects[EFFECT_1];
+        QuestNetUseFacts facts{info->ItemId, info->Class, info->InventoryType, spell->Id,
+            spell->RequiresSpellFocus, uint32(std::distance(scripts.first, scripts.second)),
+            scriptName,
+            !spell->GetExplicitTargetMask(),
+            dummy.IsEffect(SPELL_EFFECT_DUMMY) && dummy.TargetA.GetTarget() == TARGET_GAMEOBJECT_NEARBY_ENTRY
+                && !dummy.TargetB.GetTarget() && !dummy.TriggerSpell,
+            activate.IsEffect(SPELL_EFFECT_ACTIVATE_OBJECT)
+                && activate.TargetA.GetTarget() == TARGET_GAMEOBJECT_NEARBY_ENTRY
+                && !activate.TargetB.GetTarget() && !activate.TriggerSpell && activate.MiscValue == 15,
+            spell->Effects[EFFECT_2].IsEffect(),
+            spell->IsPassive() || spell->IsChanneled() || spell->ProcFlags};
+        if (!ReviewedQuestNetUse(facts))
+            return result;
+        Quest const* quest = sObjectMgr->GetQuestTemplate(9452);
+        if (!quest || quest->GetSrcItemId() != info->ItemId)
+            return result;
+        for (int32 link : {int32(spellId), -int32(spellId), int32(spellId + SPELL_LINK_HIT),
+            int32(spellId + SPELL_LINK_AURA), -int32(spellId + SPELL_LINK_AURA)})
+            if (sSpellMgr->GetSpellLinked(link))
+                return result;
+        result.spell = spell;
+        result.questNet = true;
+        result.unsupported.clear();
+        return result;
+    }
     if (cookingRecipe)
     {
         // Normal item spell 483 derives its learned spell from template slot 1.
@@ -1474,6 +1519,11 @@ ConsumableUse SelfConsumableUse(Item const* item)
 Json::object ItemUseState(Player* player, Item* item)
 {
     ConsumableUse use = SelfConsumableUse(item);
+    GameObject* questFocus = use.questNet ? player->FindNearestGameObject(181616, 3.0f) : nullptr;
+    bool questFocusReady = questFocus && questFocus->GetGoType() == GAMEOBJECT_TYPE_SPELL_FOCUS
+        && questFocus->GetGOInfo()->spellFocus.focusId == 1369 && questFocus->isSpawned()
+        && !questFocus->GetRespawnTime() && questFocus->IsInMap(player)
+        && questFocus->InSamePhase(player) && player->CanSeeOrDetect(questFocus);
     Json::array reasons;
     if (!use.spell)
         reasons.emplace_back(use.unsupported);
@@ -1515,6 +1565,16 @@ Json::object ItemUseState(Player* player, Item* item)
                 ? "restoration_aura_already_present" : "self_aura_already_present");
         if (item->GetTemplate()->Spells[use.slot].SpellCharges && !item->GetSpellCharges(use.slot))
             reasons.emplace_back("no_charges");
+        if (use.questNet)
+        {
+            if (player->GetQuestStatus(9452) != QUEST_STATUS_INCOMPLETE)
+                reasons.emplace_back("quest_not_incomplete");
+            if (!questFocusReady)
+                reasons.emplace_back("quest_focus_not_ready_in_range");
+            ItemPosCountVec destination;
+            if (player->CanStoreNewItem(NULL_BAG, NULL_SLOT, destination, 23614, 1) != EQUIP_ERR_OK)
+                reasons.emplace_back("quest_item_inventory_unavailable");
+        }
     }
     Json::array utilityEffects;
     if (use.spell)
@@ -1522,8 +1582,9 @@ Json::object ItemUseState(Player* player, Item* item)
             utilityEffects.emplace_back(effect);
     bool ready = use.spell && reasons.empty();
     Json::object result{{"supported", use.spell != nullptr}, {"ready", ready},
-        {"reasons", std::move(reasons)}, {"target_mode", "self"},
-        {"scope", use.learnRecipeSpell ? "cooking_recipe_learn_v1" : use.homeBind ? "self_home_bind_v1"
+        {"reasons", std::move(reasons)}, {"target_mode", use.questNet ? "implicit_gameobject" : "self"},
+        {"scope", use.questNet ? "quest_focus_item_use_v1"
+            : use.learnRecipeSpell ? "cooking_recipe_learn_v1" : use.homeBind ? "self_home_bind_v1"
             : use.utilityEffects.empty() ? "self_restoration_v1" : "self_consumable_v2"},
         {"utility_effects", std::move(utilityEffects)},
         {"readiness", "partial_native_checks"}, {"exact_castability", nullptr},
@@ -1532,6 +1593,22 @@ Json::object ItemUseState(Player* player, Item* item)
         {"restores_health", use.spell && use.health}, {"restores_power", use.spell && use.power},
         {"cooldown_ms", use.spell ? player->GetSpellCooldownDelay(use.spell->Id) : 0},
         {"next_action", nullptr}};
+    if (use.questNet)
+    {
+        Quest const* quest = sObjectMgr->GetQuestTemplate(9452);
+        result["quest_id"] = 9452;
+        result["quest_title"] = quest ? quest->GetTitle() : "";
+        result["quest_incomplete"] = player->GetQuestStatus(9452) == QUEST_STATUS_INCOMPLETE;
+        result["focus_guid"] = questFocus ? std::to_string(questFocus->GetGUID().GetRawValue()) : "0";
+        result["focus_entry"] = 181616;
+        result["focus_name"] = questFocus ? questFocus->GetName() : "School of Red Snapper";
+        result["focus_distance"] = questFocus ? Json::value(player->GetDistance(questFocus)) : Json::value(nullptr);
+        result["focus_radius_yards"] = 3;
+        result["focus_available"] = questFocusReady;
+        result["cast_may_spawn_hostile"] = true;
+        result["quest_item_id"] = 23614;
+        result["quest_item_count"] = player->GetItemCount(23614, false);
+    }
     if (use.learnRecipeSpell)
     {
         result["expected_recipe_spell_id"] = use.learnRecipeSpell;
@@ -2408,6 +2485,8 @@ struct PendingItemUse
     uint8 slot = 0;
     bool aura = false;
     bool homeBind = false;
+    bool questNet = false;
+    ObjectGuid questFocus;
     uint32 learnRecipeSpell = 0;
     bool recipeKnownBefore = false;
     Json::object homeBindDestination;
@@ -2813,6 +2892,13 @@ public:
                 "PresenceBridge.TaxiReceiptFile", "presence-bridge-taxi.jsonl");
             LoadTaxiOperations();
         }
+        if (!_sellGreysLoaded)
+        {
+            _sellGreysLoaded = true;
+            _sellGreysFile = sConfigMgr->GetOption<std::string>(
+                "PresenceBridge.SellGreysReceiptFile", "presence-bridge-sell-greys.jsonl");
+            LoadSellGreysReceipts();
+        }
     }
 
     Json::object Response(Json::object const& request, bool ok, Json::object result = {})
@@ -2856,7 +2942,8 @@ public:
                         "complete_quest",
                         "request_reward", "reward_quest",
                         "bank_list", "bank_deposit", "bank_withdraw", "mail_list", "mail_take_item",
-                        "party_accept", "party_decline", "vendor_list", "vendor_buy", "vendor_sell", "vendor_repair",
+                        "party_accept", "party_decline", "vendor_list", "vendor_buy", "vendor_sell", "sell_greys",
+                        "vendor_repair",
                         "trainer_list", "train_spell", "equip_item", "unequip_item", "inspect_item", "use_item",
                         "craft_recipe", "open_item", "vehicle_board", "vehicle_action", "vehicle_exit",
                         "destroy_item",
@@ -2896,9 +2983,10 @@ public:
                         {"scope", "actual_current_native_request"}, {"acceptance_is_recovery", false}}},
                     {"item_use", Json::object{{"scope", "self_consumable_v2"},
                         {"supported_scopes", Json::array{"self_restoration_v1", "self_consumable_v2",
-                            "self_home_bind_v1", "cooking_recipe_learn_v1"}},
+                            "self_home_bind_v1", "cooking_recipe_learn_v1", "quest_focus_item_use_v1"}},
                         {"required", Json::array{"type", "item_guid"}}, {"additional_fields", false},
-                        {"async_receipt", true}, {"target_mode", "self"}}},
+                        {"async_receipt", true}, {"target_mode", "scope_dependent"},
+                        {"target_modes", Json::array{"self", "implicit_gameobject"}}}},
                     {"feast", Json::object{{"scope", "pilgrims_feast_v1"}, {"vehicle_id", 321},
                         {"board_required", Json::array{"type", "target_guid"}},
                         {"food_required", Json::array{"type", "vehicle_guid", "action_slot"}},
@@ -2928,6 +3016,16 @@ public:
                 {
                     Json::object envelope{{"v", 1}, {"id", original}, {"op", "action"},
                         {"character", Text(*receipt, "character", name)}};
+                    return Response(request, true, {{"request_id", original},
+                        {"response", Response(envelope, true, *receipt)}});
+                }
+                if (auto actor = _actors.find(name); actor != _actors.end())
+                    if (Player* player = actor->second->session->GetPlayer(); player && player->IsInWorld())
+                        ReconcileSellGreys(player);
+                if (auto receipt = SellGreysReceipt(original, name))
+                {
+                    Json::object envelope{{"v", 1}, {"id", original}, {"op", "action"},
+                        {"character", Text(*receipt, "character")}};
                     return Response(request, true, {{"request_id", original},
                         {"response", Response(envelope, true, *receipt)}});
                 }
@@ -2970,6 +3068,18 @@ public:
                 return Error(request, "character_not_allowed", "Character is outside PresenceBridge.AllowedCharacters");
             if (op == "events")
                 return JournalRead(request, name);
+            if (op == "action")
+                if (auto receipt = SellGreysReceipt(id, name))
+                {
+                    auto proposed = request.if_contains("action");
+                    auto current = _actors.find(name);
+                    Player* owner = current != _actors.end() ? current->second->session->GetPlayer() : nullptr;
+                    if (!proposed || !proposed->is_object()
+                        || proposed->as_object() != receipt->at("attempted_action").as_object()
+                        || (owner && owner->GetGUID().GetRawValue() != GuidNumber(*receipt, "actor_guid")))
+                        return Error(request, "id_conflict", "Original sale UUID has another action identity");
+                    return Response(request, true, *receipt);
+                }
             auto duplicate = _requests.find(id);
             if (duplicate != _requests.end())
             {
@@ -10441,6 +10551,8 @@ private:
             observedUnits.emplace(unit->GetGUID(), unit);
         }
         result["nearby_units"] = std::move(nearby);
+        ReconcileSellGreys(player);
+        result["sell_greys"] = SellGreysSnapshot(player, result.at("nearby_units").as_array());
         std::vector<Unit*> combatTargets = ObservedCombatTargets(player, observedUnits);
         auto objectCheck = [player, radius](GameObject* object)
         {
@@ -10836,6 +10948,570 @@ private:
             // A dispatched handler may have changed state before throwing. Cache uncertainty under this UUID.
             return outcome("unknown", "handler_exception", "inn_bind_handler_result_unconfirmed");
         }
+    }
+
+    void LoadSellGreysReceipts()
+    {
+        if (_sellGreysFile.empty())
+        {
+            _sellGreysJournalHealthy = false;
+            return;
+        }
+        std::error_code error;
+        bool exists = std::filesystem::exists(_sellGreysFile, error);
+        if (error || (exists && (!std::filesystem::is_regular_file(_sellGreysFile, error)
+            || std::filesystem::is_symlink(_sellGreysFile, error)
+            || std::filesystem::file_size(_sellGreysFile, error) > 268435456 || error)))
+        {
+            _sellGreysJournalHealthy = false;
+            return;
+        }
+        if (!exists)
+            return;
+        try
+        {
+            std::ifstream input(_sellGreysFile);
+            std::string line;
+            while (std::getline(input, line))
+            {
+                if (line.empty())
+                    continue;
+                if (line.size() > 262144)
+                    throw std::runtime_error("Sale receipt exceeds bounds");
+                Json::object receipt = Json::parse(line).as_object();
+                std::string id = Text(receipt, "request_id");
+                std::string status = Text(receipt, "status");
+                ObjectGuid owner(GuidNumber(receipt, "actor_guid"));
+                if (id.empty() || id.size() > 128 || !owner || Text(receipt, "character").empty()
+                    || Text(receipt, "scope") != "native_sell_greys_v1"
+                    || Text(receipt, "action_type") != "sell_greys"
+                    || !receipt.at("attempted_action").is_object()
+                    || Text(receipt.at("attempted_action").as_object(), "type") != "sell_greys"
+                    || receipt.at("attempted_action").as_object().size() != 2
+                    || Text(receipt.at("attempted_action").as_object(), "target_guid")
+                        != Text(receipt, "target_guid")
+                    || !receipt.at("results").is_array()
+                    || receipt.at("results").as_array().size() > SellGreysMaxStacks
+                    || (status != "accepted" && status != "unknown" && status != "completed" && status != "failed")
+                    || !receipt.at("pending").is_bool() || !receipt.at("outcome_uncertain").is_bool()
+                    || (_sellGreysReceipts.size() >= 4096 && !_sellGreysReceipts.contains(id)))
+                    throw std::runtime_error("Invalid sale receipt identity");
+                for (char const* field : {"partial", "fenced", "executed", "dispatched"})
+                    if (!receipt.at(field).is_bool())
+                        throw std::runtime_error("Invalid sale receipt flags");
+                for (char const* field : {"eligible_stacks", "attempted_stacks", "sold_stacks", "sold_items",
+                    "remaining_eligible_stacks", "money_before", "money_after", "received", "results_base"})
+                {
+                    auto const& value = receipt.at(field);
+                    if (!value.is_uint64() && !(value.is_int64() && value.as_int64() >= 0))
+                        throw std::runtime_error("Invalid sale receipt counts");
+                }
+                if (Unsigned(receipt, "attempted_stacks") > SellGreysMaxStacks
+                    || Unsigned(receipt, "sold_stacks") > Unsigned(receipt, "attempted_stacks")
+                    || Unsigned(receipt, "attempted_stacks") > Unsigned(receipt, "eligible_stacks"))
+                    throw std::runtime_error("Sale receipt counts exceed bounds");
+                uint64 base = Unsigned(receipt, "results_base", 0, SellGreysMaxStacks);
+                auto previous = _sellGreysReceipts.find(id);
+                Json::array results;
+                if (previous != _sellGreysReceipts.end())
+                {
+                    if (previous->second.at("attempted_action") != receipt.at("attempted_action")
+                        || Text(previous->second, "actor_guid") != Text(receipt, "actor_guid")
+                        || Text(previous->second, "character") != Text(receipt, "character"))
+                        throw std::runtime_error("Sale receipt identity changed");
+                    results = previous->second.at("results").as_array();
+                }
+                if (base != results.size() || base + receipt.at("results").as_array().size() > SellGreysMaxStacks)
+                    throw std::runtime_error("Sale receipt result sequence changed");
+                for (auto const& value : receipt.at("results").as_array())
+                    results.emplace_back(value);
+                receipt["results"] = std::move(results);
+                receipt.erase("results_base");
+                if (status == "accepted")
+                {
+                    // No world-thread handler survives a server restart. A dispatch marker
+                    // remains uncertain; a saved between-item checkpoint has known partial work.
+                    bool dispatch = receipt.if_contains("pending_item") && receipt.at("pending_item").is_object();
+                    receipt["status"] = dispatch ? "unknown" : "completed";
+                    receipt["pending"] = dispatch;
+                    receipt["fenced"] = dispatch;
+                    receipt["outcome_uncertain"] = dispatch;
+                    receipt["partial"] = true;
+                    receipt["reason"] = dispatch ? "interrupted_during_sale" : "interrupted_between_sales";
+                }
+                _sellGreysReceipts[id] = std::move(receipt);
+                _sellGreysLatest[owner] = id;
+            }
+            if (!input.eof())
+                _sellGreysJournalHealthy = false;
+        }
+        catch (std::exception const&)
+        {
+            _sellGreysJournalHealthy = false;
+        }
+    }
+
+    bool PersistSellGreys(Json::object const& receipt)
+    {
+        if (!_sellGreysJournalHealthy)
+            return false;
+        try
+        {
+            Json::object record = receipt;
+            std::size_t base = 0;
+            auto const& results = receipt.at("results").as_array();
+            if (auto previous = _sellGreysReceipts.find(Text(receipt, "request_id"));
+                previous != _sellGreysReceipts.end())
+            {
+                auto const& known = previous->second.at("results").as_array();
+                base = known.size();
+                if (base > results.size() || !std::equal(known.begin(), known.end(), results.begin()))
+                    throw std::runtime_error("Sale result prefix changed");
+            }
+            Json::array appended;
+            for (std::size_t index = base; index < results.size(); ++index)
+                appended.emplace_back(results[index]);
+            record["results_base"] = base;
+            record["results"] = std::move(appended);
+            std::string data = Json::serialize(record) + '\n';
+            std::error_code error;
+            bool exists = std::filesystem::exists(_sellGreysFile, error);
+            if (error || data.size() > 262144 || (exists
+                && (std::filesystem::is_symlink(_sellGreysFile, error)
+                    || !std::filesystem::is_regular_file(_sellGreysFile, error)
+                    || std::filesystem::file_size(_sellGreysFile, error) + data.size() > 268435456 || error)))
+                throw std::runtime_error("Sale receipt journal unavailable or full");
+            std::ofstream output(_sellGreysFile, std::ios::app | std::ios::binary);
+            output << data;
+            output.flush();
+            if (!output)
+                throw std::runtime_error("Sale receipt was not saved");
+            _sellGreysReceipts[Text(receipt, "request_id")] = receipt;
+            _sellGreysLatest[ObjectGuid(GuidNumber(receipt, "actor_guid"))] = Text(receipt, "request_id");
+            return true;
+        }
+        catch (std::exception const&)
+        {
+            _sellGreysJournalHealthy = false;
+            return false;
+        }
+    }
+
+    std::optional<Json::object> SellGreysReceipt(std::string const& id, std::string const& name)
+    {
+        auto found = _sellGreysReceipts.find(id);
+        if (found == _sellGreysReceipts.end()
+            || (!name.empty() && Text(found->second, "character") != name))
+            return std::nullopt;
+        return found->second;
+    }
+
+    std::string PendingSellGreys(Player* player)
+    {
+        auto latest = _sellGreysLatest.find(player->GetGUID());
+        if (latest == _sellGreysLatest.end())
+            return "";
+        auto found = _sellGreysReceipts.find(latest->second);
+        return found != _sellGreysReceipts.end()
+            && (Text(found->second, "status") == "unknown" || found->second.at("pending").as_bool())
+            ? found->first : "";
+    }
+
+    std::optional<std::set<uint32>> ProtectedGreySaleItems(Player* player)
+    {
+        std::set<uint32> result;
+        for (uint16 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
+            if (uint32 id = player->GetQuestSlotQuestId(slot))
+            {
+                Quest const* quest = sObjectMgr->GetQuestTemplate(id);
+                if (!quest)
+                    return std::nullopt;
+                for (uint32 item : quest->RequiredItemId)
+                    if (item)
+                        result.insert(item);
+                if (quest->GetSrcItemId())
+                    result.insert(quest->GetSrcItemId());
+            }
+        // Currency items may themselves be poor quality. Preserve every known
+        // extended-cost currency, not only the current page of a vendor menu.
+        if (!_sellGreysCurrenciesLoaded)
+        {
+            for (uint32 row = 0; row < sItemExtendedCostStore.GetNumRows(); ++row)
+                if (ItemExtendedCostEntry const* cost = sItemExtendedCostStore.LookupEntry(row))
+                    for (uint32 item : cost->reqitem)
+                        if (item)
+                            _sellGreysCurrencies.insert(item);
+            _sellGreysCurrenciesLoaded = true;
+        }
+        result.insert(_sellGreysCurrencies.begin(), _sellGreysCurrencies.end());
+        return result;
+    }
+
+    bool GreySaleItem(Player* player, Item* item, std::set<uint32> const& protectedItems)
+    {
+        ItemTemplate const* info = item ? item->GetTemplate() : nullptr;
+        if (!info)
+            return false;
+        return GreySaleEligible({info->Quality, item->GetCount(), info->SellPrice,
+            CarriedItem(player, item), Player::IsEquipmentPos(item->GetPos()),
+            item->IsBag() || info->Class == ITEM_CLASS_CONTAINER || info->Class == ITEM_CLASS_QUIVER,
+            info->Class == ITEM_CLASS_QUEST || info->Bonding == BIND_QUEST_ITEM
+                || player->HasQuestForItem(info->ItemId),
+            info->StartQuest != 0, protectedItems.contains(info->ItemId), item->IsInTrade(), item->IsWrapped(),
+            player->GetLootGUID() == item->GetGUID(), item->IsRefundable()});
+    }
+
+    std::vector<std::tuple<ObjectGuid, uint32, uint32>> GreySaleCandidates(Player* player)
+    {
+        std::vector<std::tuple<ObjectGuid, uint32, uint32>> result;
+        auto protectedItems = ProtectedGreySaleItems(player);
+        if (!protectedItems)
+            return result;
+        auto add = [&](Item* item)
+        {
+            if (GreySaleItem(player, item, *protectedItems))
+                result.emplace_back(item->GetGUID(), item->GetEntry(), item->GetCount());
+        };
+        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+            add(player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
+        for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
+            if (Bag* container = player->GetBagByPos(bag))
+                for (uint32 slot = 0; slot < std::min(container->GetBagSize(), uint32(MAX_BAG_SIZE)); ++slot)
+                    add(container->GetItemByPos(uint8(slot)));
+        return result;
+    }
+
+    std::string GreySaleReadiness(Player* player)
+    {
+        if (!_sellGreysJournalHealthy)
+            return "sell_greys_journal_unavailable";
+        if (_sellGreysReceipts.size() >= 4096)
+            return "sell_greys_receipt_limit";
+        if (!player->IsAlive() || player->m_mover != player || player->IsBeingTeleported())
+            return "character_not_ready";
+        if (player->IsInCombat() || player->IsNonMeleeSpellCast(false) || !player->SpellQueue.empty())
+            return "combat_or_cast_in_progress";
+        if (player->GetTradeData())
+            return "trade_active";
+        if (!PendingSellGreys(player).empty())
+            return "sell_greys_unresolved";
+        if (!ProtectedGreySaleItems(player))
+            return "quest_requirements_unavailable";
+        std::lock_guard<std::mutex> lock(_eventMutex);
+        auto session = player->GetSession();
+        if (_itemUses.contains(session) || _cookingCrafts.contains(session) || _cookingBooks.contains(session)
+            || _openingLoot.contains(session) || _feastPending.contains(session))
+            return "inventory_operation_pending";
+        if (auto found = _itemDestroyReceipts.find(player->GetGUID()); found != _itemDestroyReceipts.end()
+            && Text(found->second, "status") == "unknown")
+            return "inventory_operation_uncertain";
+        return "";
+    }
+
+    Json::object SellGreysSnapshot(Player* player, Json::array const& nearby)
+    {
+        auto candidates = GreySaleCandidates(player);
+        uint64 items = 0;
+        for (auto const& row : candidates)
+            items += std::get<2>(row);
+        std::string reason = GreySaleReadiness(player);
+        Json::array vendors;
+        for (auto const& value : nearby)
+        {
+            auto const& unit = value.as_object();
+            auto vendor = unit.if_contains("is_vendor");
+            if (!vendor || !vendor->is_bool() || !vendor->as_bool())
+                continue;
+            ObjectGuid target(GuidNumber(unit, "guid"));
+            Json::array reasons;
+            if (!reason.empty())
+                reasons.emplace_back(reason);
+            if (!CommerceNpc(player, target, UNIT_NPC_FLAG_VENDOR))
+                reasons.emplace_back("vendor_not_in_interaction_range");
+            bool ready = reasons.empty();
+            Json::object row{{"target_guid", Text(unit, "guid")}, {"name", Text(unit, "name")},
+                {"distance", unit.at("distance")}, {"ready", ready}, {"reasons", std::move(reasons)},
+                {"next_action", ready ? Json::value(Json::object{{"type", "sell_greys"},
+                    {"target_guid", Text(unit, "guid")}}) : Json::value(nullptr)}};
+            vendors.emplace_back(std::move(row));
+            if (vendors.size() == 8)
+                break;
+        }
+        Json::object result{{"scope", "native_sell_greys_v1"}, {"supported", true},
+            {"eligible_stacks", candidates.size()}, {"eligible_items", items},
+            {"max_stacks_per_action", SellGreysMaxStacks}, {"journal_healthy", _sellGreysJournalHealthy},
+            {"blocked_by_unknown", !PendingSellGreys(player).empty()}, {"vendors", std::move(vendors)},
+            {"last_receipt", nullptr}};
+        if (auto latest = _sellGreysLatest.find(player->GetGUID()); latest != _sellGreysLatest.end())
+            if (auto found = _sellGreysReceipts.find(latest->second); found != _sellGreysReceipts.end())
+            {
+                result["last_receipt"] = found->second;
+            }
+        return result;
+    }
+
+    GreySaleOutcome GreySalePostcondition(Player* player, Json::object const& pending, Json::object& outcome)
+    {
+        ObjectGuid source(GuidNumber(pending, "item_guid"));
+        uint32 entry = uint32(Unsigned(pending, "item_id"));
+        uint32 count = uint32(Unsigned(pending, "requested_count"));
+        Item* carried = player->GetItemByGuid(source);
+        bool inInventory = CarriedItem(player, carried);
+        uint32 after = inInventory ? carried->GetCount() : 0;
+        uint32 price = 0;
+        bool buyback = false;
+        for (uint32 slot = BUYBACK_SLOT_START; slot < BUYBACK_SLOT_END; ++slot)
+            if (Item* item = player->GetItemFromBuyBackSlot(slot); item && item->GetGUID() == source
+                && item->GetEntry() == entry && item->GetCount() == count)
+            {
+                buyback = true;
+                price = player->GetUInt32Value(PLAYER_FIELD_BUYBACK_PRICE_1 + slot - BUYBACK_SLOT_START);
+                break;
+            }
+        uint32 money = player->GetMoney();
+        uint32 beforeMoney = uint32(Unsigned(pending, "money_before"));
+        uint32 entryAfter = player->GetItemCount(entry, false);
+        auto state = ClassifyGreySale(count, uint32(Unsigned(pending, "count_before")), after,
+            uint32(Unsigned(pending, "entry_count_before")), entryAfter, beforeMoney, money,
+            inInventory, buyback, price);
+        outcome = pending;
+        outcome["count_after"] = after;
+        outcome["entry_count_after"] = entryAfter;
+        outcome["money_after"] = money;
+        outcome["status"] = state == GreySaleOutcome::Sold ? "completed"
+            : state == GreySaleOutcome::Unchanged ? "failed" : "unknown";
+        outcome["sold_count"] = state == GreySaleOutcome::Sold ? Json::value(count)
+            : state == GreySaleOutcome::Unchanged ? Json::value(0) : Json::value(nullptr);
+        outcome["received"] = state == GreySaleOutcome::Sold ? money - beforeMoney : 0;
+        outcome["reason"] = state == GreySaleOutcome::Sold ? "normal_vendor_sale_verified"
+            : state == GreySaleOutcome::Unchanged ? "normal_vendor_sale_not_applied" : "sale_outcome_unconfirmed";
+        return state;
+    }
+
+    void ReconcileSellGreys(Player* player)
+    {
+        std::string id = PendingSellGreys(player);
+        if (id.empty() || !_sellGreysJournalHealthy)
+            return;
+        Json::object receipt = _sellGreysReceipts.at(id);
+        auto pending = receipt.if_contains("pending_item");
+        if (!pending || !pending->is_object())
+            return;
+        Json::object outcome;
+        auto state = GreySalePostcondition(player, pending->as_object(), outcome);
+        if (state == GreySaleOutcome::Unknown)
+            return;
+        auto& results = receipt.at("results").as_array();
+        uint64 index = Unsigned(pending->as_object(), "result_index", 0, SellGreysMaxStacks);
+        if (index > results.size() || index + 1 < results.size())
+            return;
+        if (index < results.size() && results[index] != outcome)
+            return;
+        bool append = index == results.size();
+        if (append)
+            results.emplace_back(outcome);
+        if (append && state == GreySaleOutcome::Sold)
+        {
+            receipt["sold_stacks"] = Unsigned(receipt, "sold_stacks") + 1;
+            receipt["sold_items"] = Unsigned(receipt, "sold_items") + Unsigned(outcome, "sold_count");
+            receipt["received"] = Unsigned(receipt, "received") + Unsigned(outcome, "received");
+            receipt["executed"] = true;
+        }
+        receipt["pending_item"] = nullptr;
+        receipt["status"] = "completed";
+        receipt["pending"] = false;
+        receipt["fenced"] = false;
+        receipt["outcome_uncertain"] = false;
+        receipt["partial"] = Unsigned(receipt, "sold_stacks") != Unsigned(receipt, "eligible_stacks");
+        receipt["reason"] = "original_partial_batch_reconciled";
+        receipt["money_after"] = player->GetMoney();
+        receipt["bag_capacity_after"] = BagCapacity(player);
+        receipt["remaining_eligible_stacks"] = GreySaleCandidates(player).size();
+        PersistSellGreys(receipt);
+    }
+
+    Json::object SellGreysAction(Json::object const& request, Json::object const& action,
+        Actor& actor, Player* player)
+    {
+        std::string id = Text(request, "id");
+        std::string targetText = Text(action, "target_guid");
+        ObjectGuid target(GuidNumber(action, "target_guid"));
+        if (action.size() != 2 || Text(action, "type") != "sell_greys" || !target
+            || targetText != std::to_string(target.GetRawValue()))
+            return Error(request, "invalid_sell_greys", "Use exactly type and the current vendor target_guid");
+        ReconcileSellGreys(player);
+        if (auto existing = SellGreysReceipt(id, player->GetName()))
+        {
+            if (existing->at("attempted_action").as_object() != action
+                || GuidNumber(*existing, "actor_guid") != player->GetGUID().GetRawValue())
+                return Error(request, "id_conflict", "Original sale UUID has another action identity");
+            return Response(request, true, *existing);
+        }
+        if (std::string reason = GreySaleReadiness(player); !reason.empty())
+        {
+            auto response = Error(request, reason.c_str(),
+                "Observe the current sell_greys readiness and original receipt");
+            if (std::string pending = PendingSellGreys(player); !pending.empty())
+                response["result"] = _sellGreysReceipts.at(pending);
+            return response;
+        }
+        if (!CommerceNpc(player, target, UNIT_NPC_FLAG_VENDOR))
+            return Error(request, "invalid_service_npc", "Use a nearby visible vendor within normal interaction range");
+        CommerceMenu menu;
+        if (!CommerceMenuCurrent(player, target, false, menu))
+        {
+            OpenCommerce(actor.session.get(), target, false);
+            if (!CommerceMenuCurrent(player, target, false, menu))
+                return Error(request, "service_unavailable", "The normal handler did not open this vendor");
+        }
+        auto candidates = GreySaleCandidates(player);
+        ObjectGuid owner = player->GetGUID();
+        Json::object receipt{{"scope", "native_sell_greys_v1"}, {"action_type", "sell_greys"},
+            {"request_id", id}, {"actor_guid", std::to_string(owner.GetRawValue())},
+            {"character", player->GetName()}, {"target_guid", targetText}, {"attempted_action", action},
+            {"status", "accepted"}, {"partial", false}, {"pending", true}, {"fenced", true},
+            {"outcome_uncertain", false}, {"dispatched", false}, {"executed", false},
+            {"eligible_stacks", candidates.size()}, {"attempted_stacks", 0}, {"sold_stacks", 0},
+            {"sold_items", 0}, {"remaining_eligible_stacks", candidates.size()},
+            {"money_before", player->GetMoney()}, {"money_after", player->GetMoney()}, {"received", 0},
+            {"bag_capacity_before", BagCapacity(player)}, {"bag_capacity_after", BagCapacity(player)},
+            {"results", Json::array{}}, {"pending_item", nullptr}, {"reason", ""}};
+        if (!PersistSellGreys(receipt))
+            return Error(request, "sell_greys_journal_unavailable",
+                "No sale was dispatched; receipt intent could not be saved");
+        bool unknown = false;
+        Json::object lastPending;
+        try
+        {
+            for (auto const& [guid, entry, count] : candidates)
+            {
+                if (Unsigned(receipt, "attempted_stacks") == SellGreysMaxStacks)
+                {
+                    receipt["reason"] = "batch_stack_limit";
+                    break;
+                }
+                player = actor.session->GetPlayer();
+                if (!player || player->GetGUID() != owner || !player->IsInWorld())
+                {
+                    receipt["reason"] = "actor_changed_before_next_sale";
+                    break;
+                }
+                if (player->IsInCombat() || player->GetTradeData()
+                    || !CommerceNpc(player, target, UNIT_NPC_FLAG_VENDOR)
+                    || !CommerceMenuCurrent(player, target, false, menu))
+                {
+                    receipt["reason"] = "vendor_or_actor_changed_before_next_sale";
+                    break;
+                }
+                auto protectedItems = ProtectedGreySaleItems(player);
+                Item* item = player->GetItemByGuid(guid);
+                if (!protectedItems || !GreySaleItem(player, item, *protectedItems)
+                    || item->GetEntry() != entry || item->GetCount() != count)
+                {
+                    receipt["reason"] = "inventory_changed_before_next_sale";
+                    break;
+                }
+                Json::object pending{{"item_guid", std::to_string(guid.GetRawValue())}, {"item_id", entry},
+                    {"requested_count", count}, {"count_before", count},
+                    {"entry_count_before", player->GetItemCount(entry, false)}, {"money_before", player->GetMoney()},
+                    {"result_index", receipt.at("results").as_array().size()}};
+                lastPending = pending;
+                receipt["pending_item"] = pending;
+                receipt["attempted_stacks"] = Unsigned(receipt, "attempted_stacks") + 1;
+                receipt["dispatched"] = true;
+                if (!PersistSellGreys(receipt))
+                {
+                    receipt["attempted_stacks"] = Unsigned(receipt, "attempted_stacks") - 1;
+                    receipt["pending_item"] = nullptr;
+                    receipt["dispatched"] = Unsigned(receipt, "attempted_stacks") != 0;
+                    receipt["reason"] = "receipt_save_failed_before_next_sale";
+                    break;
+                }
+                Json::object outcome;
+                GreySaleOutcome state = GreySaleOutcome::Unknown;
+                try
+                {
+                    WorldPackets::Item::SellItem packet{WorldPacket(CMSG_SELL_ITEM, 20)};
+                    packet.VendorGuid = target;
+                    packet.ItemGuid = guid;
+                    packet.Count = count;
+                    actor.session->HandleSellItemOpcode(packet);
+                    player = actor.session->GetPlayer();
+                    if (player && player->GetGUID() == owner && player->IsInWorld())
+                        state = GreySalePostcondition(player, pending, outcome);
+                }
+                catch (...)
+                {
+                    // The ordinary handler may already have changed inventory or money.
+                }
+                if (state == GreySaleOutcome::Unknown)
+                {
+                    unknown = true;
+                    receipt["reason"] = "sale_outcome_unconfirmed";
+                    break;
+                }
+                receipt.at("results").as_array().emplace_back(outcome);
+                receipt["pending_item"] = nullptr;
+                if (state == GreySaleOutcome::Sold)
+                {
+                    receipt["sold_stacks"] = Unsigned(receipt, "sold_stacks") + 1;
+                    receipt["sold_items"] = Unsigned(receipt, "sold_items") + count;
+                    receipt["received"] = Unsigned(receipt, "received") + Unsigned(outcome, "received");
+                    receipt["executed"] = true;
+                }
+                else
+                    receipt["reason"] = "normal_vendor_sale_not_applied";
+                receipt["money_after"] = player->GetMoney();
+                receipt["bag_capacity_after"] = BagCapacity(player);
+            receipt["remaining_eligible_stacks"] = GreySaleCandidates(player).size();
+                if (!PersistSellGreys(receipt))
+                {
+                    unknown = true;
+                    receipt["pending_item"] = pending;
+                    receipt["reason"] = "receipt_save_failed_after_sale";
+                    break;
+                }
+                if (state == GreySaleOutcome::Unchanged)
+                    break;
+            }
+        }
+        catch (...)
+        {
+            unknown = true;
+            receipt["pending_item"] = lastPending.empty() ? Json::value(nullptr) : Json::value(lastPending);
+            receipt["reason"] = "batch_outcome_unconfirmed";
+        }
+        receipt["status"] = unknown ? "unknown" : "completed";
+        receipt["pending"] = unknown;
+        receipt["fenced"] = unknown;
+        receipt["outcome_uncertain"] = unknown;
+        player = actor.session->GetPlayer();
+        if (player && player->GetGUID() == owner && player->IsInWorld())
+        {
+            receipt["money_after"] = player->GetMoney();
+            receipt["bag_capacity_after"] = BagCapacity(player);
+            receipt["remaining_eligible_stacks"] = GreySaleCandidates(player).size();
+        }
+        receipt["partial"] = unknown || Unsigned(receipt, "remaining_eligible_stacks") != 0
+            || Unsigned(receipt, "sold_stacks") != Unsigned(receipt, "eligible_stacks");
+        receipt["coverage"] = Json::object{{"total", candidates.size()},
+            {"included", receipt.at("results").as_array().size()}, {"limit", SellGreysMaxStacks}};
+        if (!PersistSellGreys(receipt))
+        {
+            // In-memory evidence still prevents another action in this process;
+            // the last saved dispatch marker fences the original after restart.
+            bool dispatched = Unsigned(receipt, "attempted_stacks") != 0;
+            receipt["status"] = dispatched ? "unknown" : "failed";
+            receipt["pending"] = dispatched;
+            receipt["fenced"] = dispatched;
+            receipt["outcome_uncertain"] = dispatched;
+            if (dispatched && receipt.at("pending_item").is_null() && !lastPending.empty())
+                receipt["pending_item"] = lastPending;
+            receipt["partial"] = true;
+            _sellGreysReceipts[id] = receipt;
+            _sellGreysLatest[owner] = id;
+        }
+        return Response(request, true, std::move(receipt));
     }
 
     std::optional<Json::object> CommerceAction(Json::object const& request, Json::object const& action,
@@ -11889,7 +12565,7 @@ private:
         static std::set<std::string> const actions{"stop", "move_to", "follow", "attack", "cast", "loot",
             "interact", "gossip_select", "accept_quest", "complete_quest", "request_reward", "reward_quest",
             "taxi_start", "vehicle_board", "vehicle_action", "vehicle_exit", "trade_begin", "trade_accept",
-            "trade_offer_item", "trade_offer_money", "trade_clear_item", "vendor_buy", "vendor_sell",
+            "trade_offer_item", "trade_offer_money", "trade_clear_item", "vendor_buy", "vendor_sell", "sell_greys",
             "vendor_repair", "vendor_buyback", "train_spell", "equip_item", "unequip_item", "use_item",
             "open_item", "destroy_item", "resurrection_respond"};
         return actions.contains(type);
@@ -12516,6 +13192,14 @@ private:
             {"spell_id", pending.spell}, {"cast_count", pending.count},
             {"attempted_action", Json::object{{"type", "use_item"},
                 {"item_guid", std::to_string(pending.item.GetRawValue())}}}};
+        if (pending.questNet)
+        {
+            result["scope"] = "quest_focus_item_use_v1";
+            result["quest_id"] = 9452;
+            result["quest_item_id"] = 23614;
+            result["focus_guid"] = std::to_string(pending.questFocus.GetRawValue());
+            result["cast_may_spawn_hostile"] = true;
+        }
         if (pending.learnRecipeSpell)
         {
             result["scope"] = "cooking_recipe_learn_v1";
@@ -12554,7 +13238,7 @@ private:
     }
 
     Json::object ItemUseSample(Player* player, ObjectGuid source, uint32 entry, uint32 spell, uint8 slot,
-        bool homeBind = false, uint32 learnRecipe = 0)
+        bool homeBind = false, uint32 learnRecipe = 0, bool questNet = false)
     {
         Item* item = player->GetItemByGuid(source);
         bool carried = CarriedItem(player, item);
@@ -12567,6 +13251,11 @@ private:
             {"self_aura_present", player->GetAura(spell, player->GetGUID(), source) != nullptr}};
         if (learnRecipe)
             result["recipe_known"] = player->HasSpell(learnRecipe);
+        if (questNet)
+        {
+            result["quest_item_count"] = player->GetItemCount(23614, false);
+            result["quest_status"] = uint32(player->GetQuestStatus(9452));
+        }
         if (homeBind)
         {
             result["map_id"] = player->GetMapId();
@@ -12691,7 +13380,7 @@ private:
         bool uncertain = progress == ItemUseProgress::Unknown;
         Json::object receipt = ItemUseIdentity(*pending);
         Json::object after = ItemUseSample(player, pending->item, pending->entry, pending->spell, pending->slot,
-            pending->homeBind, pending->learnRecipeSpell);
+            pending->homeBind, pending->learnRecipeSpell, pending->questNet);
         receipt["status"] = uncertain ? "unknown" : pending->go ? "completed" : "failed";
         receipt["pending"] = uncertain;
         receipt["fenced"] = uncertain;
@@ -12709,6 +13398,16 @@ private:
         Json::object changes{{"source_count", delta("source_count")}, {"entry_count", delta("entry_count")},
             {"health", delta("health")}, {"mana", delta("mana")},
             {"charges", nullptr}, {"cooldown_ms", delta("cooldown_ms")}};
+        if (pending->questNet)
+        {
+            changes["quest_item_count"] = delta("quest_item_count");
+            receipt["quest_item_count_before"] = Unsigned(pending->before, "quest_item_count");
+            receipt["quest_item_count_after"] = Unsigned(after, "quest_item_count");
+            receipt["quest_status_after"] = Unsigned(after, "quest_status");
+            receipt["quest_outcome"] = delta("quest_item_count") > 0
+                ? "fish_inventory_increased" : "no_fish_inventory_increase_observed";
+            receipt["cast_receipt_is_not_quest_success"] = true;
+        }
         bool chargesReduced = false;
         if (after.at("charges").is_int64() && pending->before.at("charges").is_int64())
         {
@@ -12828,6 +13527,9 @@ private:
         pending.slot = use.slot;
         pending.aura = use.aura;
         pending.homeBind = use.homeBind;
+        pending.questNet = use.questNet;
+        if (use.questNet)
+            pending.questFocus = ObjectGuid(GuidNumber(state, "focus_guid"));
         pending.learnRecipeSpell = use.learnRecipeSpell;
         pending.recipeKnownBefore = use.learnRecipeSpell && player->HasSpell(use.learnRecipeSpell);
         if (use.homeBind)
@@ -12839,7 +13541,7 @@ private:
             ++actor.nextItemUseCastCount;
         pending.count = actor.nextItemUseCastCount;
         pending.before = ItemUseSample(player, guid, pending.entry, pending.spell, pending.slot,
-            use.homeBind, use.learnRecipeSpell);
+            use.homeBind, use.learnRecipeSpell, use.questNet);
         pending.started = std::chrono::steady_clock::now();
         // Save scalar identity and the receipt first. The ordinary handler can
         // consume/destroy the item and emit its spell packets synchronously.
@@ -12862,7 +13564,10 @@ private:
         WorldPacket packet(CMSG_USE_ITEM, 40);
         packet << bag << slot << pending.count << pending.spell << guid << uint32(0) << uint8(0);
         SpellCastTargets targets;
-        targets.SetUnitTarget(player);
+        // The reviewed quest spell selects its nearby focus through the normal
+        // implicit target search. The caller cannot supply a replacement target.
+        if (!use.questNet)
+            targets.SetUnitTarget(player);
         targets.Write(packet);
         ClearCosmeticEmote(actor, player);
         actor.session->HandleUseItemOpcode(packet);
@@ -13129,7 +13834,22 @@ private:
         }
         catch (std::exception const& exception)
         {
-            if (context.action == "resurrection_respond")
+            if (context.action == "sell_greys")
+            {
+                auto receipt = SellGreysReceipt(context.request, name);
+                if (!receipt)
+                    return Error(request, "invalid_sell_greys", exception.what());
+                (*receipt)["status"] = "unknown";
+                (*receipt)["pending"] = true;
+                (*receipt)["fenced"] = true;
+                (*receipt)["outcome_uncertain"] = true;
+                (*receipt)["partial"] = true;
+                (*receipt)["reason"] = "batch_outcome_unconfirmed";
+                PersistSellGreys(*receipt);
+                _sellGreysReceipts[context.request] = *receipt;
+                response = Response(request, true, *receipt);
+            }
+            else if (context.action == "resurrection_respond")
             {
                 auto receipt = ResurrectionReceipt(context.request);
                 response = receipt ? Response(request, Text(*receipt, "status") != "failed", *receipt)
@@ -13575,6 +14295,23 @@ private:
         auto const& action = actionValue->as_object();
         std::string type = Text(action, "type");
         std::string id = Text(request, "id");
+        ReconcileSellGreys(player);
+        static std::set<std::string> const inventoryActions{"sell_greys", "vendor_sell", "vendor_buy",
+            "vendor_buyback", "vendor_repair", "trade_accept", "trade_offer_item", "trade_offer_money",
+            "trade_clear_item", "bank_deposit", "bank_withdraw", "mail_take_item", "loot", "equip_item",
+            "unequip_item", "use_item", "open_item", "destroy_item", "craft_recipe", "accept_quest", "reward_quest"};
+        if (std::string pending = PendingSellGreys(player); !pending.empty() && inventoryActions.contains(type))
+        {
+            if (pending == id && type == "sell_greys")
+            {
+                if (_sellGreysReceipts.at(pending).at("attempted_action").as_object() != action)
+                    return Error(request, "id_conflict", "Original sale UUID has another action identity");
+                return Response(request, true, _sellGreysReceipts.at(pending));
+            }
+            auto response = Error(request, "sell_greys_unresolved", "Inspect the original bulk-sale receipt first");
+            response["result"] = _sellGreysReceipts.at(pending);
+            return response;
+        }
         auto const& run = actor.autorun;
         if ((!run.requestId.empty() && id == run.requestId)
             || (!run.lastRequestId.empty() && id == run.lastRequestId))
@@ -13678,7 +14415,8 @@ private:
             return DestroyItemAction(request, action, actor, player);
         if (type == "interact" || type == "gossip_select" || type == "query_quest" || type == "accept_quest"
             || type == "complete_quest" || type == "request_reward" || type == "reward_quest"
-            || type == "vendor_list" || type == "vendor_buy" || type == "vendor_sell" || type == "vendor_repair"
+            || type == "vendor_list" || type == "vendor_buy" || type == "vendor_sell" || type == "sell_greys"
+            || type == "vendor_repair"
             || type == "vendor_buyback" || type == "trainer_list" || type == "train_spell"
             || type == "bank_list" || type == "bank_deposit" || type == "bank_withdraw")
             StopOwnedPointForInteraction(actor, player,
@@ -13692,6 +14430,11 @@ private:
         {
             ClearCosmeticEmote(actor, player);
             return BankAction(request, action, actor, player, type);
+        }
+        if (type == "sell_greys")
+        {
+            ClearCosmeticEmote(actor, player);
+            return SellGreysAction(request, action, actor, player);
         }
         if (auto commerce = CommerceAction(request, action, actor, player, type))
         {
@@ -14548,6 +15291,13 @@ private:
     std::map<std::string, std::shared_ptr<Actor>> _actors;
     std::map<std::string, CachedRequest> _requests;
     std::deque<std::string> _requestOrder;
+    std::map<std::string, Json::object> _sellGreysReceipts;
+    std::map<ObjectGuid, std::string> _sellGreysLatest;
+    std::set<uint32> _sellGreysCurrencies;
+    std::string _sellGreysFile;
+    bool _sellGreysLoaded = false;
+    bool _sellGreysCurrenciesLoaded = false;
+    bool _sellGreysJournalHealthy = true;
     std::map<std::string, TaxiOperation> _taxiOperations;
     std::string _taxiFile;
     bool _taxiLoaded = false;
