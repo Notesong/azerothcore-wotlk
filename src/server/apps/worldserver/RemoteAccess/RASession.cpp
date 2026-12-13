@@ -33,6 +33,8 @@
 
 using boost::asio::ip::tcp;
 
+Acore::Net::IpAllowList RASession::_allowList;
+
 namespace
 {
 constexpr auto SocketRetryDelay = 10ms;
@@ -46,6 +48,12 @@ struct RASession::Command
 
 void RASession::Start()
 {
+    if (!_allowList.IsAllowed(_socket.remote_endpoint().address()))
+    {
+        LOG_INFO("commands.ra", "Refused RA connection from IP {}: not in Ra.AllowedIPs", GetRemoteIpAddress());
+        return;
+    }
+
     _socket.non_blocking(true);
 
     // Wait for a possible telnet negotiation without delaying shutdown.
