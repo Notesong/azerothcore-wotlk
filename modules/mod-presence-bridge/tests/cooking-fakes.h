@@ -1,10 +1,10 @@
 #define BOOST_JSON_NO_LIB
 #define BOOST_CONTAINER_NO_LIB
-#include <boost/json/src.hpp>
 #include "PresenceItemUsePolicy.h"
 #include "PresencePickupPolicy.h"
 #include <algorithm>
 #include <array>
+#include <boost/json/src.hpp>
 #include <cassert>
 #include <chrono>
 #include <cmath>
@@ -38,6 +38,7 @@ constexpr uint8 MAX_SPELL_REAGENTS = 8, MAX_QUEST_LOG_SIZE = 25, QUEST_OBJECTIVE
 constexpr uint32 SKILL_COOKING = 185, SPELL_LINK_HIT = 1000000, SPELL_LINK_AURA = 2000000;
 enum
 {
+    ITEM_CLASS_QUEST = 12, QUEST_STATUS_INCOMPLETE = 3,
     ITEM_CLASS_CONSUMABLE = 0, ITEM_CLASS_RECIPE = 9, ITEM_CLASS_MISC = 15,
     ITEM_SUBCLASS_JUNK = 0, ITEM_SUBCLASS_POTION = 1, ITEM_SUBCLASS_ELIXIR = 2,
     ITEM_SUBCLASS_FLASK = 3, ITEM_SUBCLASS_FOOD = 5, ITEM_SUBCLASS_COOKING_RECIPE = 5,
@@ -46,7 +47,9 @@ enum
     ITEM_ENCHANTMENT_TYPE_USE_SPELL = 7, SPELLFAMILY_GENERIC = 0, TARGET_UNIT_CASTER = 1,
     TARGET_DEST_HOME = 9, POWER_MANA = 0, PLAYERSPELL_REMOVED = 2,
     SPELL_EFFECT_TELEPORT_UNITS = 5, SPELL_EFFECT_APPLY_AURA = 6, SPELL_EFFECT_HEAL = 10,
-    SPELL_EFFECT_CREATE_ITEM = 24, SPELL_EFFECT_ENERGIZE = 30, SPELL_EFFECT_LEARN_SPELL = 36,
+    SPELL_EFFECT_CREATE_ITEM = 24, SPELL_EFFECT_ENERGIZE = 30, SPELL_EFFECT_DUMMY = 3,
+    SPELL_EFFECT_ACTIVATE_OBJECT = 86, TARGET_GAMEOBJECT_NEARBY_ENTRY = 40,
+    SPELL_EFFECT_LEARN_SPELL = 36,
     SPELL_EFFECT_SCRIPT_EFFECT = 77, SPELL_EFFECT_KILL_CREDIT = 90, SPELL_EFFECT_HEAL_PCT = 136,
     SPELL_EFFECT_ENERGIZE_PCT = 137, SPELL_EFFECT_CREATE_ITEM_2 = 157,
     SPELL_AURA_PERIODIC_HEAL = 8, SPELL_AURA_MOD_INVISIBILITY = 18, SPELL_AURA_MOD_INVISIBILITY_DETECT = 19,
@@ -157,6 +160,7 @@ struct Quest
     std::array<uint32, 4> RequiredNpcOrGoCount{{5,0,0,0}};
     std::string title = "Spice Bread Stuffing";
     std::string const& GetTitle() const { return title; }
+    uint32 GetSrcItemId() const { return 0; }
 };
 struct ObjectMgr
 {
@@ -213,6 +217,9 @@ struct GameObject
     uint32 GetGoType() const { return info.type; }
     bool isSpawned() const { return spawned; }
     GameObjectInfo const* GetGOInfo() const { return &info; }
+    uint32 GetRespawnTime() const { return 0; }
+    template<class T> bool IsInMap(T const*) const { return true; }
+    template<class T> bool InSamePhase(T const*) const { return true; }
     ObjectGuid GetGUID() const { return ObjectGuid(600); }
     std::string GetName() const { return "Cooking Fire"; }
 };
@@ -220,6 +227,25 @@ std::vector<GameObject*> focusObjects;
 struct Motion { unsigned clears = 0; bool following = true; void Clear() { ++clears; following = false; } };
 struct Spell;
 struct Session;
+struct FakeSpellHistory
+{
+    uint32 OwnCooldown = 0, CategoryCooldown = 0, CategoryItemId = 0, GlobalCooldown = 0;
+    bool HasCooldown(SpellInfo const*, uint32 itemId = 0) const
+    {
+        return OwnCooldown || (itemId == CategoryItemId && CategoryCooldown);
+    }
+    uint32 GetRemainingCooldown(SpellInfo const*, uint32 itemId = 0) const
+    {
+        return OwnCooldown ? OwnCooldown : itemId == CategoryItemId ? CategoryCooldown : 0;
+    }
+    bool HasCooldown(uint32) const
+    {
+        return OwnCooldown || (CategoryItemId == 0 && CategoryCooldown);
+    }
+    uint32 GetRemainingCooldown(uint32) const { return OwnCooldown; }
+    bool HasGlobalCooldown(SpellInfo const*) const { return GlobalCooldown != 0; }
+    uint32 GetRemainingGlobalCooldown(SpellInfo const*) const { return GlobalCooldown; }
+};
 struct Player
 {
     Player* m_mover = this;
@@ -236,8 +262,7 @@ struct Player
     bool teleport = false, capacity = true, eligible = true, noReagent = false, categories = true;
     std::vector<int> SpellQueue;
     Motion motion;
-    uint32 cooldown = 0;
-    struct Gcd { uint32 GetGlobalCooldown(SpellInfo const*) const { return 0; } } gcd;
+    FakeSpellHistory History;
     ObjectGuid lootGuid;
     ObjectGuid GetGUID() const { return ObjectGuid(102); }
     std::string GetName() const { return "Vesper"; }
@@ -259,8 +284,7 @@ struct Player
             onInterrupt(spell);
     }
     void* GetTradeData() const { return trade ? reinterpret_cast<void*>(1) : nullptr; }
-    uint32 GetSpellCooldownDelay(uint32) const { return cooldown; }
-    Gcd const& GetGlobalCooldownMgr() const { return gcd; }
+    FakeSpellHistory const* GetSpellHistory() const { return &History; }
     bool CanExecutePendingSpellCastRequest(SpellInfo const*) const { return ready; }
     bool HasSkill(uint32) const { return skill > 0; }
     uint32 GetSkillValue(uint32) const { return skill + skillBonus; }
@@ -278,6 +302,9 @@ struct Player
     uint32 GetQuestSlotCounter(uint16, uint8 index) const { return index == 0 ? questCredit : 0; }
     float GetVisibilityRange() const { return 90; }
     float GetDistance(GameObject const* go) const { return go->distance; }
+    GameObject* FindNearestGameObject(uint32, float) const { return nullptr; }
+    bool CanSeeOrDetect(GameObject const*) const { return true; }
+    uint32 GetQuestStatus(uint32) const { return 0; }
     Item* GetItemByGuid(ObjectGuid id) { auto i = items.find(id.value); return i == items.end() ? nullptr : &i->second; }
     struct Bag { uint32 GetBagSize() const { return 16; } };
     Bag const* GetBagByPos(uint8) const { return nullptr; }

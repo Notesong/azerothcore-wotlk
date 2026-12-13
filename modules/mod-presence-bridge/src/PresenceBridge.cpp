@@ -11,92 +11,93 @@
 #include "CellImpl.h"
 #include "CharacterCache.h"
 #include "CharmInfo.h"
-#include "ConditionMgr.h"
 #include "Chat.h"
+#include "ConditionMgr.h"
 #include "Config.h"
 #include "Corpse.h"
 #include "Creature.h"
-#include "DatabaseEnv.h"
 #include "DBCStores.h"
+#include "DatabaseEnv.h"
 #include "GameObject.h"
 #include "GameObjectModel.h"
 #include "GameTime.h"
 #include "GossipDef.h"
-#include "Group.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
+#include "Group.h"
 #include "Item.h"
 #include "ItemPackets.h"
 #include "LootMgr.h"
 #include "Mail.h"
 #include "MapMgr.h"
 #include "MotionMaster.h"
-#include "MoveSplineInit.h"
 #include "MoveSpline.h"
+#include "MoveSplineInit.h"
+#include "NPCPackets.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
-#include "NPCPackets.h"
 #include "Opcodes.h"
 #include "PathGenerator.h"
 #include "Player.h"
 #include "PlayerScript.h"
 #include "PresenceApproachGeometry.h"
-#include "PresenceObservedVisuals.h"
-#include "PresenceBagCommand.h"
-#include "PresenceFollowFormationPolicy.h"
-#include "PresenceCommercePolicy.h"
-#include "PresenceSellGreysPolicy.h"
-#include "PresenceBankPolicy.h"
-#include "PresenceMailPolicy.h"
+#include "PresenceAreaTriggerPolicy.h"
 #include "PresenceAutoRunPolicy.h"
+#include "PresenceBagCommand.h"
+#include "PresenceBankPolicy.h"
+#include "PresenceCommercePolicy.h"
 #include "PresenceEmotePolicy.h"
 #include "PresenceEventJournal.h"
-#include "Random.h"
+#include "PresenceFollowFormationPolicy.h"
 #include "PresenceGuardTelemetry.h"
-#include "PresenceItemUsePolicy.h"
 #include "PresenceInnBindPolicy.h"
+#include "PresenceItemUsePolicy.h"
 #include "PresenceLootRollPolicy.h"
-#include "PresenceQuestCommand.h"
-#include "PresenceQuestLifecyclePolicy.h"
-#include "PresenceQuestExplorationPolicy.h"
-#include "PresenceAreaTriggerPolicy.h"
-#include "PresenceResurrectionPolicy.h"
-#include "PresenceProtectionPolicy.h"
+#include "PresenceMailPolicy.h"
+#include "PresenceObservedVisuals.h"
 #include "PresencePickupPolicy.h"
+#include "PresenceProtectionPolicy.h"
+#include "PresenceQuestCommand.h"
+#include "PresenceQuestExplorationPolicy.h"
+#include "PresenceQuestLifecyclePolicy.h"
+#include "PresenceResurrectionPolicy.h"
+#include "PresenceSellGreysPolicy.h"
 #include "PresenceTaxiPolicy.h"
 #include "PresenceTradePolicy.h"
 #include "QuestDef.h"
 #include "QuestPackets.h"
+#include "Random.h"
 #include "ScriptMgr.h"
 #include "Spell.h"
+#include "SpellAuras.h"
+#include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
-#include "SpellAuras.h"
 #include "TargetedMovementGenerator.h"
 #include "Trainer.h"
 #include "Transport.h"
 #include "Util.h"
+#include "VMapDefinitions.h"
+#include "Vehicle.h"
+#include "WaypointMovementGenerator.h"
 #include "World.h"
 #include "WorldPacket.h"
-#include "Vehicle.h"
-#include "VMapDefinitions.h"
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
-#include "WaypointMovementGenerator.h"
 #define BOOST_JSON_NO_LIB
 #define BOOST_CONTAINER_NO_LIB
-#include <boost/json/src.hpp>
 #include <algorithm>
 #include <atomic>
-#include <chrono>
+#include <boost/json/src.hpp>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <ctime>
 #include <deque>
 #include <filesystem>
 #include <fstream>
-#include <iomanip>
 #include <initializer_list>
+#include <iomanip>
 #include <iterator>
 #include <list>
 #include <map>
@@ -653,7 +654,7 @@ Json::object CombatSpellFacts(Player* player, SpellInfo const* info, std::vector
         {"power_type", int32(info->PowerType)}, {"base_cost", Json::object{{"flat", info->ManaCost},
             {"percent_base_resource", info->ManaCostPercentage}, {"per_second", info->ManaPerSecond}}},
         {"effective_cost", nullptr}, {"affordable", nullptr},
-        {"gcd_remaining_ms", player->GetGlobalCooldownMgr().GetGlobalCooldown(info)},
+        {"gcd_remaining_ms", player->GetSpellHistory()->GetRemainingGlobalCooldown(info)},
         {"target_checks", std::move(checks)},
         {"target_checks_coverage", Json::object{{"total", targets.size()}, {"included", included},
             {"omitted", targets.size() - included}}}};
@@ -1131,9 +1132,9 @@ Json::object CookingRecipeFacts(Player* player, SpellInfo const* info, Json::obj
         reasons.emplace_back("must_stop_to_craft");
     if (player->IsNonMeleeSpellCast(false) || !player->SpellQueue.empty())
         reasons.emplace_back("spell_in_progress");
-    if (player->GetSpellCooldownDelay(info->Id))
+    if (player->GetSpellHistory()->HasCooldown(info))
         reasons.emplace_back("spell_cooldown");
-    if (player->GetGlobalCooldownMgr().GetGlobalCooldown(info))
+    if (player->GetSpellHistory()->HasGlobalCooldown(info))
         reasons.emplace_back("global_cooldown");
     if (!player->CanExecutePendingSpellCastRequest(info))
         reasons.emplace_back("spell_not_ready");
@@ -1192,7 +1193,7 @@ Json::object CookingRecipeFacts(Player* player, SpellInfo const* info, Json::obj
         {"quest_relevant", !objectives.empty()}, {"quest_objectives", std::move(objectives)},
         {"difficulty", CookingDifficultyFacts(player, info)},
         {"base_cast_time_ms", info->CastTimeEntry ? info->CastTimeEntry->CastTime : 0},
-        {"cooldown_ms", player->GetSpellCooldownDelay(info->Id)}, {"readiness", "partial_native_checks"},
+        {"cooldown_ms", player->GetSpellHistory()->GetRemainingCooldown(info)}, {"readiness", "partial_native_checks"},
         {"exact_castability", nullptr}, {"next_action", nullptr}};
     if (ready)
         result["next_action"] = Json::object{{"type", "craft_recipe"}, {"spell_id", info->Id}};
@@ -1543,9 +1544,9 @@ Json::object ItemUseState(Player* player, Item* item)
             reasons.emplace_back("character_not_ready");
         if (player->IsNonMeleeSpellCast(false) || !player->SpellQueue.empty())
             reasons.emplace_back("spell_in_progress");
-        if (player->GetSpellCooldownDelay(use.spell->Id))
+        if (player->GetSpellHistory()->HasCooldown(use.spell, item->GetEntry()))
             reasons.emplace_back("item_cooldown");
-        if (player->GetGlobalCooldownMgr().GetGlobalCooldown(use.spell))
+        if (player->GetSpellHistory()->HasGlobalCooldown(use.spell))
             reasons.emplace_back("global_cooldown");
         if (!player->CanExecutePendingSpellCastRequest(use.spell))
             reasons.emplace_back("spell_not_ready");
@@ -1591,7 +1592,7 @@ Json::object ItemUseState(Player* player, Item* item)
         {"spell_id", use.spell ? use.spell->Id : 0},
         {"spell_name", use.spell ? use.spell->SpellName[0] : ""},
         {"restores_health", use.spell && use.health}, {"restores_power", use.spell && use.power},
-        {"cooldown_ms", use.spell ? player->GetSpellCooldownDelay(use.spell->Id) : 0},
+        {"cooldown_ms", use.spell ? player->GetSpellHistory()->GetRemainingCooldown(use.spell, item->GetEntry()) : 0},
         {"next_action", nullptr}};
     if (use.questNet)
     {
@@ -1628,7 +1629,7 @@ Json::object ItemUseState(Player* player, Item* item)
     if (use.spell)
     {
         result["charges"] = item->GetSpellCharges(use.slot);
-        result["gcd_remaining_ms"] = player->GetGlobalCooldownMgr().GetGlobalCooldown(use.spell);
+        result["gcd_remaining_ms"] = player->GetSpellHistory()->GetRemainingGlobalCooldown(use.spell);
         result["base_cast_time_ms"] = use.spell->CastTimeEntry ? use.spell->CastTimeEntry->CastTime : 0;
         result["aura_duration_ms"] = use.spell->GetDuration();
         result["self_health_missing"] = player->GetMaxHealth() - player->GetHealth();
@@ -2182,9 +2183,9 @@ Json::object FeastFoodActionFacts(Player* player, Creature* chair, uint8 slot)
             reasons.emplace_back("vehicle_button_conditions_not_met");
         if (info->CasterAuraSpell && !chair->HasAura(info->CasterAuraSpell))
             reasons.emplace_back("required_food_not_available");
-        if (chair->HasSpellCooldown(spell))
+        if (chair->GetSpellHistory()->HasCooldown(info))
             reasons.emplace_back("food_spell_cooldown");
-        if (chair->GetCharmInfo() && chair->GetCharmInfo()->GetGlobalCooldownMgr().GetGlobalCooldown(info))
+        if (chair->GetSpellHistory()->HasGlobalCooldown(info))
             reasons.emplace_back("vehicle_global_cooldown");
         if (chair->IsNonMeleeSpellCast(false) || !player->SpellQueue.empty())
             reasons.emplace_back("spell_in_progress");
@@ -2194,7 +2195,7 @@ Json::object FeastFoodActionFacts(Player* player, Creature* chair, uint8 slot)
     Json::object result{{"action_slot", slot}, {"spell_id", spell},
         {"name", info ? info->SpellName[0] : ""}, {"food", food ? food->name : ""},
         {"advertised", info && conditions}, {"ready", info && reasons.empty()}, {"reasons", std::move(reasons)},
-        {"cooldown_ms", info && chair ? chair->GetSpellCooldown(spell) : 0},
+        {"cooldown_ms", info && chair ? chair->GetSpellHistory()->GetRemainingCooldown(info) : 0},
         {"required_caster_aura", info ? info->CasterAuraSpell : 0},
         {"has_required_caster_aura", info && chair
             && (!info->CasterAuraSpell || chair->HasAura(info->CasterAuraSpell))},
@@ -10735,7 +10736,7 @@ private:
         for (SpellInfo const* info : knownSpells)
         {
             uint32 id = info->Id;
-            uint32 delay = player->GetSpellCooldownDelay(id);
+            uint32 delay = player->GetSpellHistory()->GetRemainingCooldown(info);
             Json::object facts{{"id", id}, {"name", info->SpellName[0]}, {"cooldown_ms", delay}};
             if (auto buff = BuffSpellFacts(player, info))
                 facts["buff"] = std::move(*buff);
@@ -12139,12 +12140,13 @@ private:
             found->second.cooldownRecorded = true;
         }
         Creature* chair = ObjectAccessor::GetCreatureOrPetOrVehicle(*player, vehicle);
-        if (chair && FeastChairControlledBy(player, chair) && FeastFoodForSpell(spell))
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(spell);
+        if (chair && info && FeastChairControlledBy(player, chair) && FeastFoodForSpell(spell))
         {
             // The client normally enforces these vehicle-button timers. This non-client
             // path records the ordinary DBC spell/category timers after its proven GO.
             // SendPacket can reenter capture, so never hold _eventMutex here.
-            chair->AddSpellCooldown(spell, 0, 0);
+            chair->GetSpellHistory()->StartCooldown(info, 0);
         }
     }
 
@@ -12492,10 +12494,10 @@ private:
         bool knownFire = fire && player->HasActiveSpell(818);
         bool fireReady = knownFire && !fenced && player->IsAlive() && !player->isMoving()
             && !player->IsNonMeleeSpellCast(false) && player->SpellQueue.empty()
-            && !player->GetTradeData() && !player->GetSpellCooldownDelay(818)
+            && !player->GetTradeData() && !player->GetSpellHistory()->HasCooldown(818)
             && player->CanExecutePendingSpellCastRequest(fire);
         result["campfire"] = Json::object{{"spell_id", 818}, {"known", knownFire}, {"ready", fireReady},
-            {"cooldown_ms", knownFire ? player->GetSpellCooldownDelay(818) : 0},
+            {"cooldown_ms", knownFire ? player->GetSpellHistory()->GetRemainingCooldown(818) : 0},
             {"existing_cast_action", fireReady ? Json::value(Json::object{{"type", "cast"}, {"spell_id", 818},
                 {"target_guid", std::to_string(player->GetGUID().GetRawValue())}}) : Json::value(nullptr)},
             {"meaning", "Basic Campfire uses its ordinary known-spell cast. Stop first; "
@@ -13242,10 +13244,12 @@ private:
     {
         Item* item = player->GetItemByGuid(source);
         bool carried = CarriedItem(player, item);
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(spell);
         Json::object result{{"source_present", carried}, {"source_count", carried ? item->GetCount() : 0},
             {"entry_count", player->GetItemCount(entry, false)},
             {"charges", carried ? Json::value(item->GetSpellCharges(slot)) : Json::value(nullptr)},
-            {"cooldown_ms", player->GetSpellCooldownDelay(spell)},
+            {"cooldown_ms", info ? player->GetSpellHistory()->GetRemainingCooldown(info, entry)
+                : player->GetSpellHistory()->GetRemainingCooldown(spell)},
             {"health", player->GetHealth()}, {"max_health", player->GetMaxHealth()},
             {"mana", player->GetPower(POWER_MANA)}, {"max_mana", player->GetMaxPower(POWER_MANA)},
             {"self_aura_present", player->GetAura(spell, player->GetGUID(), source) != nullptr}};

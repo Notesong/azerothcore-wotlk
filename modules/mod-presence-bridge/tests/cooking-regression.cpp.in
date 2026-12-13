@@ -173,6 +173,16 @@ int main()
         check(!ReviewedCookingRecipe(&info).spell);
         check(!f.craft().at("ok").as_bool() && f.actor.session->castCalls == 0);
     }
+    {
+        Fixture f;
+        f.player.History.CategoryCooldown = 1000;
+        auto facts = CookingRecipeFacts(&f.player, &spellMgr.spells[66038], CookingFocusFacts(&f.player, 4));
+        check(!facts.at("ready").as_bool() && facts.at("cooldown_ms") == 1000);
+        check(!f.craft().at("ok").as_bool() && f.actor.session->castCalls == 0);
+        f.player.History.CategoryCooldown = 0;
+        f.player.History.GlobalCooldown = 1000;
+        check(!f.craft().at("ok").as_bool() && f.actor.session->castCalls == 0);
+    }
     for (unsigned invalid : {0u,1u,2u,3u,4u,5u,6u,7u,8u})
     {
         Fixture f;
@@ -184,7 +194,7 @@ int main()
             case 3: f.player.capacity = false; break;
             case 4: f.player.trade = true; break;
             case 5: f.player.skill = 0; break;
-            case 6: f.player.cooldown = 1000; break;
+            case 6: f.player.History.OwnCooldown = 1000; break;
             case 7: f.player.categories = false; spellMgr.spells[66038].TotemCategory[0] = 1; break;
             case 8: spellMgr.spells[66038].Totem[0] = 1234; break;
         }
@@ -399,10 +409,10 @@ int main()
         f.player.busy = true;
         f.bridge.ProcessCooking(f.actor, &f.player);
         check(f.actor.session->castCalls == 1 && !f.bridge._cookingCrafts.empty());
-        f.player.busy = false; f.player.cooldown = 100;
+        f.player.busy = false; f.player.History.OwnCooldown = 100;
         f.bridge.ProcessCooking(f.actor, &f.player);
         check(f.actor.session->castCalls == 1);
-        f.player.cooldown = 0;
+        f.player.History.OwnCooldown = 0;
         f.bridge.ProcessCooking(f.actor, &f.player);
         check(f.actor.session->castCalls == 2 && f.bridge.finished.back().at("phase") == "casting");
     }
@@ -523,7 +533,7 @@ int main()
     }
     {
         Fixture f;
-        f.batch(3); f.confirmCurrent(); f.player.cooldown = 1000;
+        f.batch(3); f.confirmCurrent(); f.player.History.OwnCooldown = 1000;
         f.bridge._cookingCrafts.at(f.actor.session.get()).started -= std::chrono::seconds(31);
         f.bridge.ProcessCooking(f.actor, &f.player);
         check(f.bridge.finished.back().at("status") == "failed"

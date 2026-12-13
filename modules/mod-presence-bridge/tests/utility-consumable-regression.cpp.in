@@ -30,11 +30,13 @@ constexpr uint8 EFFECT_0 = 0, EFFECT_1 = 1, EFFECT_2 = 2;
 constexpr uint32 SPELL_LINK_HIT = 1000000, SPELL_LINK_AURA = 2000000;
 enum
 {
+    ITEM_CLASS_QUEST = 12,
     ITEM_CLASS_CONSUMABLE = 0, ITEM_CLASS_RECIPE = 9, ITEM_SUBCLASS_COOKING_RECIPE = 5, ITEM_CLASS_MISC = 15, ITEM_SUBCLASS_JUNK = 0,
     ITEM_SUBCLASS_POTION = 1, ITEM_SUBCLASS_ELIXIR = 2,
     ITEM_SUBCLASS_FLASK = 3, ITEM_SUBCLASS_FOOD = 5, INVTYPE_NON_EQUIP = 0,
     ITEM_ENCHANTMENT_TYPE_USE_SPELL = 7, ITEM_SPELLTRIGGER_ON_USE = 0,
     SPELLFAMILY_GENERIC = 0, TARGET_UNIT_CASTER = 1, TARGET_DEST_HOME = 9, POWER_MANA = 0,
+    SPELL_EFFECT_DUMMY = 3, SPELL_EFFECT_ACTIVATE_OBJECT = 86, TARGET_GAMEOBJECT_NEARBY_ENTRY = 40,
     SPELL_EFFECT_LEARN_SPELL = 36, SPELL_EFFECT_TELEPORT_UNITS = 5, SPELL_EFFECT_SCRIPT_EFFECT = 77,
     SPELL_EFFECT_APPLY_AURA = 6, SPELL_EFFECT_HEAL = 10, SPELL_EFFECT_CREATE_ITEM = 24,
     SPELL_EFFECT_ENERGIZE = 30, SPELL_EFFECT_HEAL_PCT = 136, SPELL_EFFECT_ENERGIZE_PCT = 137,
@@ -73,7 +75,7 @@ struct FakeCastTime { int32 CastTime = 10000; };
 struct SpellInfo
 {
     std::array<SpellEffectInfo, 3> Effects{};
-    uint32 Id = 0, ProcFlags = 0, Mechanic = 0, SpellFamilyName = 0;
+    uint32 Id = 0, ProcFlags = 0, Mechanic = 0, SpellFamilyName = 0, RequiresSpellFocus = 0;
     std::array<uint32, 3> SpellFamilyFlags{};
     bool positive = true, passive = false, channeled = false, area = false;
     uint32 explicitMask = 0;
@@ -101,6 +103,11 @@ struct FakeSpellMgr
     }
     bool GetSpellLinked(int32 id) const { return links.contains(id); }
 };
+struct Quest
+{
+    uint32 GetSrcItemId() const { return 0; }
+    std::string GetTitle() const { return "Synthetic unused quest"; }
+};
 struct FakeObjectMgr
 {
     std::map<uint32, std::vector<std::pair<uint32, uint32>>> scripts;
@@ -111,6 +118,7 @@ struct FakeObjectMgr
         return std::make_pair(entries.begin(), entries.end());
     }
     std::string const& GetScriptName(uint32 id) const { return names.at(id); }
+    Quest const* GetQuestTemplate(uint32) const { return nullptr; }
 };
 struct EnchantEntry { std::array<uint32, 3> type{}; };
 struct FakeEnchantStore

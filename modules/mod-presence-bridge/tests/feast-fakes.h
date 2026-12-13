@@ -1,8 +1,8 @@
 #define BOOST_JSON_NO_LIB
 #define BOOST_CONTAINER_NO_LIB
-#include <boost/json/src.hpp>
 #include <algorithm>
 #include <array>
+#include <boost/json/src.hpp>
 #include <cassert>
 #include <chrono>
 #include <cstdint>
@@ -121,15 +121,35 @@ struct ObjectMgr
     Quest const* GetQuestTemplate(uint32 id) const { return id == 14065 ? &quest : nullptr; }
 } objectMgr;
 auto sObjectMgr = &objectMgr;
-struct Cooldown
+struct FakeSpellHistory
 {
-    uint32 remaining = 0;
-    uint32 GetGlobalCooldown(SpellInfo const*) const { return remaining; }
-};
-struct Charm
-{
-    Cooldown cooldown;
-    Cooldown& GetGlobalCooldownMgr() { return cooldown; }
+    std::map<uint32, uint32> Cooldowns;
+    uint32 CategoryCooldown = 0, GlobalCooldown = 0;
+    unsigned CooldownApplications = 0;
+    void StartCooldown(SpellInfo const* info, uint32 item)
+    {
+        assert(info && item == 0);
+        ++CooldownApplications;
+        CategoryCooldown = std::max(CategoryCooldown, info->CategoryRecoveryTime);
+        Cooldowns[info->Id] = std::max(Cooldowns[info->Id], info->RecoveryTime);
+    }
+    bool HasCooldown(SpellInfo const* info) const
+    {
+        auto own = Cooldowns.find(info->Id);
+        return (own != Cooldowns.end() && own->second) || CategoryCooldown;
+    }
+    uint32 GetRemainingCooldown(SpellInfo const* info) const
+    {
+        auto own = Cooldowns.find(info->Id);
+        return own != Cooldowns.end() ? own->second : CategoryCooldown;
+    }
+    uint32 GetRemainingCooldown(uint32 id) const
+    {
+        auto info = sSpellMgr->GetSpellInfo(id);
+        return info ? GetRemainingCooldown(info) : 0;
+    }
+    bool HasGlobalCooldown(SpellInfo const*) const { return GlobalCooldown != 0; }
+    uint32 GetRemainingGlobalCooldown(SpellInfo const*) const { return GlobalCooldown; }
 };
 struct SeatInfo
 {
@@ -158,38 +178,15 @@ struct Creature : Unit
     uint32 entry = 34812;
     Vehicle* vehicle = nullptr;
     ObjectGuid charmer;
-    Charm charm;
+    FakeSpellHistory History;
     std::array<uint32, 8> m_spells{{66250, 61784, 61785, 61788, 61786, 61787, 0, 0}};
-    std::map<uint32, uint32> cooldowns;
-    unsigned cooldownApplications = 0;
-    void AddSpellCooldown(uint32 spell, uint32 item, uint32 duration)
-    {
-        assert(item == 0 && duration == 0);
-        ++cooldownApplications;
-        auto info = sSpellMgr->GetSpellInfo(spell);
-        assert(info);
-        for (uint32 known : m_spells)
-            if (FeastFoodSpellForFixture(known))
-                cooldowns[known] = std::max(cooldowns[known], info->CategoryRecoveryTime);
-        cooldowns[spell] = std::max(cooldowns[spell], info->RecoveryTime);
-    }
-    static bool FeastFoodSpellForFixture(uint32 spell)
-    {
-        return spell == 61784 || spell == 61785 || spell == 61786 || spell == 61787 || spell == 61788;
-    }
     float distance = 2;
     bool casting = false;
     uint32 GetEntry() const { return entry; }
     Vehicle* GetVehicleKit() const { return vehicle; }
     ObjectGuid GetCharmerGUID() const { return charmer; }
     std::string GetName() const { return "Feast Chair"; }
-    bool HasSpellCooldown(uint32 spell) const { return GetSpellCooldown(spell) != 0; }
-    uint32 GetSpellCooldown(uint32 spell) const
-    {
-        auto found = cooldowns.find(spell);
-        return found == cooldowns.end() ? 0 : found->second;
-    }
-    Charm* GetCharmInfo() { return &charm; }
+    FakeSpellHistory* GetSpellHistory() { return &History; }
     bool IsNonMeleeSpellCast(bool) const { return casting; }
 };
 struct Motion
