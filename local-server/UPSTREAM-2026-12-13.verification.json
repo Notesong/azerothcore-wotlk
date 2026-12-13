@@ -1,0 +1,44 @@
+{
+  "schema": "vesper-upstream-public-verification/v1",
+  "completed_utc": "2026-12-13T23:56:17.146639+00:00",
+  "core_upstream": "03fe795879c9b076116d7fcbc19499dfc871a48c",
+  "custom_native_build": "ec39c07672f410f186bd459acf4cef42e743e1b3",
+  "modules": {
+    "mod-playerbots": "b7425db68d1704f5630de7ade62395b6551fd643",
+    "mod-autobalance": "b421245d7466eb423aa2c51a153de85bb62f1653",
+    "mod-ah-bot": "c11d8318cbd8714a9980f9464f78e07d3d48a70a"
+  },
+  "migrations": {
+    "world": 71,
+    "auth": 3,
+    "characters": 2,
+    "playerbots": 0
+  },
+  "all_old_migration_receipts_unchanged": true,
+  "saved_character_account_comparison_groups": 10,
+  "saved_data_unchanged": true,
+  "config_files_unchanged": 13,
+  "protected_files_verified": 63,
+  "original_git_refs_preserved": true,
+  "independent_windows_services_verified": true,
+  "offline_checks_passed": 2030,
+  "native_bots_online": 1000,
+  "normal_marketkeeper_refill_observed": 1200,
+  "moon_taxi_persistence_healthy": true,
+  "maintenance_released": true,
+  "original_controller_profile": {
+    "full": "stopped",
+    "social": "stopped"
+  },
+  "model_calls": 0,
+  "gameplay_actions": 0,
+  "ordinary_gameplay_playtest_pending": true,
+  "evidence_sha256": {
+    "build-result.json": "08c05c4fb7ebcaf599e8f5b37c40d673a4e2e485b95ed1df507b979d21dc7aa0",
+    "migration-receipts-after.json": "af210494f085c889547e3fa1d938e432fd017acb4baf89a91d737707c66705e4",
+    "player-data-after.json": "3989e0a3240367efcb87733383dd5f39ae9afef86ac4ed5165d1368d425cf65a",
+    "post-update-verification.json": "aab1f5475088f5678011f85b4eb71aa20dc94ccd04c619e5b771098eab439b0a",
+    "economy-after.json": "fb43a0071eda1418ddd8806da6eb6bac3fc8b55649299a3ee45415306ec8c9ca",
+    "completion.json": "492d0a75f08262d263cbd1b0b79cb0ab5daad703322e6cd62209a7e5b3c82d8f"
+  }
+}
